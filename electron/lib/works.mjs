@@ -392,11 +392,23 @@ export class Works {
         this.db.run('UPDATE works SET category=?, updated_at=? WHERE image_id=?', kategori, this.catalog.now(), id);
       }
     }
+    if (patch && 'category' in patch) this.photographyTeknik();
     return this.get(imageId);
   }
 
   // Vaerker i en serie uden kategori faar seriens (den de fleste af dens
   // vaerker har). Returnerer antallet der fik en.
+  // Et fotografi har teknikken Photography: er Technique tom paa et vaerk
+  // i Photography, saettes den. En teknik Stef har skrevet, roeres ikke.
+  // Returnerer antallet.
+  photographyTeknik() {
+    return this.db.run(
+      `UPDATE works SET technique='Photography', updated_at=?
+       WHERE category='Photography' AND (technique IS NULL OR trim(technique)='')`,
+      this.catalog.now()
+    ).changes || 0;
+  }
+
   synkSerieKategori() {
     let antal = 0;
     const serier = this.db.all('SELECT DISTINCT series_id AS id FROM images WHERE series_id IS NOT NULL');

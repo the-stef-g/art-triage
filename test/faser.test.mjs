@@ -973,3 +973,38 @@ describe('filmstrip', () => {
     expect(exifTidFromBuffer(Buffer.from('nej'))).toBe(null);
   });
 });
+
+describe('keywords med smaa bogstaver', () => {
+  it('nye ord bliver smaa, og gamle med store laves om og slaas sammen', async () => {
+    const { smaaOrd } = await import('../electron/lib/catalog.mjs');
+    expect(smaaOrd(' Sunset ')).toBe('sunset');
+    expect(smaaOrd('ÆBLE')).toBe('æble');
+    const fil = raekke('Import/Ahl/x.cr2').file_id;
+    catalog.addKeyword(fil, 'Sunset');
+    catalog.saveKeywords(fil, [{ word: 'Sea', score: 0.9 }, { word: 'blue', score: 0.8 }]);
+    expect(catalog.keywordsForFile(fil).map((k) => k.word).sort()).toEqual(['blue', 'sea', 'sunset']);
+    // Som et katalog fra foer: ord med store, ogsaa et der findes med smaa.
+    db.run('INSERT INTO keywords(file_id, word, score, manual) VALUES(?,?,?,?)', fil, 'Blue', 1000, 1);
+    db.run('INSERT INTO keywords(file_id, word, score, manual) VALUES(?,?,?,?)', fil, 'Forest', 0.5, 0);
+    expect(catalog._smaaKeywords()).toBe(2);
+    const ord = catalog.keywordsForFile(fil);
+    expect(ord.map((k) => k.word).sort()).toEqual(['blue', 'forest', 'sea', 'sunset']);
+    expect(ord.find((k) => k.word === 'blue').manual).toBe(1);
+  });
+});
+
+describe('Photography giver teknikken Photography', () => {
+  it('en tom teknik saettes; en skrevet teknik roeres ikke', () => {
+    catalog.setRating([raekke('Import/Ahl/x.cr2').version_id, raekke('Import/Ahl/y.cr2').version_id], 'godkendt');
+    catalog.sync();
+    const works = new Works(catalog);
+    const x = raekke('Approved/x/Original/x.cr2').image_id;
+    const y = raekke('Approved/y/Original/y.cr2').image_id;
+    expect(works.save(x, { category: 'Photography' }).technique).toBe('Photography');
+    works.save(y, { technique: 'Cyanotype' });
+    expect(works.save(y, { category: 'Photography' }).technique).toBe('Cyanotype');
+    db.run("UPDATE works SET technique=NULL WHERE image_id=?", x);
+    expect(works.photographyTeknik()).toBe(1);
+    expect(works.get(x).technique).toBe('Photography');
+  });
+});

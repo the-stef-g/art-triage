@@ -4,11 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-- **Keywords altid med små bogstaver.** Et keyword gemmes med små bogstaver, også når Stef skriver det med stort (*Sunset* bliver *sunset*), og forslagene viser dem med små. Det gælder også Claudes keywords og seriens fælles ord. Keywords der allerede findes med store bogstaver, laves om til små, næste gang biblioteket åbnes; findes ordet i forvejen med små på samme fil, bliver de til ét.
-
-- **Product: Photography giver selv Technique *Photography*.** Når Category sættes til Photography, og Technique er tom, skriver appen *Photography* i Technique. En teknik Stef selv har skrevet, røres ikke. Værker der allerede er Photography med tom Technique, får den også, og det kommer med i shoppen ved næste Update shop.
-
-- **Keywordet *nature* på naturbilleder.** Claudes regler for keywords får en linje mere: viser billedet naturen (landskab, hav, kyst, skov, himmel, solnedgang, blomster og lignende), er *nature* et af ordene. Ikke på billeder af dyr (de får *animal*, som i dag), byer, bygninger, mennesker eller abstrakte motiver. Det gælder nye masters. Masters der allerede har keywords, får det først, når Stef trykker *Analyse everything again* under Keywords (det koster lidt hos Claude for hvert billede).
+Intet lige nu.
 
 ## Venter på en afklaring
 

@@ -46,6 +46,11 @@ const TOM_MAPPE_ALDER_MS = 10 * 60 * 1000;
 const GAMLE_ARBEJDSMAPPER = [['Originals', 'Original'], ['Master', 'Masters']];
 
 // "Approved/Desert/Edits/x.tif" -> { work: 'Desert', del: 'Edits' }, ellers null.
+// Et keyword: altid smaa bogstaver og uden mellemrum foran og bagved.
+export function smaaOrd(word) {
+  return String(word ?? '').trim().toLocaleLowerCase('da');
+}
+
 export function arbejdsmappeFor(rel) {
   const m = /^Approved\/([^/]+)\/(Original|Edits|Masters|Print files)\//.exec(rel);
   return m ? { work: m[1], del: m[2] } : null;
@@ -299,6 +304,9 @@ export class Catalog extends EventEmitter {
     if (!vaerkKolonner.includes('formater_fra')) {
       this.db.exec('ALTER TABLE works ADD COLUMN formater_fra TEXT');
     }
+    // Keywords er altid med smaa bogstaver. Ord fra foer med store bliver
+    // smaa; findes ordet allerede med smaa paa samme fil, bliver de ét.
+    this._smaaKeywords();
     // Det program et billede senest blev aabnet i, saa en fil der dukker op i
     // Edits kan faa det som status.
     this.db.exec(`CREATE TABLE IF NOT EXISTS editor_log(
@@ -2632,14 +2640,37 @@ export class Catalog extends EventEmitter {
     return this.db.run('DELETE FROM keyword_runs').changes;
   }
 
+  // Keywords med store bogstaver goeres smaa; et ord der saa findes to
+  // gange paa samme fil, bliver ét (manuelt, hvis et af dem var).
+  _smaaKeywords() {
+    const store = this.db.all('SELECT file_id, word, score, manual FROM keywords')
+      .filter((k) => k.word !== smaaOrd(k.word));
+    if (!store.length) return 0;
+    this.db.transaction(() => {
+      for (const k of store) {
+        const ny = smaaOrd(k.word);
+        this.db.run('DELETE FROM keywords WHERE file_id=? AND word=?', k.file_id, k.word);
+        if (!ny) continue;
+        this.db.run(
+          `INSERT INTO keywords(file_id, word, score, manual) VALUES(?,?,?,?)
+           ON CONFLICT(file_id, word) DO UPDATE SET manual=MAX(manual, excluded.manual), score=MAX(score, excluded.score)`,
+          k.file_id, ny, k.score, k.manual
+        );
+      }
+    });
+    return store.length;
+  }
+
   // Gemmer automatiske noegleord; manuelt tilfoejede ord roeres aldrig.
   saveKeywords(fileId, entries) {
     this.db.transaction(() => {
       this.db.run('DELETE FROM keywords WHERE file_id=? AND manual=0', fileId);
       for (const { word, score } of entries) {
+        const ord = smaaOrd(word);
+        if (!ord) continue;
         this.db.run(
           'INSERT INTO keywords(file_id, word, score, manual) VALUES(?,?,?,0) ON CONFLICT(file_id, word) DO NOTHING',
-          fileId, word, score
+          fileId, ord, score
         );
       }
     });
@@ -2655,7 +2686,7 @@ export class Catalog extends EventEmitter {
   // det stod nogen steder.
 
   addKeyword(fileId, word) {
-    const trimmed = String(word || '').trim();
+    const trimmed = smaaOrd(word);
     if (!trimmed) throw new Error('The keyword is empty');
     this.db.run(
       `INSERT INTO keywords(file_id, word, score, manual) VALUES(?,?,1000,1)

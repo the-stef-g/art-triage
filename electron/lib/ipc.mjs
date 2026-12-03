@@ -193,6 +193,8 @@ export class AppSession {
         if (ord) this.log(`series keywords: ${ord} added`);
         // Et vaerk i en serie faar seriens kategori.
         this.works.synkSerieKategori();
+        // Et fotografi faar teknikken Photography, naar den er tom.
+        this.works.photographyTeknik();
         // Teksterne skal naevne serien, og serien skal have sine felter.
         this._serieTekster();
         this._serieFelter();

@@ -171,12 +171,11 @@ describe('noegleordslisten er alfabetisk', () => {
     expect(catalog.topKeywords().map((k) => k.word)).toEqual(['blue', 'brick', 'wall']);
   });
 
-  it('sorterer uden at skele til store bogstaver', () => {
-    // Stefs egne ord beholder hans skrivemaade, Claudes er smaa.
+  it('gemmer alle ord med smaa bogstaver, ogsaa Stefs egne', () => {
     const a = nytBillede('a.png');
     catalog.addKeyword(a, 'Zink');
     catalog.saveKeywords(a, [{ word: 'brick', score: 899 }, { word: 'wall', score: 898 }]);
-    expect(catalog.topKeywords().map((k) => k.word)).toEqual(['brick', 'wall', 'Zink']);
+    expect(catalog.topKeywords().map((k) => k.word)).toEqual(['brick', 'wall', 'zink']);
   });
 
   it('skaerer de sjaeldneste ord fra, ikke enden af alfabetet', () => {
