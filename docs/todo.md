@@ -4,7 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-- **Keywords altid med små bogstaver.** Et keyword gemmes med små bogstaver, også når Stef skriver det med stort (*Sunset* bliver *sunset*), og forslagene viser dem med små. Det gælder også Claudes keywords og seriens fælles ord. Keywords der allerede findes med store bogstaver, laves om til små, næste gang biblioteket åbnes; findes ordet i forvejen med små på samme fil, bliver de til ét. Masterfilernes keywords skrives igen, så de også er små i filen.
+- **Keywords altid med små bogstaver.** Et keyword gemmes med små bogstaver, også når Stef skriver det med stort (*Sunset* bliver *sunset*), og forslagene viser dem med små. Det gælder også Claudes keywords og seriens fælles ord. Keywords der allerede findes med store bogstaver, laves om til små, næste gang biblioteket åbnes; findes ordet i forvejen med små på samme fil, bliver de til ét.
 
 ## Venter på en afklaring
 
