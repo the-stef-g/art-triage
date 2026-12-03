@@ -2640,6 +2640,20 @@ export class Catalog extends EventEmitter {
     return this.db.run('DELETE FROM keyword_runs').changes;
   }
 
+  // Analyse again for ét vaerk: kvitteringerne for vaerkets filer i
+  // Masters (masteren og beskaeringerne) slettes, saa de koeres igen.
+  // Returnerer antallet af filer.
+  clearKeywordRunsForImage(imageId) {
+    const filer = this.db.all(
+      `SELECT DISTINCT f.id FROM versions v JOIN images i ON i.id = v.image_id
+       JOIN files f ON f.id = COALESCE(v.file_id, i.master_file_id)
+       WHERE v.image_id=? AND f.present=1 AND f.rel_path LIKE 'Approved/%/Masters/%'`,
+      imageId
+    ).map((r) => r.id);
+    for (const id of filer) this.db.run('DELETE FROM keyword_runs WHERE file_id=?', id);
+    return filer.length;
+  }
+
   // Keywords med store bogstaver goeres smaa; et ord der saa findes to
   // gange paa samme fil, bliver ét (manuelt, hvis et af dem var).
   _smaaKeywords() {

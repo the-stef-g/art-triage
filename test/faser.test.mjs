@@ -1008,3 +1008,19 @@ describe('Photography giver teknikken Photography', () => {
     expect(works.get(x).technique).toBe('Photography');
   });
 });
+
+describe('Analyse again for ét vaerk', () => {
+  it('sletter kun kvitteringerne for vaerkets filer i Masters', () => {
+    catalog.setRating([raekke('Import/Ahl/x.cr2').version_id, raekke('Import/Ahl/y.cr2').version_id], 'godkendt');
+    skriv('Approved/x/Masters/x.tif', 'm');
+    skriv('Approved/x/Masters/x 2-3.tif', 'c');
+    skriv('Approved/y/Masters/y.tif', 'm2');
+    catalog.sync();
+    const ids = ['Approved/x/Masters/x.tif', 'Approved/x/Masters/x 2-3.tif', 'Approved/y/Masters/y.tif', 'Approved/x/Original/x.cr2']
+      .map((r) => raekke(r).file_id);
+    for (const id of ids) db.run('INSERT INTO keyword_runs(file_id, model, words, run_at) VALUES(?,?,?,?)', id, 'm', 3, 1);
+    expect(catalog.clearKeywordRunsForImage(raekke('Approved/x/Masters/x.tif').image_id)).toBe(2);
+    const tilbage = db.all('SELECT file_id FROM keyword_runs').map((r) => r.file_id).sort((a, b) => a - b);
+    expect(tilbage).toEqual([ids[2], ids[3]].sort((a, b) => a - b));
+  });
+});

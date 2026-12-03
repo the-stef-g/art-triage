@@ -1421,6 +1421,15 @@ export class AppSession {
     });
     // Kør alt godkendt igennem igen, fx efter et modelskift. De gamle ord
     // bliver staaende til de bliver overskrevet.
+    // Analyse again for ét vaerk: dets master og beskaeringer sendes til
+    // Claude igen. Claudes ord skiftes ud; Stefs egne bliver.
+    handle('kw:analyseWork', ({ imageId }) => {
+      const antal = this.requireCatalog().clearKeywordRunsForImage(imageId);
+      if (!antal) throw new Error('The work has no files in Masters yet');
+      this._keywordRunner().start();
+      this.log(`keywords: analysing ${antal} file(s) of image ${imageId} again`);
+      return { antal };
+    });
     handle('kw:reanalyse', () => {
       const antal = this.requireCatalog().clearKeywordRuns();
       return { antal, ...this.keywordStatus() };

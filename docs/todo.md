@@ -4,7 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-- **Product: *Analyse again* for ét værk.** Ved et værks keywords i Product kommer knappen *Analyse again*. Den sender kun det værks master og beskæringer til Claude igen, med de nuværende regler, og viser bagefter prisen i bundlinjen. Claudes keywords på de filer skiftes ud; Stefs egne ord bliver stående. Kræver en Claude-nøgle; knappen er grå uden.
+Intet lige nu.
 
 ## Venter på en afklaring
 

@@ -422,6 +422,23 @@ export default function Inspector({
               />
               <button className="lille" onClick={() => tilfoejOrd()}>Add</button>
             </div>
+            <div className="knapraekke">
+              <button
+                className="lille"
+                disabled={!hasKey}
+                title={hasKey
+                  ? 'Send this work\'s master and crops to Claude again with the current rules. Claude\'s keywords are replaced; your own stay.'
+                  : 'Add your Claude API key under Help first'}
+                onClick={async () => {
+                  try {
+                    const res = await invoke('kw:analyseWork', { imageId: row.image_id });
+                    onShop(`Sent ${res.antal} file${res.antal === 1 ? '' : 's'} to Claude. The keywords update when it is done; the cost is shown under Keywords in the sidebar.`);
+                  } catch (err) { onError(err); }
+                }}
+              >
+                Analyse again
+              </button>
+            </div>
           </WorkPanel>
         </>
       )}
