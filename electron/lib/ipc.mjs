@@ -1,5 +1,6 @@
 // Session-laget: ejer det aabne bibliotek (database, katalog, thumbnails,
 // watcher, indeksering) og registrerer alle IPC-handlers som UI'et kalder.
+import { claudeFejl } from './claudeFejl.mjs';
 import { ipcMain, dialog, shell, clipboard } from 'electron';
 import { join, basename } from 'node:path';
 import { existsSync, statSync } from 'node:fs';
@@ -982,10 +983,21 @@ export class AppSession {
   }
 
   registerIpc() {
+    // En kendt fejl fra Claude bliver en kort sætning i bundlinjen; den
+    // fulde fejl staar i loggen.
     const handle = (channel, fn) => {
-      ipcMain.handle(channel, async (_event, payload) => (ARBEJDE[channel]
-        ? this._arbejde(ARBEJDE[channel], () => fn(payload ?? {}))
-        : fn(payload ?? {})));
+      ipcMain.handle(channel, async (_event, payload) => {
+        try {
+          return await (ARBEJDE[channel]
+            ? this._arbejde(ARBEJDE[channel], () => fn(payload ?? {}))
+            : fn(payload ?? {}));
+        } catch (err) {
+          const venlig = claudeFejl(err);
+          if (!venlig) throw err;
+          this.log(`${channel}: Claude error: ${String(err?.message || err).slice(0, 400)}`);
+          throw new Error(venlig);
+        }
+      });
     };
 
     handle('lib:choose', async () => {

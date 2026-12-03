@@ -4,17 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-- **Forståelige fejl fra Claude.** I dag står Claudes rå svar i bundlinjen (*Error invoking remote method 'work:writeTexts': Error: 401 {"type":"error",…"invalid x-api-key"…}*). Nyt: appen oversætter de kendte fejl til en kort sætning på engelsk, som resten af appen:
-  - 401 (nøglen afvist): *Claude rejected your API key. Add a new one under Help > Claude API key.*
-  - 403 (ingen adgang): *Your Claude API key does not have access. Check it in the Claude Console.*
-  - 429 (for mange på én gang) og 529 (Claude er overbelastet): *Claude is busy right now. Try again in a minute.*
-  - Kredit brugt op (400 med "credit balance"): *Your Claude credit is used up. Add credit in the Claude Console.*
-  - Ingen forbindelse: *No connection to Claude. Check the internet connection.*
-  Det gælder alle steder, hvor appen bruger Claude (Write texts, Write intro, keywords og de automatiske tekster). Den fulde fejl skrives stadig i loggen (Help > Show AI log).
-
-- **Beskederne i bundlinjen bliver stående i 30 sekunder.** I dag forsvinder de efter 3 til 7 sekunder. Nyt: alle beskeder og fejl står i 30 sekunder, eller til der kommer en ny besked. Et klik på beskeden fjerner den før. Beskeder der i dag står til næste besked (fx mens noget kører), gør det stadig.
-
-- **Fejl: Crop viser 2 billeder, der ikke hører til, når man kommer fra Edit.** Fra Print til Crop er de der ikke. Sandsynlig årsag: når fanen skiftes, spørger appen efter listen igen, men den tager ikke højde for, at et ældre svar (Edits liste, som er langsommere, nu hvor kandidaterne også står der) kan nå frem efter det nye. Så bliver Edits billeder vist i Crop, og man kan vælge dem. Rettelse: hver forespørgsel får et nummer, og et svar, der ikke er det nyeste, smides væk. Desuden viser Crop kun filer fra værkernes `Masters`, så et forkert svar aldrig kan blive til et billede i Crop. (Stef: de 2 billeder er godkendte, ikke kandidater; en kandidat i samme mappe kommer ikke frem. Det passer med, at det er Edits liste for én værkmappe, der når frem for sent.) Tjekkes med en test, der skifter fra Edit til Crop.
+Intet lige nu.
 
 ## Venter på en afklaring
 

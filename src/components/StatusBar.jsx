@@ -2,7 +2,7 @@ export const MIN_KOLONNER = 3;
 export const MAX_KOLONNER = 10;
 
 export default function StatusBar({
-  aiStatus, indexProgress, fejl, drevMangler, kwStatus, textStatus, thumbStatus, onRetryPreviews,
+  aiStatus, indexProgress, fejl, drevMangler, kwStatus, textStatus, thumbStatus, onRetryPreviews, onFjernBesked = null,
 }) {
   const aiTekst = (() => {
     if (!aiStatus) return '';
@@ -60,7 +60,9 @@ export default function StatusBar({
       )}
       {indexTekst && <span className="index-status">{indexTekst}</span>}
       <span className={`ai-status ${aiStatus?.state || ''}`}>{aiTekst}</span>
-      {fejl && <span className="fejl">{fejl}</span>}
+      {fejl && (
+        <span className="fejl besked" onClick={onFjernBesked || undefined} title="Click to close">{fejl}</span>
+      )}
     </footer>
   );
 }

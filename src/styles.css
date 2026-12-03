@@ -969,6 +969,7 @@ textarea.serie-intro { field-sizing: content; min-height: 4lh; resize: vertical;
 textarea.vaerk-beskrivelse { field-sizing: content; min-height: 7lh; resize: vertical; }
 
 /* Section colour: farven selv ved siden af koden. */
+.statusbar .besked, .besked { cursor: pointer; }
 .kw-felt { position: relative; flex: 1 1 0; min-width: 0; display: flex; }
 .kw-felt > input { flex: 1 1 auto; min-width: 0; }
 .kw-forslag {

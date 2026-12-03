@@ -551,6 +551,21 @@ try {
   await page.waitForSelector('.inspector button:has-text("Approve")', { timeout: 10000 });
   if (await page.locator('.inspector .rolle-valg').count()) throw new Error('En kandidat i Edit viser Original, Edit og Master');
   await page.screenshot({ path: join(projectRoot, 'smoke-kandidat-edit.png') });
+  // Fra Edit direkte til Crop: Edits liste maa ikke naa frem bagefter og
+  // vise Edits billeder i Crop. Crop viser kun filer fra Masters.
+  const editNavne = await page.locator('.tile-navn').evaluateAll((els) => els
+    .map((e) => e.title || '').filter((t) => t && !t.includes('/Masters/')).map((t) => t.split('/').pop()));
+  if (!editNavne.length) throw new Error('Edit viste ingen filer at sammenligne med');
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('Control+2');
+    await page.keyboard.press('Control+3');
+    await page.waitForTimeout(1200);
+    const crop = await page.locator('.film-billede, .tile-navn').evaluateAll((els) => els.map((e) => e.title || ''));
+    const forkerte = crop.filter((t) => editNavne.some((n) => t.startsWith(n) || t.endsWith(`/${n}`)));
+    if (forkerte.length) throw new Error(`Crop viser Edits filer: ${forkerte.join(', ')}`);
+  }
+  await page.keyboard.press('Control+2');
+  await page.waitForSelector('.fase.aktiv:has-text("Edit")', { timeout: 5000 });
   await page.keyboard.press('Control+1');
   await page.waitForSelector('.fase.aktiv:has-text("Sort")', { timeout: 5000 });
 

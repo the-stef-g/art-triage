@@ -106,7 +106,7 @@ Empty folders in Import and Candidate are deleted after a scan, also when you mo
 
 **Every folder shows how far it has come**, in the same traffic-light colours: green approved, yellow candidates, red discarded, grey unrated. The colours keep the numbers apart, so they are simply spaced rather than divided by rules. Zeroes are left out so the row does not fill with numbers that say nothing. The counts include subfolders and count versions rather than files, so a number matches exactly what you see when you click the folder.
 
-**The status bar** keeps only what is happening (messages, errors, the AI status and what Claude costs); the version number stands after the name in the top bar.
+**The status bar** keeps only what is happening (messages, errors, the AI status and what Claude costs); a message or error stays for 30 seconds or until the next one, and a click closes it. Known errors from Claude are one short sentence (a rejected API key, no access, Claude busy, credit used up, no connection), with the full error in the log; the version number stands after the name in the top bar.
 
 **Search.** Type for example "yellow flowers" in the search field and art-triage finds the images from the picture content itself. It needs no keywords: the app analyses every image in the background. Only images that clearly match are shown; a search with no real matches honestly returns nothing. The number next to a keyword in the sidebar matches how many images a click will show.
 

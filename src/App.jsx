@@ -14,6 +14,9 @@ import { PreviewOverlay, NameModal } from './components/Overlay';
 import { FASEFARVE } from './faser';
 import { formatBytes } from './util';
 
+// Hvor laenge en besked staar i bundlinjen.
+const BESKED_MS = 30_000;
+
 // Fasen huskes, saa appen aabner hvor man slap.
 const gemtFase = () => {
   const n = Number(localStorage.getItem('fase'));
@@ -120,15 +123,22 @@ export default function App() {
 
   // Beskeden i bundlinjen. Én timer: en ny besked fjerner den gamles timer,
   // saa en aeldre besked aldrig visker en nyere ud efter et oejeblik.
-  // ms = 0 bliver staaende til naeste besked.
+  // ms = 0 bliver staaende til naeste besked. Alle andre staar i 30
+  // sekunder, saa der er tid til at laese dem; et klik fjerner dem foer.
   const beskedTimer = useRef(null);
-  const visBesked = useCallback((tekst, ms = 6000) => {
+  const visBesked = useCallback((tekst, ms = BESKED_MS) => {
+    if (ms) ms = BESKED_MS;
     clearTimeout(beskedTimer.current);
     beskedTimer.current = null;
     setFejl(tekst);
     if (tekst != null && ms) beskedTimer.current = setTimeout(() => setFejl(null), ms);
   }, []);
-  const visFejl = useCallback((err) => visBesked(String(err?.message || err)), [visBesked]);
+  // Electron saetter "Error invoking remote method 'x': Error: " foran en
+  // fejl fra hovedprocessen; det er ikke til Stef.
+  const visFejl = useCallback((err) => visBesked(
+    String(err?.message || err).replace(/^Error invoking remote method '[^']*': (?:[A-Za-z]*Error: )?/, '')
+  ), [visBesked]);
+  const fjernBesked = useCallback(() => visBesked(null, 0), [visBesked]);
 
   // Crop: alle raekker (master og beskaeringer) og de lukkede stakke. En
   // lukket stak viser kun masteren, saa pilene springer beskaeringerne over.
@@ -162,9 +172,15 @@ export default function App() {
   const skiftStakRef = useRef(skiftStak);
   skiftStakRef.current = skiftStak;
 
+  // Hver liste der hentes, faar et nummer. Et svar der ikke er det nyeste
+  // (fx Edits liste, der naar frem efter et skift til Crop), smides vaek.
+  const listeNr = useRef(0);
   const refreshEn = useCallback(async () => {
+    const nr = ++listeNr.current;
+    const fase = filterRef.current.fase;
     try {
       const res = await invoke('img:list', filterRef.current);
+      if (nr !== listeNr.current || fase !== filterRef.current.fase) return;
       // Husk det fokuserede indeks fra den gamle liste: forsvinder hele
       // markeringen (fx efter kassering), markeres billedet paa samme
       // plads i den nye liste, altsaa det naeste foto.
@@ -178,6 +194,8 @@ export default function App() {
       if (filterRef.current.fase === 3) {
         const ORDEN = FORMAT_ORDEN;
         const grupper = new Map();
+        // Crop viser kun filer fra vaerkernes Masters.
+        res.rows = res.rows.filter((r) => /^Approved\/[^/]+\/Masters\//.test(r.rel_path));
         for (const r of res.rows) {
           const g = grupper.get(r.image_id) || { master: null, crops: [] };
           if (r.crop) g.crops.push(r);
@@ -239,7 +257,7 @@ export default function App() {
       setSelected(nyValg);
       setActive(nyAktiv);
     } catch (err) {
-      visFejl(err);
+      if (nr === listeNr.current) visFejl(err);
     }
   }, [visFejl]);
 
@@ -1087,6 +1105,7 @@ export default function App() {
         aiStatus={aiStatus}
         indexProgress={indexProgress}
         fejl={fejl}
+        onFjernBesked={fjernBesked}
         drevMangler={Boolean(drev?.missing)}
         kwStatus={kwStatus}
         textStatus={textStatus}
