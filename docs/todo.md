@@ -6,6 +6,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 - **Keywords altid med små bogstaver.** Et keyword gemmes med små bogstaver, også når Stef skriver det med stort (*Sunset* bliver *sunset*), og forslagene viser dem med små. Det gælder også Claudes keywords og seriens fælles ord. Keywords der allerede findes med store bogstaver, laves om til små, næste gang biblioteket åbnes; findes ordet i forvejen med små på samme fil, bliver de til ét.
 
+- **Product: Photography giver selv Technique *Photography*.** Når Category sættes til Photography, og Technique er tom, skriver appen *Photography* i Technique. En teknik Stef selv har skrevet, røres ikke. Værker der allerede er Photography med tom Technique, får den også, og det kommer med i shoppen ved næste Update shop.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
