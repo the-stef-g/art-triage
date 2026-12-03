@@ -75,7 +75,10 @@ export default function CropStrip({ rows, lukkede = new Set(), onStak, active, t
         const harCrops = s.raekker.some(([r]) => r.crop) || (s.raekker[0][0].crops?.antal > 0);
         const aaben = harCrops && !lukkede.has(s.imageId);
         return (
-          <div key={s.imageId} className={`stak ${harCrops ? 'har-crops' : ''} ${aaben ? 'aaben' : ''}`}>
+          // Noeglen er stakkens foerste version: et vaerk kan staa i to
+          // stakke, hvis dets raekker ikke staar i traek, og to ens noegler
+          // faar React til at efterlade billeder, der ikke hoerer til.
+          <div key={`${s.imageId}-${s.raekker[0][0].version_id}`} className={`stak ${harCrops ? 'har-crops' : ''} ${aaben ? 'aaben' : ''}`}>
             {s.raekker.map(([r, i]) => billede(r, i))}
           </div>
         );

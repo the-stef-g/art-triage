@@ -552,6 +552,10 @@ export default function App() {
     setFase: (fase) => {
       localStorage.setItem('fase', String(fase));
       setShowPreview(fase === 1);
+      // En fases liste maa aldrig tegnes i en anden fases udseende (Edits
+      // liste i Crops filmstrimmel efterlod "spoegelsesbilleder"), saa den
+      // toemmes, til den nye fases liste er hentet.
+      if (filterRef.current.fase !== fase) setRows([]);
       setFilter((f) => (f.fase === fase ? f : {
         ...f, fase, folder: null, serieId: null, keyword: null,
         kunKandidater: false, kunKasserede: false, visKasserede: false,

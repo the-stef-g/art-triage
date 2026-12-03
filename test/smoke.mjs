@@ -553,6 +553,31 @@ try {
   await page.screenshot({ path: join(projectRoot, 'smoke-kandidat-edit.png') });
   // Fra Edit direkte til Crop: Edits liste maa ikke naa frem bagefter og
   // vise Edits billeder i Crop. Crop viser kun filer fra Masters.
+  // Som hos Stef (Golden Hour): et vaerk hvis filer ikke staar i traek i
+  // Edit, fordi en kandidat med samme navn staar imellem.
+  {
+    const sharp = (await import('sharp')).default;
+    for (const n of ['Golden Hour', 'Golden Hour-denoise', 'Golden Hour-denoise-lumi', 'Golden Hour-paint']) {
+      await sharp({ create: { width: 90, height: 60, channels: 3, background: { r: 230, g: 140, b: 60 } } })
+        .png().toFile(join(lib, `${n}.png`));
+    }
+    await page.evaluate(() => window.artTriage.invoke('lib:rescan'));
+    await page.evaluate(async () => {
+      const { rows } = await window.artTriage.invoke('img:list', { fase: 1 });
+      const id = (n) => rows.find((r) => r.rel_path.endsWith(`/${n}.png`) || r.rel_path === `${n}.png`)?.version_id;
+      const godk = ['Golden Hour', 'Golden Hour-denoise', 'Golden Hour-denoise-lumi'].map(id);
+      if (godk.some((x) => !x) || !id('Golden Hour-paint')) throw new Error(`Golden Hour-filerne mangler i Sort: ${rows.map((r) => r.rel_path).join(', ')}`);
+      await window.artTriage.invoke('img:setRating', { versionIds: godk, rating: 'godkendt' });
+      await window.artTriage.invoke('img:setRating', { versionIds: [id('Golden Hour-paint')], rating: 'kandidat' });
+    });
+    await page.evaluate(() => window.artTriage.invoke('lib:rescan'));
+    await page.keyboard.press('Control+1');
+    await page.keyboard.press('Control+2');
+    await page.waitForSelector('.fase.aktiv:has-text("Edit")', { timeout: 5000 });
+    await page.locator('.mappe', { hasText: 'All works' }).click().catch(() => {});
+    await page.waitForFunction(() => [...document.querySelectorAll('.tile-navn')].some((e) => (e.title || '').includes('Golden Hour-denoise')), null, { timeout: 10000 })
+      .catch(() => { throw new Error('Golden Hour-redigeringerne kom ikke i Edit'); });
+  }
   const editNavne = await page.locator('.tile-navn').evaluateAll((els) => els
     .map((e) => e.title || '').filter((t) => t && !t.includes('/Masters/')).map((t) => t.split('/').pop()));
   if (!editNavne.length) throw new Error('Edit viste ingen filer at sammenligne med');
