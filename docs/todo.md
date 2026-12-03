@@ -4,7 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+- **Fejl: to "spøgelsesbilleder" i Crop efter Edit (Golden Hour).** Fundet med en kopi af Stefs katalog: kataloget er rigtigt (Golden Hour ligger i Original og Edits, og appens Crop-liste har kun de 3 værker). Fejlen er i tegningen: i det øjeblik fanen skifter, tegnes Crops filmstrimmel én gang med Edits liste. Dér står Golden Hours filer ikke ved siden af hinanden (sorteret efter navn kommer *Golden Hour-paint* fra Candidate imellem), så værket får to stakke med samme nøgle. React kan så ikke rydde den ene op, og dens to billeder (*-denoise* og *-denoise-lumi*) bliver hængende i strimlen, uden at man kan vælge dem. Fra Print sker det ikke, fordi Prints liste kun har beskæringer. Rettelse: listen tømmes, når fanen skifter, så en fases liste aldrig tegnes i en anden fases udseende, og hver stak får en nøgle, der altid er unik. Test: Edit med et værk, hvis filer ikke står i træk, og så Crop.
 
 ## Venter på en afklaring
 
