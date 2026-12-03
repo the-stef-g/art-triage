@@ -14,6 +14,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 - **Beskederne i bundlinjen bliver stående i 30 sekunder.** I dag forsvinder de efter 3 til 7 sekunder. Nyt: alle beskeder og fejl står i 30 sekunder, eller til der kommer en ny besked. Et klik på beskeden fjerner den før. Beskeder der i dag står til næste besked (fx mens noget kører), gør det stadig.
 
+- **Fejl: Crop viser 2 billeder, der ikke hører til, når man kommer fra Edit.** Fra Print til Crop er de der ikke. Sandsynlig årsag: når fanen skiftes, spørger appen efter listen igen, men den tager ikke højde for, at et ældre svar (Edits liste, som er langsommere, nu hvor kandidaterne også står der) kan nå frem efter det nye. Så bliver Edits billeder vist i Crop, og man kan vælge dem. Rettelse: hver forespørgsel får et nummer, og et svar, der ikke er det nyeste, smides væk. Desuden viser Crop kun det, der hører til i Crop. Tjekkes med en test, der skifter fra Edit til Crop.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
