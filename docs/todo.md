@@ -8,6 +8,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 - **Product: Photography giver selv Technique *Photography*.** Når Category sættes til Photography, og Technique er tom, skriver appen *Photography* i Technique. En teknik Stef selv har skrevet, røres ikke. Værker der allerede er Photography med tom Technique, får den også, og det kommer med i shoppen ved næste Update shop.
 
+- **Keywordet *nature* på naturbilleder.** Claudes regler for keywords får en linje mere: viser billedet naturen (landskab, hav, kyst, skov, himmel, solnedgang, blomster, dyr og lignende), er *nature* et af ordene. Ikke på billeder af byer, bygninger, mennesker eller abstrakte motiver. Det gælder nye masters. Masters der allerede har keywords, får det først, når Stef trykker *Analyse everything again* under Keywords (det koster lidt hos Claude for hvert billede).
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
