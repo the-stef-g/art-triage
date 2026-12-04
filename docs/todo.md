@@ -4,7 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+- **Fejl: *nature* kom ikke på Ahl Beach.** Sandsynlig årsag: reglen står under motivet, som højst må have 1-3 ord, så Claude vælger *beach*, *sea* og *sky* og udelader *nature*. Rettelse: appen lægger selv *nature* på, i stedet for at bede Claude om det. Har en master et af natur-ordene (landscape, seascape, beach, sea, coast, lake, river, forest, tree, flower, garden, field, mountain, desert, sky, cloud, sunset, sunrise, snow og lignende), får den også *nature*, medmindre den har *animal*. Det sker, når keywords gemmes, og én gang for alle masters, der allerede har keywords. Så får Ahl Beach og de andre naturbilleder *nature* uden en ny kørsel hos Claude, og det koster ingenting. Fjerner Stef *nature* fra et værk, kommer det ikke igen på det.
 
 ## Venter på en afklaring
 
