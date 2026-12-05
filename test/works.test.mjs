@@ -387,15 +387,16 @@ describe('serien deler soegeord', () => {
     const ord = (i) => catalog.keywordsForFile(m[i].id).map((k) => k.word).sort();
     // desert har to af tre; camel og yellow kun én, og bliver hvor de er.
     // red har ogsaa to af tre, men farver deles ikke.
-    expect(ord(2)).toEqual(['desert', 'dune']);
-    expect(ord(0)).toEqual(['desert', 'red', 'yellow']);
-    expect(ord(1)).toEqual(['camel', 'desert', 'red']);
+    // Oerken og klit er natur, saa appen har ogsaa lagt nature paa.
+    expect(ord(2)).toEqual(['desert', 'dune', 'nature']);
+    expect(ord(0)).toEqual(['desert', 'nature', 'red', 'yellow']);
+    expect(ord(1)).toEqual(['camel', 'desert', 'nature', 'red']);
     // En farve der tidligere blev delt (score 500), fjernes én gang.
     catalog.db.run("INSERT INTO keywords(file_id, word, score, manual) VALUES(?, 'red', 500, 0)", m[2].id);
     catalog.db.run("DELETE FROM meta WHERE key='delteFarverFjernet'");
     catalog._migrate();
-    expect(ord(2)).toEqual(['desert', 'dune']);
-    expect(ord(0)).toEqual(['desert', 'red', 'yellow']);
+    expect(ord(2)).toEqual(['desert', 'dune', 'nature']);
+    expect(ord(0)).toEqual(['desert', 'nature', 'red', 'yellow']);
 
     // At fjerne et faelles ord fra ét vaerk advarer: det ville komme igen.
     const info = catalog.serieOrd(m[2].id, 'desert');
@@ -405,6 +406,6 @@ describe('serien deler soegeord', () => {
     // Fjernet fra hele serien kommer det ikke igen.
     catalog.removeKeywordFromFiles(info.fileIds, 'desert');
     catalog.synkSerieOrd();
-    expect(ord(2)).toEqual(['dune']);
+    expect(ord(2)).toEqual(['dune', 'nature']);
   });
 });

@@ -46,6 +46,17 @@ const TOM_MAPPE_ALDER_MS = 10 * 60 * 1000;
 const GAMLE_ARBEJDSMAPPER = [['Originals', 'Original'], ['Master', 'Masters']];
 
 // "Approved/Desert/Edits/x.tif" -> { work: 'Desert', del: 'Edits' }, ellers null.
+// Ord der betyder, at billedet viser naturen. Har en master et af dem (og
+// ikke animal), faar den ogsaa nature: Claude udelod det, naar motivet
+// allerede havde sine 1-3 ord (beach, sea, sky).
+export const NATUR_ORD = new Set([
+  'landscape', 'seascape', 'beach', 'sea', 'ocean', 'coast', 'shore', 'lake', 'river', 'stream',
+  'waterfall', 'forest', 'wood', 'woods', 'tree', 'trees', 'flower', 'flowers', 'garden', 'field',
+  'meadow', 'mountain', 'mountains', 'hill', 'hills', 'valley', 'desert', 'dune', 'dunes', 'sky',
+  'cloud', 'clouds', 'sunset', 'sunrise', 'snow', 'ice', 'rock', 'rocks', 'cliff', 'island',
+  'grass', 'leaf', 'leaves', 'moss', 'heath', 'marsh', 'fjord', 'wave', 'waves',
+]);
+
 // Et keyword: altid smaa bogstaver og uden mellemrum foran og bagved.
 export function smaaOrd(word) {
   return String(word ?? '').trim().toLocaleLowerCase('da');
@@ -307,6 +318,8 @@ export class Catalog extends EventEmitter {
     // Keywords er altid med smaa bogstaver. Ord fra foer med store bliver
     // smaa; findes ordet allerede med smaa paa samme fil, bliver de ét.
     this._smaaKeywords();
+    // nature paa naturbilleder, ogsaa dem der fik keywords foer reglen.
+    this.naturePaa();
     // Det program et billede senest blev aabnet i, saa en fil der dukker op i
     // Edits kan faa det som status.
     this.db.exec(`CREATE TABLE IF NOT EXISTS editor_log(
@@ -2654,6 +2667,40 @@ export class Catalog extends EventEmitter {
     return filer.length;
   }
 
+  // Masters med et naturord (og ikke animal) faar nature, medmindre Stef
+  // har fjernet det fra filen. Med fileIds kun de filer. Returnerer antallet.
+  naturePaa(fileIds = null) {
+    const fravalgt = this._natureFravalgt();
+    const filer = fileIds ?? this.db.all(
+      "SELECT DISTINCT k.file_id AS id FROM keywords k JOIN files f ON f.id = k.file_id WHERE f.present=1 AND f.rel_path LIKE 'Approved/%/Masters/%'"
+    ).map((r) => r.id);
+    let antal = 0;
+    const iMasters = (id) => /^Approved\/[^/]+\/Masters\//.test(this.db.get('SELECT rel_path FROM files WHERE id=?', id)?.rel_path || '');
+    for (const id of filer) {
+      if (fravalgt.has(id) || !iMasters(id)) continue;
+      const ord = new Set(this.db.all('SELECT word FROM keywords WHERE file_id=?', id).map((r) => r.word));
+      if (ord.has('nature') || ord.has('animal')) continue;
+      if (![...ord].some((w) => NATUR_ORD.has(w))) continue;
+      antal += this.db.run(
+        'INSERT INTO keywords(file_id, word, score, manual) VALUES(?,?,400,0) ON CONFLICT(file_id, word) DO NOTHING',
+        id, 'nature'
+      ).changes;
+    }
+    return antal;
+  }
+
+  _natureFravalgt() {
+    try { return new Set(JSON.parse(this.getMeta('natureFravalgt') || '[]')); } catch { return new Set(); }
+  }
+
+  // Fjerner Stef nature fra en fil, kommer det ikke igen paa den.
+  _husNatureFravalg(fileIds, word) {
+    if (smaaOrd(word) !== 'nature' || !fileIds.length) return;
+    const s = this._natureFravalgt();
+    for (const id of fileIds) s.add(id);
+    this.setMeta('natureFravalgt', JSON.stringify([...s]));
+  }
+
   // Keywords med store bogstaver goeres smaa; et ord der saa findes to
   // gange paa samme fil, bliver ét (manuelt, hvis et af dem var).
   _smaaKeywords() {
@@ -2688,6 +2735,7 @@ export class Catalog extends EventEmitter {
         );
       }
     });
+    this.naturePaa([fileId]);
   }
 
   // ---------- Noegleord ----------
@@ -2712,6 +2760,7 @@ export class Catalog extends EventEmitter {
 
   removeKeyword(fileId, word) {
     this.db.run('DELETE FROM keywords WHERE file_id=? AND word=?', fileId, word);
+    this._husNatureFravalg([fileId], word);
     this.emit('changed');
   }
 
@@ -2746,6 +2795,7 @@ export class Catalog extends EventEmitter {
         n += this.db.run('DELETE FROM keywords WHERE file_id=? AND word=?', id, trimmed).changes;
       }
     });
+    this._husNatureFravalg(fileIds, trimmed);
     this.emit('changed');
     return n;
   }

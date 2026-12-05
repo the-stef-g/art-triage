@@ -1024,3 +1024,34 @@ describe('Analyse again for ét vaerk', () => {
     expect(tilbage).toEqual([ids[2], ids[3]].sort((a, b) => a - b));
   });
 });
+
+describe('nature paa naturbilleder', () => {
+  it('appen laegger nature paa masters med et naturord, ikke paa dyr, og ikke igen naar det er fjernet', () => {
+    catalog.setRating([raekke('Import/Ahl/x.cr2').version_id, raekke('Import/Ahl/y.cr2').version_id], 'godkendt');
+    skriv('Approved/x/Masters/x.tif', 'm');
+    skriv('Approved/y/Masters/y.tif', 'm2');
+    catalog.sync();
+    const x = raekke('Approved/x/Masters/x.tif').file_id;
+    const y = raekke('Approved/y/Masters/y.tif').file_id;
+    catalog.saveKeywords(x, [{ word: 'beach', score: 0.9 }, { word: 'sea', score: 0.8 }, { word: 'sky', score: 0.7 }]);
+    catalog.saveKeywords(y, [{ word: 'animal', score: 0.9 }, { word: 'field', score: 0.8 }]);
+    const ord = (id) => catalog.keywordsForFile(id).map((k) => k.word).sort();
+    expect(ord(x)).toContain('nature');
+    expect(ord(y)).not.toContain('nature');
+    // Fjernet af Stef: kommer ikke igen, heller ikke efter en ny koersel.
+    catalog.removeKeyword(x, 'nature');
+    catalog.saveKeywords(x, [{ word: 'beach', score: 0.9 }]);
+    expect(catalog.naturePaa()).toBe(0);
+    expect(ord(x)).not.toContain('nature');
+  });
+
+  it('masters der fik keywords foer reglen, faar nature, naar biblioteket aabnes', () => {
+    catalog.setRating([raekke('Import/Ahl/x.cr2').version_id], 'godkendt');
+    skriv('Approved/x/Masters/x.tif', 'm');
+    catalog.sync();
+    const x = raekke('Approved/x/Masters/x.tif').file_id;
+    db.run('INSERT INTO keywords(file_id, word, score, manual) VALUES(?,?,?,0)', x, 'sunset', 0.9);
+    expect(catalog.naturePaa()).toBe(1);
+    expect(catalog.keywordsForFile(x).map((k) => k.word)).toContain('nature');
+  });
+});
