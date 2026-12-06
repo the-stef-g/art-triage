@@ -8,6 +8,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 - **Keywords: ingen *fish* på muslinger og andre dyr, der ikke er fisk.** Claude gav en musling (clam) ordet *fish*. Claudes regler får en linje: et dyr nævnes ved det, det er, og kun et dyr der er en fisk, får *fish*. Muslinger, østers, snegle og konkylier får *shell* (og *clam* eller *mussel*, når det er tydeligt), krabber *crab*, hummere *lobster*, blæksprutter *octopus* eller *squid*, og vandmænd *jellyfish*. Gælder nye masters; et værk der allerede har *fish* forkert, rettes med *Analyse again* eller ved at fjerne ordet.
 
+- **Keywords: farver tjekkes mod billedet.** Claude gav værket *Clam* farven *blue*, selvom der er meget lidt blå i det. Reglen siger allerede, at farven skal fylde billedet, men Claude følger den ikke altid. Nyt: appen måler selv farverne i masteren (et lille udsnit af pixlerne, delt i farvelistens farver: red, orange, yellow, green, blue, turquoise, purple, pink, brown, beige, grey, black, white, gold, silver), og en farve fra Claude, der fylder under ca. en femtedel af billedet, fjernes. Fylder ingen af Claudes farver nok, men en anden farve gør, kommer den på i stedet. Stefs egne farveord røres ikke. Tjekket gælder nye keywords og *Analyse again*; masters der allerede har en forkert farve, rettes én gang, når biblioteket åbnes.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
