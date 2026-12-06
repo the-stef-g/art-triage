@@ -4,7 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+- **Product: alt-teksten kan læses helt.** Feltet *Alt text* er i dag to linjer højt, så en længere tekst skal rulles eller trækkes større. Nyt: feltet vokser med teksten, så hele alt-teksten altid står fremme, også mens Stef skriver, og bliver mindre igen, når teksten bliver kortere (mindst to linjer).
 
 ## Venter på en afklaring
 
