@@ -4,7 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+- **Claude skal tro på Stefs noter.** I dag siger reglerne "beskriv kun det der kan ses", og Claude stoler mere på sit eget gæt om billedet end på *Your notes*, så Stef må overbevise den. Nyt: reglerne siger, at kunstneren ved, hvad billedet viser, og at noterne og titlen er fakta. Siger de noget andet end det Claude tror, den ser, har noterne ret, og Claude skriver ud fra dem uden at modsige, tage forbehold eller nævne sit eget gæt. "Kun det der kan ses" gælder kun det, noterne ikke siger noget om. Noterne sendes også med, når keywords laves, så ordene følger dem (fx ingen *fish*, hvis noterne siger musling).
 
 ## Venter på en afklaring
 
