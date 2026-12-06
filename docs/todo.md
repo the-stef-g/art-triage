@@ -6,6 +6,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 - **Keywords må ikke modsige værkets titel og tekst.** *Daylight Moon* fik *night*, fordi Claude kun ser billedet (en måne) og ikke ved, at titlen og beskrivelsen siger daylight og daytime. Nyt: når en master sendes til Claude for keywords, sendes værkets titel og beskrivelse med, og reglerne siger, at et ord aldrig må modsige dem (fx *night* på et billede taget om dagen). Har værket endnu ingen tekst, sendes kun titlen. Gælder nye keywords og *Analyse again*; *Daylight Moon* rettes med *Analyse again* eller ved at fjerne *night*.
 
+- **Keywords: en farve der fylder billedet, kommer altid med.** *Det Gamle Rådhus 15* mangler *green*, selvom det store grønne tag fylder meget. Farvetjekket lægger i dag kun en farve på, hvis Claude selv har foreslået en farve, og Claude udelader tit farven. Nyt: appen lægger selv de farver på, der fylder mindst en femtedel af billedet (højst to, den største først), også når Claude ikke har nævnt nogen farve. Det gælder kun egentlige farver (red, orange, yellow, green, blue, turquoise, purple, pink, brown); grey, white, black og beige kommer kun med, når Claude selv har foreslået dem, så en grå himmel ikke giver *grey* på alt. Masters der allerede har keywords, tjekkes én gang igen. Stefs egne ord røres ikke, og fjerner han en farve, kommer den ikke igen på den fil.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
