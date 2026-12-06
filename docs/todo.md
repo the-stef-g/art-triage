@@ -14,6 +14,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 - **Update shop er grå, når der ikke er ændringer.** Appen ved allerede, om et værk er ændret siden det sidst blev sendt (der står "✓ The shop has what is here." eller "● Changed in the app …"). Nyt: står der ✓, er *Update shop* grå med forklaringen "Nothing has changed since the work was last sent". Den bliver blå igen, så snart noget ændres i appen (tekster, titel, serie, keywords, billeder, priser). *Send to shop* for et nyt værk og *Send N to shop* for flere valgte virker som i dag.
 
+- **Shop og Product: et tegn på værker med ændringer.** I dag ses det kun inde i hvert værk, om det er ændret siden det sidst blev sendt. Nyt: i Product og Shop får hver flise med et værk, der er i shoppen og ændret i appen siden, et lille orange mærke *●* (med forklaringen "Changed since it was last sent"). Fanen Shop viser antallet af ændrede værker ved siden af sit tal, og i sidepanelet står "N works changed" med knappen *Show only changed*, så de kan tages ét efter ét (eller vælges alle og sendes med *Send N to shop*).
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
