@@ -10,6 +10,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 - **Keywords: farver tjekkes mod billedet.** Claude gav værket *Clam* farven *blue*, selvom der er meget lidt blå i det. Reglen siger allerede, at farven skal fylde billedet, men Claude følger den ikke altid. Nyt: appen måler selv farverne i masteren (et lille udsnit af pixlerne, delt i farvelistens farver: red, orange, yellow, green, blue, turquoise, purple, pink, brown, beige, grey, black, white, gold, silver), og en farve fra Claude, der fylder under ca. en femtedel af billedet, fjernes. Fylder ingen af Claudes farver nok, men en anden farve gør, kommer den på i stedet. Stefs egne farveord røres ikke. Tjekket gælder nye keywords og *Analyse again*; masters der allerede har en forkert farve, rettes én gang, når biblioteket åbnes.
 
+- **Keywords: kun de ord der giver mening, gerne bare ét.** Reglerne siger allerede "højst 8, intet minimum", men Claude fylder op. Nyt: reglerne siger tydeligt, at et billede med ét tydeligt motiv ofte kun skal have ét eller to ord, at hvert ord skal være et, en kunde ville søge på for netop det billede, og at et ord man er i tvivl om, udelades. Sæson og farve kommer kun med, når de springer i øjnene. Appens egne tilføjelser følger samme tanke: *nature* kun ved et naturord, farven kun når den fylder billedet (se farvetjekket).
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
