@@ -8,6 +8,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 - **Serier kun med numrene 01 til 04.** I dag bliver værker til en serie, når titlen ender på et hvilket som helst tal på op til tre cifre (*Ild 27*, *Mo'fire 56*), og navnet foran er det samme. Det ramte to værker, mens de endnu hed som deres filer fra kameraets mappe. Nyt: kun en titel der ender på 01, 02, 03 eller 04 (med nul foran), og hvor navnet foran er præcis det samme, giver en serie af sig selv. Desuden ryddes automatiske serier op: får et værk en ny titel, der ikke længere passer til den automatiske serie, tages det ud af den, og en automatisk serie med under to værker forsvinder. En serie Stef selv har valgt eller lavet, røres aldrig.
 
+- **Keywords: *sky* og *cloud* kun når himlen har en rolle.** *Rytterspiret Close Up* fik *sky* for en stump himmel. Claudes regler får en linje: *sky* og *cloud* bruges kun, når himlen eller skyerne er en del af motivet (en solnedgang, et dramatisk skydække, himlen fylder en stor del af billedet), ikke for en stump himmel bag noget andet. Det samme gælder de andre baggrundsting: et ord for baggrunden kun når den betyder noget for billedet. Gælder nye keywords og *Analyse again*.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
