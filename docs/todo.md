@@ -10,6 +10,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 - **Keywords: *sky* og *cloud* kun når himlen har en rolle.** *Rytterspiret Close Up* fik *sky* for en stump himmel. Claudes regler får en linje: *sky* og *cloud* bruges kun, når himlen eller skyerne er en del af motivet (en solnedgang, et dramatisk skydække, himlen fylder en stor del af billedet), ikke for en stump himmel bag noget andet. Det samme gælder de andre baggrundsting: et ord for baggrunden kun når den betyder noget for billedet. Gælder nye keywords og *Analyse again*.
 
+- **Keywords: ingen *grey* fra Claude eller appen.** *grey* er ikke et ord, kunderne søger på for at finde et billede, men det dukker op på mange værker, fordi meget i fotos er gråt. Nyt: *grey* fjernes fra listen over farver, Claude må bruge, og appen lægger det aldrig på. Den *grey*, Claude allerede har givet værkerne, fjernes én gang. Stefs egne *grey* bliver stående.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
