@@ -6,6 +6,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 - **Product: alt-teksten kan læses helt.** Feltet *Alt text* er i dag to linjer højt, så en længere tekst skal rulles eller trækkes større. Nyt: feltet vokser med teksten, så hele alt-teksten altid står fremme, også mens Stef skriver, og bliver mindre igen, når teksten bliver kortere (mindst to linjer).
 
+- **Keywords: ingen *fish* på muslinger og andre dyr, der ikke er fisk.** Claude gav en musling (clam) ordet *fish*. Claudes regler får en linje: et dyr nævnes ved det, det er, og kun et dyr der er en fisk, får *fish*. Muslinger, østers, snegle og konkylier får *shell* (og *clam* eller *mussel*, når det er tydeligt), krabber *crab*, hummere *lobster*, blæksprutter *octopus* eller *squid*, og vandmænd *jellyfish*. Gælder nye masters; et værk der allerede har *fish* forkert, rettes med *Analyse again* eller ved at fjerne ordet.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
