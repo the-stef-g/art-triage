@@ -125,7 +125,7 @@ export function mediaTypeFor(path) {
 // Ordlisten ligger i sin egen cache-blok efter instruktionen. Den holdes
 // fast gennem en hel koersel, saa praefikset er ens fra billede til
 // billede og cachen holder; foerst naeste koersel henter en frisk liste.
-export function buildRequest({ model, base64, mediaType, vocabulary = null }) {
+export function buildRequest({ model, base64, mediaType, vocabulary = null, titel = null, beskrivelse = null }) {
   const system = [{ type: 'text', text: SYSTEM_PROMPT }];
   const ordblok = vocabularyBlock(vocabulary);
   if (ordblok) system.push({ type: 'text', text: ordblok });
@@ -140,11 +140,21 @@ export function buildRequest({ model, base64, mediaType, vocabulary = null }) {
         role: 'user',
         content: [
           { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } },
-          { type: 'text', text: 'Keywords for this image.' },
+          { type: 'text', text: kontekstTekst(titel, beskrivelse) },
         ],
       },
     ],
   };
+}
+
+// Vaerkets titel og beskrivelse sendes med, saa ordene ikke modsiger dem
+// (Daylight Moon fik night, fordi Claude kun saa en maane).
+export function kontekstTekst(titel, beskrivelse) {
+  const dele = [];
+  if (titel) dele.push(`The work is called "${String(titel).trim()}".`);
+  if (beskrivelse) dele.push(`The artist describes it: ${String(beskrivelse).trim()}`);
+  if (!dele.length) return 'Keywords for this image.';
+  return `${dele.join('\n')}\nKeywords for this image. No keyword may contradict the title or the description (for example night on a picture taken in daylight).`;
 }
 
 export const MAX_KEYWORDS = 8;
@@ -239,7 +249,7 @@ export class ClaudeKeywords {
   }
 
   // Returnerer { entries, usage, cost } for én billedfil.
-  async analyse(thumbPath) {
+  async analyse(thumbPath, { titel = null, beskrivelse = null } = {}) {
     const client = await this._ensureClient();
     const base64 = readFileSync(thumbPath).toString('base64');
     const svar = await client.messages.create(
@@ -248,6 +258,8 @@ export class ClaudeKeywords {
         base64,
         mediaType: mediaTypeFor(thumbPath),
         vocabulary: this.vocabulary,
+        titel,
+        beskrivelse,
       })
     );
     return {
@@ -343,7 +355,7 @@ export class KeywordRunner extends EventEmitter {
     }
     let res;
     try {
-      res = await this.service.analyse(thumbPath);
+      res = await this.service.analyse(thumbPath, this.catalog.vaerkTekstForFil?.(file.id) || {});
     } catch (err) {
       const besked = fatalFejl(err);
       if (besked) {
@@ -362,7 +374,7 @@ export class KeywordRunner extends EventEmitter {
     // lidt, fjernes (Clam fik blue og saa turquoise).
     try {
       const { maalFarver, retFarver } = await import('./farver.mjs');
-      entries = retFarver(entries, await maalFarver(thumbPath));
+      entries = retFarver(entries, await maalFarver(thumbPath), { fravalgt: this.catalog.farveFravalgt?.(file.id) });
     } catch {
       // Kan billedet ikke maales, bruges Claudes ord som de er.
     }

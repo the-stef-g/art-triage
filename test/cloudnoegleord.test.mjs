@@ -391,7 +391,8 @@ describe('soegeord til kunderne', () => {
     runner.start();
     await faerdig(runner);
     const fil = versionFor('godkendt.png');
-    expect(catalog.keywordsForFile(fil.file_id).map((k) => k.word)).toEqual(['beach']);
+    // Ingen retning; billedet er helt blaat, saa appen laegger selv blue paa.
+    expect(catalog.keywordsForFile(fil.file_id).map((k) => k.word).sort()).toEqual(['beach', 'blue']);
   });
 
   it('de automatiske retningsord fjernes, naar kataloget aabnes; Stefs egne bliver', () => {

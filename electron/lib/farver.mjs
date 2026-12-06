@@ -57,16 +57,25 @@ const andelFor = (andele, f) => (f === 'gold' ? (andele.yellow || 0) + (andele.o
   : f === 'silver' ? (andele.grey || 0) + (andele.white || 0)
     : andele[f] || 0);
 
+// De egentlige farver, som appen selv laegger paa, naar de fylder
+// billedet. Graa, hvid, sort og beige kun naar Claude har foreslaaet dem,
+// ellers gav en graa himmel grey paa naesten alt.
+export const EGENTLIGE_FARVER = ['red', 'orange', 'yellow', 'green', 'blue', 'turquoise', 'purple', 'pink', 'brown'];
+
 // Claudes ord med farverne rettet: en farve der fylder under MIN_ANDEL,
-// fjernes. Fylder ingen af de tilbageblevne farver nok, men en anden
-// farve paa listen goer, kommer den paa (den der fylder mest).
-export function retFarver(entries, andele, minAndel = MIN_ANDEL) {
+// fjernes. De egentlige farver der fylder mindst MIN_ANDEL, kommer paa,
+// ogsaa naar Claude ikke naevnte dem (hoejst to farver i alt, den stoerste
+// foerst), undtagen dem Stef har fjernet fra filen (fravalgt).
+export function retFarver(entries, andele, { minAndel = MIN_ANDEL, fravalgt = new Set() } = {}) {
   const erFarve = (w) => FARVER.includes(w);
   const ud = entries.filter((e) => !erFarve(e.word) || andelFor(andele, e.word) >= minAndel);
-  const havde = entries.some((e) => erFarve(e.word));
-  if (havde && !ud.some((e) => erFarve(e.word))) {
-    const bedst = Object.entries(andele).filter(([f]) => FARVER.includes(f)).sort((a, b) => b[1] - a[1])[0];
-    if (bedst && bedst[1] >= minAndel) ud.push({ word: bedst[0], score: Math.min(...entries.map((e) => e.score ?? 0)) });
+  const lavest = entries.length ? Math.min(...entries.map((e) => e.score ?? 0)) : 0;
+  const store = Object.entries(andele)
+    .filter(([f, a]) => EGENTLIGE_FARVER.includes(f) && a >= minAndel && !fravalgt.has(f))
+    .sort((a, b) => b[1] - a[1]);
+  for (const [f] of store) {
+    if (ud.filter((e) => erFarve(e.word)).length >= 2) break;
+    if (!ud.some((e) => e.word === f)) ud.push({ word: f, score: lavest });
   }
   return ud;
 }

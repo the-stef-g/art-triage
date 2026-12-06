@@ -1055,3 +1055,29 @@ describe('nature paa naturbilleder', () => {
     expect(catalog.keywordsForFile(x).map((k) => k.word)).toContain('nature');
   });
 });
+
+describe('ingen nature paa bygninger', () => {
+  it('et bygget-ord holder nature vaek, og appens gamle nature paa bygninger fjernes én gang', () => {
+    catalog.setRating([raekke('Import/Ahl/x.cr2').version_id], 'godkendt');
+    skriv('Approved/x/Masters/x.tif', 'm');
+    catalog.sync();
+    const x = raekke('Approved/x/Masters/x.tif').file_id;
+    catalog.saveKeywords(x, [{ word: 'building', score: 0.9 }, { word: 'sky', score: 0.8 }]);
+    expect(catalog.keywordsForFile(x).map((k) => k.word)).not.toContain('nature');
+    // Som foer reglen: appen havde lagt nature paa.
+    db.run("INSERT INTO keywords(file_id, word, score, manual) VALUES(?, 'nature', 400, 0)", x);
+    db.run("DELETE FROM meta WHERE key='natureAfBygninger'");
+    expect(catalog._natureAfBygninger()).toBe(1);
+    expect(catalog.keywordsForFile(x).map((k) => k.word)).not.toContain('nature');
+  });
+
+  it('vaerkets titel og beskrivelse findes til keywords', () => {
+    catalog.setRating([raekke('Import/Ahl/x.cr2').version_id], 'godkendt');
+    skriv('Approved/x/Masters/x.tif', 'm');
+    catalog.sync();
+    const works = new Works(catalog);
+    const img = raekke('Approved/x/Masters/x.tif').image_id;
+    works.save(img, { title: 'Daylight Moon', description: 'The moon in daytime.' });
+    expect(catalog.vaerkTekstForFil(raekke('Approved/x/Masters/x.tif').file_id)).toEqual({ titel: 'Daylight Moon', beskrivelse: 'The moon in daytime.' });
+  });
+});

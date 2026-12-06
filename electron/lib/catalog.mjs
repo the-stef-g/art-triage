@@ -57,6 +57,15 @@ export const NATUR_ORD = new Set([
   'grass', 'leaf', 'leaves', 'moss', 'heath', 'marsh', 'fjord', 'wave', 'waves',
 ]);
 
+// Ord for noget bygget eller for mennesker: saa er billedet ikke natur,
+// selv om der ogsaa er himmel eller traeer (Det Gamle Raadhus 15).
+export const BYGGET_ORD = new Set([
+  'architecture', 'building', 'buildings', 'house', 'houses', 'church', 'cathedral', 'city', 'street',
+  'town', 'village', 'bridge', 'harbour', 'harbor', 'lighthouse', 'tower', 'castle', 'roof', 'roofs',
+  'facade', 'skyline', 'urban', 'interior', 'room', 'window', 'door', 'car', 'train', 'boat', 'ship',
+  'people', 'person', 'portrait', 'man', 'woman', 'child', 'statue', 'monument', 'hall', 'palace',
+]);
+
 // Et keyword: altid smaa bogstaver og uden mellemrum foran og bagved.
 export function smaaOrd(word) {
   return String(word ?? '').trim().toLocaleLowerCase('da');
@@ -318,7 +327,9 @@ export class Catalog extends EventEmitter {
     // Keywords er altid med smaa bogstaver. Ord fra foer med store bliver
     // smaa; findes ordet allerede med smaa paa samme fil, bliver de ét.
     this._smaaKeywords();
-    // nature paa naturbilleder, ogsaa dem der fik keywords foer reglen.
+    // nature paa naturbilleder, ogsaa dem der fik keywords foer reglen; og
+    // den nature appen lagde paa bygninger, fjernes én gang.
+    this._natureAfBygninger();
     this.naturePaa();
     // Det program et billede senest blev aabnet i, saa en fil der dukker op i
     // Edits kan faa det som status.
@@ -2671,7 +2682,9 @@ export class Catalog extends EventEmitter {
   // farver.mjs). Stefs egne ord roeres ikke. Returnerer true ved en aendring.
   retFarveOrd(fileId, andele, retFarver) {
     const auto = this.db.all('SELECT word, score FROM keywords WHERE file_id=? AND manual=0', fileId);
-    const rettet = retFarver(auto, andele);
+    const egne = new Set(this.db.all('SELECT word FROM keywords WHERE file_id=? AND manual=1', fileId).map((r) => r.word));
+    const rettet = retFarver(auto, andele, { fravalgt: this.farveFravalgt(fileId) })
+      .filter((k) => !egne.has(k.word));
     const foer = new Set(auto.map((k) => k.word));
     const efter = new Set(rettet.map((k) => k.word));
     let aendret = false;
@@ -2684,23 +2697,49 @@ export class Catalog extends EventEmitter {
     return aendret;
   }
 
-  // Masters med Claude-farveord, hvis farver ikke er tjekket mod billedet.
+  // Masters med keywords, hvis farver ikke er tjekket mod billedet efter
+  // de nuvaerende regler (farverTjekket2: ogsaa farver Claude ikke naevnte).
   filerTilFarvetjek() {
     let tjekket = new Set();
-    try { tjekket = new Set(JSON.parse(this.getMeta('farverTjekket') || '[]')); } catch { /* tom */ }
+    try { tjekket = new Set(JSON.parse(this.getMeta('farverTjekket2') || '[]')); } catch { /* tom */ }
     return this.db.all(
       `SELECT DISTINCT f.id, f.rel_path, f.mtime FROM keywords k JOIN files f ON f.id = k.file_id
-       WHERE k.manual=0 AND f.present=1 AND f.rel_path LIKE 'Approved/%/Masters/%'
-         AND k.word IN (${FARVER.map(() => '?').join(',')})`,
-      ...FARVER
+       WHERE f.present=1 AND f.rel_path LIKE 'Approved/%/Masters/%'`
     ).filter((f) => !tjekket.has(f.id));
   }
 
   markerFarvetjek(fileIds) {
     let tjekket = new Set();
-    try { tjekket = new Set(JSON.parse(this.getMeta('farverTjekket') || '[]')); } catch { /* tom */ }
+    try { tjekket = new Set(JSON.parse(this.getMeta('farverTjekket2') || '[]')); } catch { /* tom */ }
     for (const id of fileIds) tjekket.add(id);
-    this.setMeta('farverTjekket', JSON.stringify([...tjekket]));
+    this.setMeta('farverTjekket2', JSON.stringify([...tjekket]));
+  }
+
+  // Farver Stef har fjernet fra en fil: de laegges ikke paa igen.
+  farveFravalgt(fileId) {
+    try { return new Set(JSON.parse(this.getMeta('farveFravalg') || '{}')[fileId] || []); } catch { return new Set(); }
+  }
+
+  _husFarveFravalg(fileIds, word) {
+    const w = smaaOrd(word);
+    if (!FARVER.includes(w) || !fileIds.length) return;
+    let alle = {};
+    try { alle = JSON.parse(this.getMeta('farveFravalg') || '{}'); } catch { alle = {}; }
+    for (const id of fileIds) alle[id] = [...new Set([...(alle[id] || []), w])];
+    this.setMeta('farveFravalg', JSON.stringify(alle));
+  }
+
+  // Titel og beskrivelse for vaerket en fil hoerer til (til keywords).
+  vaerkTekstForFil(fileId) {
+    const r = this.db.get(
+      `SELECT w.title, w.description, mf.rel_path FROM versions v JOIN images i ON i.id = v.image_id
+       JOIN files mf ON mf.id = i.master_file_id LEFT JOIN works w ON w.image_id = i.id
+       WHERE v.file_id=? OR (v.is_master=1 AND i.master_file_id=?) LIMIT 1`,
+      fileId, fileId
+    );
+    if (!r) return {};
+    const mappe = /^Approved\/([^/]+)\//.exec(r.rel_path)?.[1] || null;
+    return { titel: (r.title || '').trim() || mappe, beskrivelse: (r.description || '').trim() || null };
   }
 
   // Masters med et naturord (og ikke animal) faar nature, medmindre Stef
@@ -2716,6 +2755,7 @@ export class Catalog extends EventEmitter {
       if (fravalgt.has(id) || !iMasters(id)) continue;
       const ord = new Set(this.db.all('SELECT word FROM keywords WHERE file_id=?', id).map((r) => r.word));
       if (ord.has('nature') || ord.has('animal')) continue;
+      if ([...ord].some((w) => BYGGET_ORD.has(w))) continue;
       if (![...ord].some((w) => NATUR_ORD.has(w))) continue;
       antal += this.db.run(
         'INSERT INTO keywords(file_id, word, score, manual) VALUES(?,?,400,0) ON CONFLICT(file_id, word) DO NOTHING',
@@ -2723,6 +2763,20 @@ export class Catalog extends EventEmitter {
       ).changes;
     }
     return antal;
+  }
+
+  // Appens egen nature (manual=0) paa en master med et bygget-ord fjernes.
+  _natureAfBygninger() {
+    if (this.getMeta('natureAfBygninger')) return 0;
+    let n = 0;
+    for (const r of this.db.all("SELECT file_id FROM keywords WHERE word='nature' AND manual=0")) {
+      const ord = this.db.all('SELECT word FROM keywords WHERE file_id=?', r.file_id).map((k) => k.word);
+      if (ord.some((w) => BYGGET_ORD.has(w))) {
+        n += this.db.run("DELETE FROM keywords WHERE file_id=? AND word='nature' AND manual=0", r.file_id).changes;
+      }
+    }
+    this.setMeta('natureAfBygninger', '1');
+    return n;
   }
 
   _natureFravalgt() {
@@ -2797,6 +2851,7 @@ export class Catalog extends EventEmitter {
   removeKeyword(fileId, word) {
     this.db.run('DELETE FROM keywords WHERE file_id=? AND word=?', fileId, word);
     this._husNatureFravalg([fileId], word);
+    this._husFarveFravalg([fileId], word);
     this.emit('changed');
   }
 
@@ -2832,6 +2887,7 @@ export class Catalog extends EventEmitter {
       }
     });
     this._husNatureFravalg(fileIds, trimmed);
+    this._husFarveFravalg(fileIds, trimmed);
     this.emit('changed');
     return n;
   }

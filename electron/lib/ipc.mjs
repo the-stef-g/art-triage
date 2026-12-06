@@ -573,6 +573,9 @@ export class AppSession {
   // billedets egne farver. Koerer i baggrunden, én fil ad gangen.
   async _farvetjek() {
     if (this.farvetjekKoerer || !this.catalog || !this.thumbs) return;
+    // Ikke i testkoerslerne paa Linux (ART_TRIAGE_DISABLE_AI): der faar
+    // ekstra sharp-arbejde i baggrunden GLib-fejlen til at ramme oftere.
+    if (process.env.ART_TRIAGE_DISABLE_AI) return;
     this.farvetjekKoerer = true;
     try {
       const { maalFarver, retFarver } = await import('./farver.mjs');
