@@ -6,6 +6,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 - **Claude skal tro på Stefs noter.** I dag siger reglerne "beskriv kun det der kan ses", og Claude stoler mere på sit eget gæt om billedet end på *Your notes*, så Stef må overbevise den. Nyt: reglerne siger, at kunstneren ved, hvad billedet viser, og at noterne og titlen er fakta. Siger de noget andet end det Claude tror, den ser, har noterne ret, og Claude skriver ud fra dem uden at modsige, tage forbehold eller nævne sit eget gæt. "Kun det der kan ses" gælder kun det, noterne ikke siger noget om. Noterne sendes også med, når keywords laves, så ordene følger dem (fx ingen *fish*, hvis noterne siger musling).
 
+- **Serier kun med numrene 01 til 04.** I dag bliver værker til en serie, når titlen ender på et hvilket som helst tal på op til tre cifre (*Ild 27*, *Mo'fire 56*), og navnet foran er det samme. Det ramte to værker, mens de endnu hed som deres filer fra kameraets mappe. Nyt: kun en titel der ender på 01, 02, 03 eller 04 (med nul foran), og hvor navnet foran er præcis det samme, giver en serie af sig selv. Desuden ryddes automatiske serier op: får et værk en ny titel, der ikke længere passer til den automatiske serie, tages det ud af den, og en automatisk serie med under to værker forsvinder. En serie Stef selv har valgt eller lavet, røres aldrig.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
