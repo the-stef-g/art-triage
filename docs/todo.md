@@ -12,6 +12,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 - **Keywords: ingen *grey* fra Claude eller appen.** *grey* er ikke et ord, kunderne søger på for at finde et billede, men det dukker op på mange værker, fordi meget i fotos er gråt. Nyt: *grey* fjernes fra listen over farver, Claude må bruge, og appen lægger det aldrig på. Den *grey*, Claude allerede har givet værkerne, fjernes én gang. Stefs egne *grey* bliver stående.
 
+- **Update shop er grå, når der ikke er ændringer.** Appen ved allerede, om et værk er ændret siden det sidst blev sendt (der står "✓ The shop has what is here." eller "● Changed in the app …"). Nyt: står der ✓, er *Update shop* grå med forklaringen "Nothing has changed since the work was last sent". Den bliver blå igen, så snart noget ændres i appen (tekster, titel, serie, keywords, billeder, priser). *Send to shop* for et nyt værk og *Send N to shop* for flere valgte virker som i dag.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
