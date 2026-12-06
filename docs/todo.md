@@ -4,7 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+- **Keywords må ikke modsige værkets titel og tekst.** *Daylight Moon* fik *night*, fordi Claude kun ser billedet (en måne) og ikke ved, at titlen og beskrivelsen siger daylight og daytime. Nyt: når en master sendes til Claude for keywords, sendes værkets titel og beskrivelse med, og reglerne siger, at et ord aldrig må modsige dem (fx *night* på et billede taget om dagen). Har værket endnu ingen tekst, sendes kun titlen. Gælder nye keywords og *Analyse again*; *Daylight Moon* rettes med *Analyse again* eller ved at fjerne *night*.
 
 ## Venter på en afklaring
 
