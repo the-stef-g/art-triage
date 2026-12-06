@@ -1,0 +1,72 @@
+// Farverne i et billede, maalt af appen selv. Claude skriver ofte en farve,
+// der kun fylder lidt (blå og saa turkis paa Clam), saa farveordene tjekkes
+// mod billedets egne pixels: en farve skal fylde en god del af billedet.
+import { FARVER } from './keywords.mjs';
+
+// Hvor stor en del af billedet en farve mindst skal fylde.
+export const MIN_ANDEL = 0.2;
+
+// En pixel (0-255) som et af farvelistens ord. Guld og soelv kan ikke
+// maales; de taeller som gul og graa.
+export function farveFor(r, g, b) {
+  const max = Math.max(r, g, b) / 255;
+  const min = Math.min(r, g, b) / 255;
+  const v = max;
+  const s = max === 0 ? 0 : (max - min) / max;
+  if (v < 0.18) return 'black';
+  if (s < 0.12) return v > 0.88 ? 'white' : 'grey';
+  let h;
+  const d = max - min;
+  const R = r / 255; const G = g / 255; const B = b / 255;
+  if (max === R) h = 60 * (((G - B) / d) % 6);
+  else if (max === G) h = 60 * ((B - R) / d + 2);
+  else h = 60 * ((R - G) / d + 4);
+  if (h < 0) h += 360;
+  // Brune og beige toner: varme farver med lav lysstyrke eller maetning.
+  if (h >= 10 && h < 50 && v < 0.6 && s > 0.25) return 'brown';
+  if (h >= 20 && h < 60 && s < 0.35 && v > 0.6) return 'beige';
+  if (s < 0.22) return v > 0.85 ? 'white' : 'grey';
+  if (h < 12 || h >= 345) return 'red';
+  if (h < 40) return 'orange';
+  if (h < 68) return 'yellow';
+  if (h < 160) return 'green';
+  if (h < 195) return 'turquoise';
+  if (h < 255) return 'blue';
+  if (h < 290) return 'purple';
+  return 'pink';
+}
+
+// Andelen af hver farve i billedet: { blue: 0.42, grey: 0.3, ... }. Et
+// lille udsnit af billedet er nok (64 x 64 pixels).
+export async function maalFarver(billedsti) {
+  const sharp = (await import('sharp')).default;
+  const { data, info } = await sharp(billedsti).resize(64, 64, { fit: 'inside' }).removeAlpha().raw()
+    .toBuffer({ resolveWithObject: true });
+  const taelling = {};
+  const n = info.width * info.height;
+  for (let i = 0; i < data.length; i += info.channels) {
+    const f = farveFor(data[i], data[i + 1], data[i + 2]);
+    taelling[f] = (taelling[f] || 0) + 1;
+  }
+  const andele = {};
+  for (const [f, t] of Object.entries(taelling)) andele[f] = t / n;
+  return andele;
+}
+
+const andelFor = (andele, f) => (f === 'gold' ? (andele.yellow || 0) + (andele.orange || 0)
+  : f === 'silver' ? (andele.grey || 0) + (andele.white || 0)
+    : andele[f] || 0);
+
+// Claudes ord med farverne rettet: en farve der fylder under MIN_ANDEL,
+// fjernes. Fylder ingen af de tilbageblevne farver nok, men en anden
+// farve paa listen goer, kommer den paa (den der fylder mest).
+export function retFarver(entries, andele, minAndel = MIN_ANDEL) {
+  const erFarve = (w) => FARVER.includes(w);
+  const ud = entries.filter((e) => !erFarve(e.word) || andelFor(andele, e.word) >= minAndel);
+  const havde = entries.some((e) => erFarve(e.word));
+  if (havde && !ud.some((e) => erFarve(e.word))) {
+    const bedst = Object.entries(andele).filter(([f]) => FARVER.includes(f)).sort((a, b) => b[1] - a[1])[0];
+    if (bedst && bedst[1] >= minAndel) ud.push({ word: bedst[0], score: Math.min(...entries.map((e) => e.score ?? 0)) });
+  }
+  return ud;
+}

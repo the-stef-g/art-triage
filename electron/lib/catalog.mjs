@@ -2667,6 +2667,42 @@ export class Catalog extends EventEmitter {
     return filer.length;
   }
 
+  // Claudes farveord paa en fil rettes efter de maalte farver (andele fra
+  // farver.mjs). Stefs egne ord roeres ikke. Returnerer true ved en aendring.
+  retFarveOrd(fileId, andele, retFarver) {
+    const auto = this.db.all('SELECT word, score FROM keywords WHERE file_id=? AND manual=0', fileId);
+    const rettet = retFarver(auto, andele);
+    const foer = new Set(auto.map((k) => k.word));
+    const efter = new Set(rettet.map((k) => k.word));
+    let aendret = false;
+    for (const w of foer) if (!efter.has(w)) { this.db.run('DELETE FROM keywords WHERE file_id=? AND word=? AND manual=0', fileId, w); aendret = true; }
+    for (const k of rettet) {
+      if (foer.has(k.word)) continue;
+      this.db.run('INSERT INTO keywords(file_id, word, score, manual) VALUES(?,?,?,0) ON CONFLICT(file_id, word) DO NOTHING', fileId, k.word, k.score ?? 0);
+      aendret = true;
+    }
+    return aendret;
+  }
+
+  // Masters med Claude-farveord, hvis farver ikke er tjekket mod billedet.
+  filerTilFarvetjek() {
+    let tjekket = new Set();
+    try { tjekket = new Set(JSON.parse(this.getMeta('farverTjekket') || '[]')); } catch { /* tom */ }
+    return this.db.all(
+      `SELECT DISTINCT f.id, f.rel_path, f.mtime FROM keywords k JOIN files f ON f.id = k.file_id
+       WHERE k.manual=0 AND f.present=1 AND f.rel_path LIKE 'Approved/%/Masters/%'
+         AND k.word IN (${FARVER.map(() => '?').join(',')})`,
+      ...FARVER
+    ).filter((f) => !tjekket.has(f.id));
+  }
+
+  markerFarvetjek(fileIds) {
+    let tjekket = new Set();
+    try { tjekket = new Set(JSON.parse(this.getMeta('farverTjekket') || '[]')); } catch { /* tom */ }
+    for (const id of fileIds) tjekket.add(id);
+    this.setMeta('farverTjekket', JSON.stringify([...tjekket]));
+  }
+
   // Masters med et naturord (og ikke animal) faar nature, medmindre Stef
   // har fjernet det fra filen. Med fileIds kun de filer. Returnerer antallet.
   naturePaa(fileIds = null) {

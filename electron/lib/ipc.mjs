@@ -17,8 +17,7 @@ import { EDITOR_SUFFIKS } from './util.mjs';
 import { SearchIndex, normalize } from './searchIndex.mjs';
 import { Indexer, MODEL_ID } from './indexer.mjs';
 import {
-  ClaudeKeywords, KeywordRunner, KEYWORD_MODELS, DEFAULT_KEYWORD_MODEL,
-} from './keywords.mjs';
+  ClaudeKeywords, KeywordRunner, KEYWORD_MODELS, DEFAULT_KEYWORD_MODEL, THUMB_SIZE } from './keywords.mjs';
 import { UndoManager } from './undo.mjs';
 import { Works } from './works.mjs';
 import { ClaudeWorkTexts, TEXT_IMAGE_SIZE } from './workTexts.mjs';
@@ -204,6 +203,7 @@ export class AppSession {
     }
     if (!res.unavailable && katalog === this.catalog) {
       this._autoPrint().catch((err) => this.log(`auto print failed: ${String(err?.message || err).slice(0, 200)}`));
+      this._farvetjek().catch((err) => this.log(`colour check failed: ${String(err?.message || err).slice(0, 200)}`));
     }
     if (!res.unavailable && katalog === this.catalog) {
       this._rydGiga().catch((err) => this.log(`-giga clean-up failed: ${String(err?.message || err).slice(0, 200)}`));
@@ -567,6 +567,35 @@ export class AppSession {
         this.broadcast('besked', { tekst: `The texts could not be written: ${String(err?.message || err).slice(0, 160)}` });
       }
     });
+  }
+
+  // Claudes farveord paa masters fra foer farvetjekket rettes én gang efter
+  // billedets egne farver. Koerer i baggrunden, én fil ad gangen.
+  async _farvetjek() {
+    if (this.farvetjekKoerer || !this.catalog || !this.thumbs) return;
+    this.farvetjekKoerer = true;
+    try {
+      const { maalFarver, retFarver } = await import('./farver.mjs');
+      const filer = this.catalog.filerTilFarvetjek();
+      let rettet = 0;
+      for (const f of filer) {
+        if (!this.catalog) break;
+        try {
+          const thumb = await this.thumbs.ensure(f.id, f.mtime, this.catalog.abs(f.rel_path), THUMB_SIZE);
+          if (thumb && this.catalog.retFarveOrd(f.id, await maalFarver(thumb), retFarver)) rettet += 1;
+        } catch {
+          // Kan filen ikke maales nu, proeves den igen naeste gang.
+          continue;
+        }
+        this.catalog.markerFarvetjek([f.id]);
+      }
+      if (rettet) {
+        this.log(`colour check: ${rettet} master(s) had a colour that hardly shows in the picture`);
+        this.broadcast('changed');
+      }
+    } finally {
+      this.farvetjekKoerer = false;
+    }
   }
 
   // -giga-kopier, som Gigapixel aldrig forstoerrede paa et doegn, i

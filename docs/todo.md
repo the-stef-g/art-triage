@@ -4,13 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-- **Product: alt-teksten kan læses helt.** Feltet *Alt text* er i dag to linjer højt, så en længere tekst skal rulles eller trækkes større. Nyt: feltet vokser med teksten, så hele alt-teksten altid står fremme, også mens Stef skriver, og bliver mindre igen, når teksten bliver kortere (mindst to linjer).
-
-- **Keywords: ingen *fish* på muslinger og andre dyr, der ikke er fisk.** Claude gav en musling (clam) ordet *fish*. Claudes regler får en linje: et dyr nævnes ved det, det er, og kun et dyr der er en fisk, får *fish*. Muslinger, østers, snegle og konkylier får *shell* (og *clam* eller *mussel*, når det er tydeligt), krabber *crab*, hummere *lobster*, blæksprutter *octopus* eller *squid*, og vandmænd *jellyfish*. Gælder nye masters; et værk der allerede har *fish* forkert, rettes med *Analyse again* eller ved at fjerne ordet.
-
-- **Keywords: farver tjekkes mod billedet.** Claude gav værket *Clam* farven *blue*, selvom der er meget lidt blå i det. Reglen siger allerede, at farven skal fylde billedet, men Claude følger den ikke altid. Nyt: appen måler selv farverne i masteren (et lille udsnit af pixlerne, delt i farvelistens farver: red, orange, yellow, green, blue, turquoise, purple, pink, brown, beige, grey, black, white, gold, silver), og en farve fra Claude, der fylder under ca. en femtedel af billedet, fjernes. Fylder ingen af Claudes farver nok, men en anden farve gør, kommer den på i stedet. Stefs egne farveord røres ikke. Tjekket gælder nye keywords og *Analyse again*; masters der allerede har en forkert farve, rettes én gang, når biblioteket åbnes.
-
-- **Keywords: kun relevante ord, så mange som giver mening.** Antallet er ikke målet: et billede med meget i kan få mange ord, et med ét tydeligt motiv måske kun ét. Reglerne siger tydeligt, at hvert ord skal være et, en kunde ville søge på for netop det billede, og at Claude ikke skal fylde op for at nå et antal; et ord Claude er i tvivl om, udelades. Sæson og farve kommer kun med, når de springer i øjnene. Appens egne tilføjelser følger samme tanke: *nature* kun ved et naturord, farven kun når den fylder billedet (se farvetjekket).
+Intet lige nu.
 
 ## Venter på en afklaring
 

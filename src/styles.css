@@ -967,6 +967,8 @@ textarea.serie-intro { field-sizing: content; min-height: 4lh; resize: vertical;
 
 /* Product: beskrivelsen vokser med teksten, saa hele teksten staar fremme. */
 textarea.vaerk-beskrivelse { field-sizing: content; min-height: 7lh; resize: vertical; }
+/* Alt-teksten vokser med teksten, saa hele teksten altid kan laeses. */
+textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; overflow: hidden; }
 
 /* Section colour: farven selv ved siden af koden. */
 .statusbar .besked, .besked { cursor: pointer; }

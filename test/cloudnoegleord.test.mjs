@@ -214,7 +214,8 @@ describe('svaret', () => {
     expect(SYSTEM_PROMPT).toMatch(/pattern only for a repeated pattern/);
     expect(SYSTEM_PROMPT).toMatch(/Many details in a subject are not a pattern/);
     expect(SYSTEM_PROMPT).toMatch(/not the colours of details in the subject/);
-    expect(SYSTEM_PROMPT).toMatch(/There is no minimum/);
+    expect(SYSTEM_PROMPT).toMatch(/Never add words to reach a number/);
+    expect(SYSTEM_PROMPT).toMatch(/Only a fish is fish/);
   });
 
   it('deler et flerordssvar op i enkeltord', () => {

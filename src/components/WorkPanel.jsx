@@ -393,7 +393,7 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
             {work.editedTexts.includes(column) && <span className="vaerk-rettet"> · edited by you</span>}
             <textarea
               rows={rows}
-              className={column === 'description' ? 'vaerk-beskrivelse' : undefined}
+              className={column === 'description' ? 'vaerk-beskrivelse' : 'vaerk-alttekst'}
               value={draft[key]}
               onChange={set(key)}
               onBlur={blurSave(key, column, work[key])}

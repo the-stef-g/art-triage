@@ -47,8 +47,10 @@ export const SYSTEM_PROMPT = [
   'in the shop\'s search box when they look for a picture for their wall, so every word must be',
   'one a customer would actually search for.',
   '',
-  'Give only the keywords that are right, at most 8, in this order. There is no minimum: three',
-  'right words are better than six with filler.',
+  'Give only the keywords that are relevant, at most 8, in this order. The number is not the',
+  'goal: a picture with a lot in it can have many words, a picture with one clear subject may',
+  'need only one. Every word must be one a customer would search for to find exactly this',
+  'picture. Never add words to reach a number, and leave out any word you are unsure of.',
   '1. The SUBJECT in the broad, everyday words customers search for: landscape, seascape, beach,',
   '   sea, coast, lake, river, forest, tree, flower, garden, field, mountain, desert, sky,',
   '   cloud, sunset, sunrise, night, snow, city, street, town, village, house, architecture,',
@@ -59,8 +61,12 @@ export const SYSTEM_PROMPT = [
   '   is a texture, and abstract only when there is no recognisable subject.',
   '   Never a detail or a part of the subject: not roof, chimney, window, brick, wall, door,',
   '   tile or branch, unless it really is the whole subject of the picture.',
-  '2. The SEASON, only when it is clearly visible: spring, summer, autumn or winter.',
-  '3. The DOMINANT COLOUR: the colour that fills the picture, the background and the whole,',
+  '   Name an animal by what it is. Only a fish is fish: a clam, mussel, oyster, snail or',
+  '   seashell is shell (and clam or mussel when that is clear), a crab is crab, a lobster',
+  '   is lobster, an octopus or squid is octopus or squid, a jellyfish is jellyfish.',
+  '2. The SEASON, only when it is obvious at first glance: spring, summer, autumn or winter.',
+  '3. The DOMINANT COLOUR, only when it strikes you at first glance: the colour that fills',
+  '   most of the picture, the background and the whole,',
   '   not the colours of details in the subject. Usually one, at most two, chosen only from',
   '   this list: ' + FARVER.join(', ') + '.',
   '',
@@ -351,7 +357,15 @@ export class KeywordRunner extends EventEmitter {
     }
     // Retningen (horizontal, vertical, square) saettes ikke: kunden
     // filtrerer paa Format i shoppen, og alle vaerker beskaeres.
-    const entries = [...res.entries];
+    let entries = [...res.entries];
+    // Farverne tjekkes mod billedets egne pixels: en farve der kun fylder
+    // lidt, fjernes (Clam fik blue og saa turquoise).
+    try {
+      const { maalFarver, retFarver } = await import('./farver.mjs');
+      entries = retFarver(entries, await maalFarver(thumbPath));
+    } catch {
+      // Kan billedet ikke maales, bruges Claudes ord som de er.
+    }
     if (entries.length) this.catalog.saveKeywords(file.id, entries);
     this.catalog.markKeywordRun(file.id, this.service.model, entries.length);
     // En serie deler de ord de fleste af dens vaerker har.
