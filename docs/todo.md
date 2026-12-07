@@ -49,7 +49,7 @@ Canvas-kanter:
 2. **Hvor ligger canvas-masteren?** "Ved siden af printmasteren" er enten `Masters` (beskæringen) eller `Edits` (`-giga`), og filer dér bliver læst som versioner af værket. Forslag: i værkets `Print files` som `<Titel> <format> canvas.tif`, sammen med printfilen.
 3. **Filstørrelsen ved eksport.** En 16-bit TIFF af et 120 × 120 cm lærred med kanter er over 1 GB. Prodigi tager højst 300 MB, og printfilerne er derfor 8-bit JPEG i dag. Forslag: eksporten er 8-bit sRGB TIFF (LZW) og advarer, hvis den er over 300 MB. Canvas-masteren beholder 16 bit.
 
-Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
+Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
 
 ## Til shoppen (WordPress på shop.stefg.art)
 
