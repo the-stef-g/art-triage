@@ -1585,6 +1585,12 @@ export class AppSession {
       return res;
     });
     handle('shop:updateTexts', () => this._shopCall((shop) => shop.opdaterTekster()));
+    // Lowercase all tags: shoppens tags med store bogstaver bliver smaa.
+    handle('shop:smaaTags', async () => {
+      const res = await this._shopCall((shop) => shop.smaaTags());
+      this.log(`shop: ${res.rettet} tag(s) made lowercase${res.sprunget.length ? `, skipped: ${res.sprunget.join(', ')}` : ''}`);
+      return res;
+    });
     handle('shop:remove', async ({ imageId }) => {
       const res = await this._shopCall((shop) => shop.fjern(imageId), imageId);
       this.log(`shop: product of image ${imageId} made a draft again`);

@@ -296,6 +296,21 @@ function PrisSektion() {
       setStatus({ igang: false, ok: false, tekst: `Not updated: ${String(err?.message || err).replace(/^Error: /, '')}` });
     }
   };
+  // Tags med store bogstaver fra foer soegeordene blev smaa.
+  const smaaTags = async () => {
+    setStatus({ igang: true, tekst: 'Reading the tags' });
+    try {
+      const res = await invoke('shop:smaaTags');
+      setStatus({
+        igang: false,
+        ok: true,
+        tekst: (res.rettet ? `Made ${res.rettet} of ${res.alle} tag${res.alle === 1 ? '' : 's'} lowercase` : `All ${res.alle} tags were lowercase already`)
+          + (res.sprunget.length ? `. Not renamed: ${res.sprunget.join(', ')}` : ''),
+      });
+    } catch (err) {
+      setStatus({ igang: false, ok: false, tekst: `Not done: ${String(err?.message || err).replace(/^Error: /, '')}` });
+    }
+  };
   return (
     <section>
       <h3>Prices</h3>
@@ -305,6 +320,13 @@ function PrisSektion() {
       </p>
       <div className="knapraekke">
         <button disabled={status?.igang} onClick={opdater}>Update all prints</button>
+        <button
+          disabled={status?.igang}
+          onClick={smaaTags}
+          title="Rename every product tag in the shop that has capitals to lowercase, as in the app. Products are not sent again."
+        >
+          Lowercase all tags
+        </button>
       </div>
       {status && (
         <p className={`shop-fremdrift ${status.igang ? 'igang' : status.ok ? 'ok' : 'fejl'}`} role="status">

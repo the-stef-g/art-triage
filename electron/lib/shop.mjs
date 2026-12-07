@@ -653,12 +653,46 @@ export class ShopSync {
       if (!this.tagCache.has(noegle)) {
         const svar = await this.client.wc('GET', `/products/tags?search=${encodeURIComponent(ordet)}&per_page=100`);
         const fund = (Array.isArray(svar) ? svar : []).find((t) => afkod(t.name).toLowerCase() === noegle);
+        // Et tag med store bogstaver fra foer (Sunset) faar appens navn
+        // (sunset). Tagget deles af alle produkter, saa de retter sig alle.
+        if (fund && afkod(fund.name) !== ordet) {
+          await this.client.wc('PUT', `/products/tags/${fund.id}`, { name: ordet });
+        }
         const id = fund ? fund.id : (await this.client.wc('POST', '/products/tags', { name: ordet })).id;
         this.tagCache.set(noegle, id);
       }
       ids.push(this.tagCache.get(noegle));
     }
     return ids;
+  }
+
+  // Lowercase all tags: alle shoppens produkt-tags med store bogstaver
+  // omdoebes til smaa, saa alle produkter retter sig uden at blive sendt
+  // igen. Et tag der ikke kan omdoebes (fx fordi navnet findes i forvejen),
+  // springes over. Returnerer { rettet, sprunget }.
+  async smaaTags() {
+    const tags = [];
+    for (let side = 1; ; side += 1) {
+      const svar = await this.client.wc('GET', `/products/tags?per_page=100&page=${side}`);
+      const liste = Array.isArray(svar) ? svar : [];
+      tags.push(...liste);
+      if (liste.length < 100) break;
+    }
+    let rettet = 0;
+    const sprunget = [];
+    for (const t of tags) {
+      const navn = afkod(t.name);
+      const smaa = navn.toLowerCase();
+      if (navn === smaa) continue;
+      this._trin(`Renaming ${navn} to ${smaa}`);
+      try {
+        await this.client.wc('PUT', `/products/tags/${t.id}`, { name: smaa });
+        rettet += 1;
+      } catch {
+        sprunget.push(navn);
+      }
+    }
+    return { rettet, sprunget, alle: tags.length };
   }
 
   async seriesTermId(serie) {

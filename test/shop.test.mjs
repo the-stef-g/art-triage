@@ -69,8 +69,15 @@ function attrapShop(opts = {}) {
       return svar(200, { id: Number(sti.split('/').pop()) });
     }
     if (init.method === 'GET' && sti.startsWith('/wc/v3/products/tags?')) {
-      const q = new URLSearchParams(u.search).get('search').toLowerCase();
+      const p = new URLSearchParams(u.search);
+      const q = p.get('search')?.toLowerCase();
+      if (q == null) return svar(200, Number(p.get('page') || 1) === 1 ? (opts.tags || []) : []);
       return svar(200, (opts.tags || []).filter((t) => t.name.toLowerCase().includes(q)));
+    }
+    if (init.method === 'PUT' && sti.startsWith('/wc/v3/products/tags/')) {
+      const tid = Number(sti.split('/').pop());
+      if (opts.tagFejl?.includes(tid)) return svar(400, { code: 'term_exists', message: 'A term with the name provided already exists' });
+      return svar(200, { id: tid, name: JSON.parse(init.body).name });
     }
     if (init.method === 'POST' && sti === '/wc/v3/products/tags') {
       return svar(201, { id: 700 + kald.filter((k) => k.method === 'POST' && k.sti === '/wc/v3/products/tags').length, name: JSON.parse(init.body).name });
@@ -651,6 +658,27 @@ describe('send til shop', () => {
     expect(JSON.parse(post.body).tags).toEqual([{ id: 701 }, { id: 42 }]);
     const nye = kald.filter((k) => k.method === 'POST' && k.sti === '/wc/v3/products/tags');
     expect(nye.map((k) => JSON.parse(k.body).name)).toEqual(['beach']);
+  });
+
+  it('et tag med store bogstaver fra foer omdoebes til appens ord, naar det bruges', async () => {
+    const { id } = klartVaerk('a.png');
+    const fil = works.imageFile(id);
+    catalog.saveKeywords(fil.id, [{ word: 'blue', score: 900 }, { word: 'sea', score: 899 }]);
+    const { kald, fetchImpl } = attrapShop({ tags: [{ id: 42, name: 'Blue' }, { id: 43, name: 'sea' }] });
+    await (await sync(fetchImpl)).send(id);
+    const omdoeb = kald.filter((k) => k.method === 'PUT' && k.sti.startsWith('/wc/v3/products/tags/'));
+    expect(omdoeb.map((k) => [k.sti, JSON.parse(k.body)])).toEqual([['/wc/v3/products/tags/42', { name: 'blue' }]]);
+  });
+
+  it('Lowercase all tags: omdoeber alle tags med store bogstaver og springer dem over, der ikke kan', async () => {
+    const { kald, fetchImpl } = attrapShop({
+      tags: [{ id: 1, name: 'Sunset' }, { id: 2, name: 'sea' }, { id: 3, name: 'Red &amp; Blue' }, { id: 4, name: 'Beach' }],
+      tagFejl: [4],
+    });
+    const res = await (await sync(fetchImpl)).smaaTags();
+    expect(res).toEqual({ rettet: 2, sprunget: ['Beach'], alle: 4 });
+    const omdoeb = kald.filter((k) => k.method === 'PUT' && k.sti.startsWith('/wc/v3/products/tags/'));
+    expect(omdoeb.map((k) => JSON.parse(k.body).name)).toEqual(['sunset', 'red & blue', 'beach']);
   });
 
   it('toemmer tags og upsells i shoppen, naar vaerket ingen soegeord eller serie har', async () => {
