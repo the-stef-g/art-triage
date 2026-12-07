@@ -9,6 +9,12 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
   2. Søgeordene indgår i aftrykket i den rækkefølge, databasen giver dem. Ord med samme score (fx alle Stefs egne) har ingen fast rækkefølge, så aftrykket kan skifte, uden at noget er ændret, fx efter at appen har rettet ord til små bogstaver. Løsning: ordene sorteres i aftrykket, og listen fra databasen får en fast rækkefølge (ordet selv som sidste kriterium).
   Test: et sendt værk uden aftryk står som up to date efter opstart, og det samme værk med ordene i en anden rækkefølge står stadig som up to date.
 
+- **Titlen kan ændres i Sort og Edit** (Stef). I dag er der et Title-felt i Edit, men kun for godkendte værker, ikke for kandidater, og Sort har intet. Løsning:
+  - Sort: et Title-felt under Rating for et godkendt billede. Det virker som i de andre faser: titlen og filnavnene følges ad, og appen viser omdøbningen, før den sker. Ubedømte og kasserede billeder har ingen titel; de har bare deres filnavn.
+  - Edit: Title-feltet vises også for en kandidat. Kandidatens filer i Candidate-mappen omdøbes på samme måde (navnet op til første bindestreg), så titel og filnavn også her er det samme.
+- **Påmindelse om titlen, når der trykkes Master** (Stef). Master åbner en lille dialog: "The work is called «X». Is the title right?" med titlen i et felt. Enter eller *Make master* laver masteren med den titel. Er titlen rettet i feltet, omdøbes værket først (som ellers), og så laves masteren, så den får det nye navn. *Cancel* gør ingenting. Flere valgte værker: dialogen viser titlerne i en liste og spørger én gang.
+  Test: Master med en rettet titel giver en master med det nye navn i den omdøbte mappe; Cancel laver ingen master.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
