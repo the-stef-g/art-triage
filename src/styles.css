@@ -926,6 +926,9 @@ button.fare { background: var(--kasseret); border-color: var(--kasseret); color:
 ::-webkit-scrollbar-corner { background: transparent; }
 .omdoeb-dialog { width: min(680px, 92vw); }
 .omdoeb-dialog .dialog-filer { max-height: 40vh; overflow: auto; }
+.master-dialog { width: min(520px, 92vw); }
+.master-dialog .vaerk-navn { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.master-dialog .vaerk-navn input { width: 100%; font-size: 15px; }
 
 /* Product: billedet i hoejre kolonne er kvadratisk, saa et staaende vaerk
    ogsaa vises stort. */

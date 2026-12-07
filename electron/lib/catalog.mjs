@@ -1436,9 +1436,9 @@ export class Catalog extends EventEmitter {
       'SELECT f.rel_path FROM images i JOIN files f ON f.id = i.master_file_id WHERE i.id=?', imageId
     );
     const am = master ? arbejdsmappeFor(master.rel_path) : null;
-    if (!am) return null;
-    const work = am.work;
     const navn = String(nyTitel ?? '').replace(/[/\\:]/g, '-').replace(/\s+/g, ' ').trim();
+    if (!am) return master ? this._loestOmdoebPlan(imageId, master.rel_path, navn, gamleNavne) : null;
+    const work = am.work;
     const plan = { fra: work, til: navn, mappe: { fra: `Approved/${work}`, til: `Approved/${navn}` }, filer: [], problemer: [] };
     if (!navn) return { ...plan, filer: [] };
     const rod = join(this.root, 'Approved', work);
@@ -1486,6 +1486,46 @@ export class Catalog extends EventEmitter {
     return plan;
   }
 
+  // Et billede i Import eller Candidate (Sort, og kandidaterne i Edit) har
+  // ingen vaerkmappe endnu: dets navn er filnavnet til foerste bindestreg,
+  // og det er det, der bliver mappens navn, naar det godkendes. Titlen
+  // omdoeber derfor filerne i dets egen mappe, der hedder som det
+  // (Strand.cr2 og Strand-tp.tif), ikke undermapper.
+  _loestOmdoebPlan(imageId, rel, navn, gamleNavne = []) {
+    const imp = this.importMappe;
+    const iSort = rel.startsWith('Candidate/') || (imp && rel.startsWith(`${imp}/`));
+    if (!iSort) return null;
+    const dir = posix.dirname(rel);
+    const fra = vaerkNavnFra(stemOf(posix.basename(rel)));
+    const plan = { fra, til: navn, mappe: null, dir, filer: [], problemer: [] };
+    if (!navn) return plan;
+    const abs = join(this.root, dir);
+    if (!existsSync(abs)) {
+      plan.problemer.push(`The folder ${dir} is not there`);
+      return plan;
+    }
+    const titel = this.db.get('SELECT title FROM works WHERE image_id=?', imageId)?.title;
+    const praefikser = [...new Set([fra, titel, ...gamleNavne].map((n) => String(n ?? '').trim()).filter(Boolean))]
+      .sort((a, b) => b.length - a.length);
+    const praefiksFor = (filnavn) => praefikser.find((p) => filnavn.toLowerCase().startsWith(p.toLowerCase())
+      && !/\p{L}/u.test(filnavn.charAt(p.length)));
+    for (const e of readdirSync(abs, { withFileTypes: true })) {
+      if (e.isDirectory() || e.name.startsWith('.')) continue;
+      const p = praefiksFor(e.name);
+      if (!p) continue;
+      const nyNavn = navn + e.name.slice(p.length);
+      if (nyNavn === e.name) continue;
+      if (nyNavn.toLowerCase() !== e.name.toLowerCase() && existsSync(join(abs, nyNavn))) {
+        plan.problemer.push(`${dir}/${nyNavn} already exists`);
+      }
+      if (plan.filer.some((f) => f.til.toLowerCase() === nyNavn.toLowerCase())) {
+        plan.problemer.push(`Two files would both be called ${nyNavn}`);
+      }
+      plan.filer.push({ fra: e.name, til: nyNavn });
+    }
+    return plan;
+  }
+
   // Udfoerer planen: foerst filerne inde i mappen, saa mappen, saa
   // kataloget. Gaar noget galt undervejs, rulles det tilbage, saa der aldrig
   // ligger halvt omdoebte filer. Returnerer planen.
@@ -1493,6 +1533,7 @@ export class Catalog extends EventEmitter {
     const plan = this.omdoebPlan(imageId, nyTitel, valg);
     if (!plan) throw new Error('This work has no work folder');
     if (plan.problemer.length) throw new Error(plan.problemer.join('. '));
+    if (plan.dir) return this._loestOmdoeb(plan);
     if (plan.til === plan.fra && !plan.filer.length) return plan;
     const rod = join(this.root, 'Approved', plan.fra);
     const gjort = [];
@@ -1518,6 +1559,29 @@ export class Catalog extends EventEmitter {
       }
     });
     this.emit('changed');
+    return plan;
+  }
+
+  _loestOmdoeb(plan) {
+    const abs = join(this.root, plan.dir);
+    const gjort = [];
+    try {
+      for (const f of plan.filer) {
+        renameSync(join(abs, f.fra), join(abs, f.til));
+        gjort.push(f);
+      }
+    } catch (err) {
+      for (const f of gjort.reverse()) {
+        try { renameSync(join(abs, f.til), join(abs, f.fra)); } catch { /* bedste forsoeg */ }
+      }
+      throw new Error(`Nothing was renamed: ${String(err?.message || err).slice(0, 160)}`);
+    }
+    this.db.transaction(() => {
+      for (const f of plan.filer) {
+        this.db.run('UPDATE files SET rel_path=? WHERE rel_path=?', `${plan.dir}/${f.til}`, `${plan.dir}/${f.fra}`);
+      }
+    });
+    if (plan.filer.length) this.emit('changed');
     return plan;
   }
 
@@ -2957,7 +3021,7 @@ export class Catalog extends EventEmitter {
 
   keywordsForFile(fileId) {
     return this.db.all(
-      'SELECT word, score, manual FROM keywords WHERE file_id=? ORDER BY manual DESC, score DESC',
+      'SELECT word, score, manual FROM keywords WHERE file_id=? ORDER BY manual DESC, score DESC, word',
       fileId
     );
   }

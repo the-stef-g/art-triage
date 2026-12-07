@@ -11,7 +11,7 @@ import { openDatabase } from '../electron/lib/db.mjs';
 import { Catalog } from '../electron/lib/catalog.mjs';
 import { Works } from '../electron/lib/works.mjs';
 import {
-  ShopClient, ShopSync, MediaSync, ShopError, parseWooKey, parseWpLogin, vaerkSku, vaerkAftryk,
+  ShopClient, ShopSync, MediaSync, ShopError, parseWooKey, parseWpLogin, vaerkSku, vaerkAftryk, opgraderAftryk,
   buildProduct, acptMeta, cropMetaKey, ACPT_FIELDS, compareFormat, mergeAttributes, httpsUpload,
 } from '../electron/lib/shop.mjs';
 
@@ -704,6 +704,37 @@ describe('send til shop', () => {
     // Et nyt soegeord er ogsaa en aendring.
     catalog.addKeyword(works.imageFile(id).id, 'winter');
     expect(works.get(id).wooAftryk).not.toBe(aftryk());
+  });
+
+  it('soegeordenes raekkefoelge taeller ikke, og aftryk fra foer 0.73.0 opgraderes én gang', async () => {
+    const { id } = klartVaerk('a.png');
+    const { fetchImpl } = attrapShop();
+    const shop = await sync(fetchImpl);
+    const fil = works.imageFile(id).id;
+    catalog.addKeyword(fil, 'winter');
+    catalog.addKeyword(fil, 'beach');
+    await shop.send(id);
+    const work = () => works.get(id);
+    expect(vaerkAftryk(work(), { works, catalog, ord: ['winter', 'beach'] }))
+      .toBe(vaerkAftryk(work(), { works, catalog, ord: ['beach', 'winter'] }));
+    const aftryk = () => vaerkAftryk(work(), { works, catalog, ord: shop.ordFor(id) });
+    const igen = () => { db.run("DELETE FROM meta WHERE key='aftrykV2'"); return opgraderAftryk({ catalog, works }); };
+    // Sendt foer 0.72.0: intet aftryk. Appen gaar ud fra, at shoppen er med.
+    works.setWooAftryk(id, null);
+    expect(igen()).toBe(1);
+    expect(work().wooAftryk).toBe(aftryk());
+    // Kun én gang.
+    works.setWooAftryk(id, null);
+    expect(opgraderAftryk({ catalog, works })).toBe(0);
+    // Et aftryk fra 0.72.0 (usorteret), der passer, regnes om.
+    const gamleOrd = db.all('SELECT word FROM keywords WHERE file_id=? ORDER BY manual DESC, score DESC', fil).map((k) => k.word);
+    works.setWooAftryk(id, vaerkAftryk(work(), { works, catalog, ord: gamleOrd, gammel: true }));
+    expect(igen()).toBe(1);
+    expect(work().wooAftryk).toBe(aftryk());
+    // Et der ikke passer, er en rigtig aendring og bliver staaende.
+    works.setWooAftryk(id, 'noget andet');
+    expect(igen()).toBe(0);
+    expect(work().wooAftryk).toBe('noget andet');
   });
 
   it('fortaeller hvert skridt i en afsendelse', async () => {

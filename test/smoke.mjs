@@ -414,6 +414,11 @@ try {
     throw new Error(`Mapperne i fase 2: ${mapper.join(', ')}`);
   }
   await page.locator('.tile').first().click();
+  // Filmstriben i Edit: samme billeder som grid'et, det aktive markeret.
+  await page.waitForSelector('.edit-strip .film-billede.aktiv', { timeout: 10000 });
+  if (await page.locator('.edit-strip .film-billede').count() !== await page.locator('.tile').count()) {
+    throw new Error('Filmstriben i Edit har ikke de samme billeder som grid\'et');
+  }
   // Originalen staar taendt.
   await page.waitForSelector('.rolle-valg button.aktiv-rolle:has-text("Original")', { timeout: 10000 });
   // Uden en anden fil i vaerket er Edit graa: et vaerk har altid én original.
@@ -424,6 +429,12 @@ try {
   await page.waitForSelector('.vaerk-navn input', { timeout: 10000 });
   await page.screenshot({ path: join(projectRoot, 'smoke-edit.png') });
   await page.locator('.rolle-valg button', { hasText: /^Master$/ }).click();
+  // Master spoerger foerst, om titlen er i orden. Enter laver masteren.
+  await page.waitForFunction(() => document.querySelector('.master-dialog input')?.value, null, { timeout: 10000 });
+  await page.screenshot({ path: join(projectRoot, 'smoke-master.png') });
+  const masterTitel = await page.locator('.master-dialog input').inputValue();
+  if (masterTitel !== 'blaa') throw new Error(`Master-dialogen viser titlen «${masterTitel}»`);
+  await page.locator('.master-dialog input').press('Enter');
   await page.waitForFunction(() => document.querySelectorAll('.tile').length === 0, null, { timeout: 15000 });
   // Cmd+Z fortryder Master: masteren gaar i papirkurven, og vaerket er
   // tilbage i Edit. Saa laves masteren igen.
@@ -443,6 +454,8 @@ try {
     .catch(() => { throw new Error('Cmd+Z fortrod ikke Master: vaerket kom ikke tilbage i Edit'); });
   await page.locator('.tile').first().click();
   await page.locator('.rolle-valg button', { hasText: /^Master$/ }).click();
+  await page.waitForFunction(() => document.querySelector('.master-dialog input')?.value, null, { timeout: 10000 });
+  await page.locator('.master-dialog button.primaer').click();
   await page.waitForFunction(() => document.querySelectorAll('.tile').length === 0, null, { timeout: 15000 });
   // Product kommer foerst, naar Crop og Print er faerdige: uden beskaeringer
   // er vaerket der ikke. Slaas alle fem formater fra, er det faerdigt.

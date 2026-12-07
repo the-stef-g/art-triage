@@ -216,6 +216,13 @@ export default function Inspector({
 
       {fase === 1 && (
         <>
+          {/* Titlen er filnavnet til foerste bindestreg; den bliver vaerkets
+              mappe, naar billedet godkendes. Et kasseret billede har ingen. */}
+          {row.rating !== 'kasseret' && selectedCount <= 1 && (
+            <div className="vaerk">
+              <VaerkNavn key={row.image_id} imageId={row.image_id} onError={onError} />
+            </div>
+          )}
           <h4>Rating</h4>
           <div className="knapraekke">
           <button
@@ -244,15 +251,14 @@ export default function Inspector({
 
       {fase === 2 && (
         <>
-          {kandidat ? (
+          {kandidat && (
             <p className="tom kandidat-note">
               A candidate: edit it to decide whether it is good enough. It moves on to Crop once it is approved.
             </p>
-          ) : (
-            <div className="vaerk">
-              <VaerkNavn key={row.image_id} imageId={row.image_id} onError={onError} />
-            </div>
           )}
+          <div className="vaerk">
+            <VaerkNavn key={row.image_id} imageId={row.image_id} onError={onError} />
+          </div>
           <h4>Edits</h4>
           <p className="tom">
             {row.editor ? `Edited in ${row.editor}.` : iEdits ? 'An edit. The program is not in the file name.' : kandidat ? 'The candidate.' : 'The original.'}

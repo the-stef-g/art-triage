@@ -97,6 +97,9 @@ export function serieNavnFraTitel(title) {
 export function defaultTitle(relPath) {
   const vaerk = /^Approved\/([^/]+)\/Original\/[^/]+$/.exec(String(relPath || ''));
   if (vaerk) return vaerk[1];
+  // Foer godkendelsen (Import og Candidate) er vaerkets navn filnavnet til
+  // foerste bindestreg, det mappen kommer til at hedde (Golden Hour-paint).
+  if (!String(relPath || '').startsWith('Approved/')) return vaerkNavnFra(stemOf(basename(relPath)));
   return stemOf(basename(relPath));
 }
 

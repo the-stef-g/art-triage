@@ -110,7 +110,7 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
     }
     try {
       const plan = await invoke('work:omdoebPlan', { imageId, title: ny });
-      if (plan && (plan.til !== plan.fra || plan.filer.length)) setOmdoeb({ ...plan, titel: ny });
+      if (plan && (plan.filer.length || (plan.mappe && plan.til !== plan.fra))) setOmdoeb({ ...plan, titel: ny });
       else if (ny !== String(work.title ?? '')) commit({ title: ny });
     } catch (err) {
       onError(err);
@@ -558,7 +558,7 @@ function SerieFarve({ colour, onSave }) {
 }
 
 function OmdoebDialog({ plan, onRename, onCancel }) {
-  const nyMappe = plan.til !== plan.fra;
+  const nyMappe = Boolean(plan.mappe) && plan.til !== plan.fra;
   const kan = !plan.problemer.length;
   // Enter og Retur trykker den blaa knap (Rename files), Escape fortryder.
   useEffect(() => {
@@ -574,7 +574,9 @@ function OmdoebDialog({ plan, onRename, onCancel }) {
     <div className="dialog-bag" onClick={onCancel}>
       <div className="dialog omdoeb-dialog" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <h3>Rename the files to «{plan.til}»?</h3>
-        <p>{nyMappe ? 'The work folder and ' : ''}{plan.filer.length} file{plan.filer.length === 1 ? '' : 's'}{nyMappe ? '' : ' that do not have the title yet'}:</p>
+        <p>{plan.dir
+          ? `${plan.filer.length} file${plan.filer.length === 1 ? '' : 's'} in ${plan.dir}:`
+          : `${nyMappe ? 'The work folder and ' : ''}${plan.filer.length} file${plan.filer.length === 1 ? '' : 's'}${nyMappe ? '' : ' that do not have the title yet'}:`}</p>
         <ul className="dialog-filer">
           {nyMappe && <li><span className="tom">Folder</span> {plan.mappe.fra} → {plan.mappe.til}</li>}
           {plan.filer.map((f) => (
@@ -619,7 +621,7 @@ export function VaerkNavn({ imageId, onError, onChanged }) {
     if (!ny) { gem({ title: titel }); return; }
     try {
       const plan = await invoke('work:omdoebPlan', { imageId, title: ny });
-      if (plan && (plan.til !== plan.fra || plan.filer.length)) setOmdoeb({ ...plan, titel: ny });
+      if (plan && (plan.filer.length || (plan.mappe && plan.til !== plan.fra))) setOmdoeb({ ...plan, titel: ny });
       else if (ny !== String(work.title ?? '')) gem({ title: ny });
     } catch (err) { onError(err); }
   };

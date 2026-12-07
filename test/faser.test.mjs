@@ -738,6 +738,51 @@ describe('ét vaerk pr. navn', () => {
 });
 
 describe('ny titel', () => {
+  it('i Sort og for en kandidat: filerne i billedets egen mappe omdoebes, og godkendt hedder vaerket det samme', () => {
+    // Et ubedoemt billede i Import: filnavnet til foerste bindestreg.
+    skriv('Import/Ahl/x-denoise.tif', 'xd');
+    skriv('Import/Ahl/xylofon.cr2', 'et andet ord');
+    catalog.sync();
+    const x = raekke('Import/Ahl/x.cr2').image_id;
+    const plan = catalog.omdoebPlan(x, 'Ahl Beach');
+    expect(plan.dir).toBe('Import/Ahl');
+    expect(plan.mappe).toBe(null);
+    expect(plan.problemer).toEqual([]);
+    expect(plan.filer.map((f) => f.til).sort()).toEqual(['Ahl Beach-denoise.tif', 'Ahl Beach.cr2']);
+    catalog.omdoeb(x, 'Ahl Beach');
+    expect(existsSync(join(root, 'Import/Ahl/Ahl Beach.cr2'))).toBe(true);
+    expect(existsSync(join(root, 'Import/Ahl/xylofon.cr2'))).toBe(true);
+    catalog.sync();
+    const r = raekke('Import/Ahl/Ahl Beach.cr2');
+    expect(r.image_id).toBe(x);
+    // Godkendt bliver mappen opkaldt efter titlen.
+    catalog.setRating([r.version_id], 'godkendt');
+    catalog.sync();
+    expect(raekke('Approved/Ahl Beach/Original/Ahl Beach.cr2').image_id).toBe(x);
+
+    // En kandidat i Candidate, med en redigering ved siden af.
+    const z = raekke('Import/Ahl/z.cr2').version_id;
+    catalog.setRating([z], 'kandidat');
+    catalog.sync();
+    skriv('Candidate/Ahl/z-tp.tif', 'tp');
+    catalog.sync();
+    const zId = raekke('Candidate/Ahl/z.cr2').image_id;
+    // Et navn der findes i forvejen, omdoeber intet.
+    skriv('Candidate/Ahl/Clam.cr2', 'c');
+    expect(catalog.omdoebPlan(zId, 'Clam').problemer).toEqual(['Candidate/Ahl/Clam.cr2 already exists']);
+    expect(() => catalog.omdoeb(zId, 'Clam')).toThrow(/already exists/);
+    catalog.omdoeb(zId, 'Sea Shell');
+    catalog.sync();
+    expect(raekke('Candidate/Ahl/Sea Shell.cr2').image_id).toBe(zId);
+    expect(raekke('Candidate/Ahl/Sea Shell-tp.tif').rating).toBe('kandidat');
+    // Et kasseret billede har ingen titel at omdoebe.
+    const y = raekke('Import/Ahl/y.cr2');
+    catalog.setRating([y.version_id], 'kasseret');
+    catalog.sync();
+    const yk = alle().find((v) => v.image_id === y.image_id);
+    expect(catalog.omdoebPlan(yk.image_id, 'Noget')).toBe(null);
+  });
+
   it('omdoeber vaerkmappen og de filer, der hedder som vaerket, og kataloget foelger med', () => {
     skriv('Import/Ahl/Desert 01.tif', 'o');
     catalog.sync();

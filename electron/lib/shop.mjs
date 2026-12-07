@@ -294,7 +294,10 @@ const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/x-m4v', mov: 'video/quicktim
 // tekster, serie, soegeord og hvilke udgaver af billederne. Er det et andet
 // end ved sidste afsendelse, er vaerket aendret i appen og shoppen bagud.
 // Rettelser lavet direkte i WooCommerce kan det ikke se.
-export function vaerkAftryk(work, { works, catalog, ord = [] }) {
+// Soegeordene sorteres, saa deres raekkefoelge i kataloget ikke taeller.
+// gammel giver aftrykket, som det blev regnet i 0.72.0 (usorteret), saa
+// de gemte aftryk kan opgraderes.
+export function vaerkAftryk(work, { works, catalog, ord = [], gammel = false }) {
   const fil = (f) => (f ? sourceKey(f) : null);
   const crops = (work.crops || []).map((c) => {
     const v = catalog.getVersion(c.versionId);
@@ -306,9 +309,39 @@ export function vaerkAftryk(work, { works, catalog, ord = [] }) {
     video: work.video, prints: work.prints, maal: work.dimensions, pris: work.price,
     beskrivelse: work.description, alt: work.altText,
     serie: work.series ? [work.series.id, work.series.name, work.series.intro, work.series.template, work.series.colour] : null,
-    hoved: fil(works.imageFile(work.imageId)), crops, ord, priser: PRISLISTE.version,
+    hoved: fil(works.imageFile(work.imageId)), crops, ord: gammel ? ord : [...ord].sort(), priser: PRISLISTE.version,
   };
   return createHash('sha1').update(JSON.stringify(data)).digest('hex');
+}
+
+// Én gang: vaerker sendt foer 0.72.0 har intet aftryk, og dem fra 0.72.0
+// er regnet med soegeordene usorteret. Et vaerk uden aftryk gaar appen ud
+// fra, at shoppen har, som det staar nu. Et gammelt aftryk, der passer,
+// regnes om; et der ikke passer, er en rigtig aendring og bliver staaende.
+// Returnerer antallet, der blev gemt.
+export function opgraderAftryk({ catalog, works }) {
+  if (!catalog || !works || catalog.getMeta('aftrykV2')) return 0;
+  const ordFor = (fil, sql) => (fil ? catalog.db.all(sql, fil.id).map((k) => k.word).slice(0, MAX_TAGS) : []);
+  let n = 0;
+  for (const r of catalog.db.all('SELECT image_id, woo_aftryk FROM works WHERE woo_product_id IS NOT NULL')) {
+    try {
+      const work = works.get(r.image_id);
+      const fil = works.imageFile(r.image_id);
+      const gamle = () => vaerkAftryk(work, {
+        works, catalog, gammel: true,
+        ord: ordFor(fil, 'SELECT word FROM keywords WHERE file_id=? ORDER BY manual DESC, score DESC'),
+      });
+      if (r.woo_aftryk == null || r.woo_aftryk === gamle()) {
+        const ord = fil ? catalog.keywordsForFile(fil.id).map((k) => k.word).slice(0, MAX_TAGS) : [];
+        works.setWooAftryk(r.image_id, vaerkAftryk(work, { works, catalog, ord }));
+        n += 1;
+      }
+    } catch {
+      // Et vaerk der ikke kan laeses lige nu, springes over.
+    }
+  }
+  catalog.setMeta('aftrykV2', '1');
+  return n;
 }
 
 // Hvilken udgave af en fil der er uploadet. Aendres noget af det, er det en

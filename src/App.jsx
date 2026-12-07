@@ -7,7 +7,9 @@ import Grid from './components/Grid';
 import Inspector from './components/Inspector';
 import StatusBar, { MIN_KOLONNER, MAX_KOLONNER } from './components/StatusBar';
 import Filmstrip from './components/Filmstrip';
+import EditStrip from './components/EditStrip';
 import KasserDialog from './components/KasserDialog';
+import MasterDialog from './components/MasterDialog';
 import CropStrip from './components/CropStrip';
 import PrintList from './components/PrintList';
 import { PreviewOverlay, NameModal } from './components/Overlay';
@@ -79,6 +81,8 @@ export default function App() {
   const actRef = useRef(null);
   // Kassér et vaerk: planen, mens dialogen staar fremme.
   const [kasser, setKasser] = useState(null);
+  // Master: dialogen der spoerger, om titlen er i orden.
+  const [masterSpoerg, setMasterSpoerg] = useState(null);
   const [fejl, setFejl] = useState(null);
   const [appInfo, setAppInfo] = useState(null);
   const [drev, setDrev] = useState(null); // {missing, root} naar drevet skifter tilstand
@@ -112,7 +116,7 @@ export default function App() {
   activeRef.current = active;
   const columnsRef = useRef(4);
   const modalOpenRef = useRef(false);
-  modalOpenRef.current = Boolean(modal);
+  modalOpenRef.current = Boolean(modal) || Boolean(masterSpoerg);
   const showPreviewRef = useRef(false);
   showPreviewRef.current = showPreview;
   // Udgangspunktet for en omraade-markering. Den ligger her og ikke i
@@ -586,13 +590,11 @@ export default function App() {
     },
     // Det sidste i fase 2: den markerede fil bliver vaerkets master, og
     // vaerket gaar videre til fase 3.
-    makeMaster: async () => {
+    // Foerst spoerges der, om titlen er i orden (MasterDialog).
+    makeMaster: () => {
       const f = getFocused();
       if (!f) return;
-      try {
-        const res = await invoke('edit:makeMaster', { versionId: f.version_id });
-        visBesked(`Master saved as ${res.rel}${res.konverteret ? ' (converted to TIFF)' : ''}. The work is now in Crop.`, 7000);
-      } catch (err) { visFejl(err); }
+      setMasterSpoerg({ versionId: f.version_id, imageId: f.image_id });
     },
     // Fase 4: en printfil til Prodigi for hver markeret -giga-fil, ellers den aktive.
     makePrintFiles: async () => {
@@ -1034,6 +1036,19 @@ export default function App() {
             />
           )}
           </div>
+          {/* Fase 2: Edits billeder i samme raekkefoelge som grid'et. */}
+          {filter.fase === 2 && (
+            <EditStrip
+              rows={rows}
+              active={active}
+              thumbRev={thumbRev}
+              onSelect={(versionId, i) => {
+                ankerRef.current = i;
+                setSelected([versionId]);
+                setActive(versionId);
+              }}
+            />
+          )}
           {/* Fase 1: Import i samme raekkefoelge som grid'et. Den staar
               under baade grid'et og den store visning. */}
           {filter.fase === 1 && focusedRow && (
@@ -1120,6 +1135,20 @@ export default function App() {
         thumbStatus={thumbStatus}
         onRetryPreviews={() => invoke('thumbs:retry').catch(visFejl)}
       />
+      {masterSpoerg && (
+        <MasterDialog
+          imageId={masterSpoerg.imageId}
+          onCancel={() => setMasterSpoerg(null)}
+          onOk={async () => {
+            const { versionId } = masterSpoerg;
+            setMasterSpoerg(null);
+            try {
+              const res = await invoke('edit:makeMaster', { versionId });
+              visBesked(`Master saved as ${res.rel}${res.konverteret ? ' (converted to TIFF)' : ''}. The work is now in Crop.`, 7000);
+            } catch (err) { visFejl(err); }
+          }}
+        />
+      )}
       {kasser && (
         <KasserDialog
           plan={kasser.plan}

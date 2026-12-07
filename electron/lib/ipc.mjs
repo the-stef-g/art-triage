@@ -21,7 +21,7 @@ import {
 import { UndoManager } from './undo.mjs';
 import { Works } from './works.mjs';
 import { ClaudeWorkTexts, TEXT_IMAGE_SIZE } from './workTexts.mjs';
-import { ShopClient, ShopSync, DEFAULT_SHOP_URL, vaerkAftryk, MAX_TAGS } from './shop.mjs';
+import { ShopClient, ShopSync, DEFAULT_SHOP_URL, vaerkAftryk, opgraderAftryk, MAX_TAGS } from './shop.mjs';
 import { debounce, dataDirFor, openFdCount } from './util.mjs';
 
 // Mappe-overvaageren (fs.watch) faar sjaeldent fil-system-haendelser fra
@@ -202,6 +202,11 @@ export class AppSession {
       }
     }
     if (!res.unavailable && katalog === this.catalog) {
+      try {
+        this._opgraderAftryk();
+      } catch (err) {
+        this.log(`shop fingerprints failed: ${String(err?.message || err).slice(0, 200)}`);
+      }
       this._autoPrint().catch((err) => this.log(`auto print failed: ${String(err?.message || err).slice(0, 200)}`));
       this._farvetjek().catch((err) => this.log(`colour check failed: ${String(err?.message || err).slice(0, 200)}`));
     }
@@ -251,11 +256,20 @@ export class AppSession {
   // shopAendret er null for et vaerk, der ikke er sendt.
   _medShop(work) {
     if (!work?.wooProductId) return { ...work, shopAendret: null };
+    return { ...work, shopAendret: this._aftryk(work) !== work.wooAftryk };
+  }
+
+  _aftryk(work) {
     const works = this.requireWorks();
     const fil = works.imageFile(work.imageId);
     const ord = fil ? this.catalog.keywordsForFile(fil.id).map((k) => k.word).slice(0, MAX_TAGS) : [];
-    const aftryk = vaerkAftryk(work, { works, catalog: this.catalog, ord });
-    return { ...work, shopAendret: aftryk !== work.wooAftryk };
+    return vaerkAftryk(work, { works, catalog: this.catalog, ord });
+  }
+
+  // Én gang: aftrykkene fra foer 0.73.0 (se opgraderAftryk i shop.mjs).
+  _opgraderAftryk() {
+    const n = opgraderAftryk({ catalog: this.catalog, works: this.works });
+    if (n) this.log(`shop fingerprints: ${n} stored`);
   }
 
   // Fase 4: naar Gigapixel har gemt en forstoerrelse, laver appen selv
@@ -1514,7 +1528,9 @@ export class AppSession {
     handle('work:omdoeb', async ({ imageId, title }) => {
       this.undoMgr?.beforeOmdoebVaerk(imageId);
       const plan = this.requireCatalog().omdoeb(imageId, title);
-      this.log(`rename: Approved/${plan.fra} -> Approved/${plan.til} (${plan.filer.length} file(s))`);
+      this.log(plan.dir
+        ? `rename: ${plan.dir}/${plan.fra} -> ${plan.til} (${plan.filer.length} file(s))`
+        : `rename: Approved/${plan.fra} -> Approved/${plan.til} (${plan.filer.length} file(s))`);
       const work = this.requireWorks().save(imageId, { title });
       await this.runSync('omdoebt');
       return this._medShop(this.requireWorks().get(imageId) || work);
