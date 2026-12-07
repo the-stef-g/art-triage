@@ -118,6 +118,18 @@ You can add your own keywords to an image in the Inspector, and they appear as c
 
 **Cleaning up a wrong keyword.** Click the keyword in the sidebar and the grid shows every image carrying it. Select the ones it is wrong for, or press Cmd+A for all of them, then click the cross on the chip. The word is removed from exactly those images and from nowhere else. It is not blacklisted: the same word is free to come back on other images, and on these too if it fits later. Earlier every deletion was also stored as a permanent rejection, which made a tidy-up irreversible without saying so anywhere.
 
+## Canvas edges
+
+A canvas is wrapped around its frame, so the picture needs 4 cm more on every side than the front shows. The app does not invent those edges itself: Claude in Cowork paints them, and the app prepares the job, checks what comes back and makes the files.
+
+**The folder.** Connect `~/Claude/Projects/stefg.art/kanter/` to Cowork (it can be changed under *Canvas edges* at the top of 4 Print, with *Choose …*). *Prepare canvas edges* writes one folder per work there, with an input picture per crop format (`Desert Canyon 04 3x2 input.jpg`, 2560 px on the long side, with the edge as transparent border) and `job.json`, which says for each format the size, the edge in pixels and what file to give back (`Desert Canyon 04 3x2 expanded.png`). Only works with a crop and a canvas size in the price list are prepared.
+
+**Statuses.** Each format of each work has a status: *Missing*, *Waiting for Claude*, *Needs review*, *Approved*, *Rejected* and *Error*. The counts stand at the top of 4 Print and are buttons; a work in the list opens it. When an expanded file lands in the folder, the app checks it by itself (or on *Check folder*): the size must fit the input, and the front must be the input's front (a front that has moved or been painted over is an error with the reason). *Needs review* shows the result in the work's Print panel, flat and as a 3D canvas. *Approve* makes the canvas master; *Reject* moves the expanded file to `rejected/` with the time in its name, so Claude can try again. A new crop makes the format stale: the old files go to `rejected/` and the next *Prepare* makes a new input. *Copy ready list* puts the works waiting for Claude on the clipboard. The shop panel warns *Canvas edges missing for 2:3, 1:1* when a format has none approved.
+
+**The canvas master** is saved in the work's `Print files` as `<title> <format> canvas.tif` (`Desert Canyon 04 3-2 canvas.tif`). It is the expanded file scaled up to the print master's resolution, with the print master laid on top as front pixel for pixel, so the front is exactly the print file. It keeps the print master's bit depth (16 bit stays 16 bit) and ICC profile, and it is never sent to the shop.
+
+**Export canvas file** in the Print panel makes the file for one canvas size (`45 × 30 cm`): the front plus edge (and margin, if set) on every side, edge in pixels = the front's short side × edge cm ÷ the size's short side in cm. It is an 8-bit sRGB TIFF with LZW, saved in `kanter/<title>/print/`, and the app warns when it is over 300 MB, the most Prodigi takes. The edge (4.0 cm) and an extra margin (0 cm) are settings under *Canvas edges*; Crop draws the canvas edge with the same width.
+
 ## Keywords from Claude
 
 **Only approved images are sent.** Candidates, discarded and unrated images never leave the machine. A candidate has not been decided yet, and there is no reason to pay for an image that may end up discarded. The rule lives in the catalogue query that builds the queue, so there is no way round it from the interface.

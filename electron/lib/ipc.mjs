@@ -3,7 +3,7 @@
 import { claudeFejl } from './claudeFejl.mjs';
 import { ipcMain, dialog, shell, clipboard } from 'electron';
 import { join, basename } from 'node:path';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, statSync, mkdirSync, watch as fsWatch } from 'node:fs';
 import { cropMaster } from './crop.mjs';
 import { lavMaster } from './master.mjs';
 import { lavPrintfil, pixelAreal, pixelMaal } from './printfil.mjs';
@@ -20,6 +20,7 @@ import {
   ClaudeKeywords, KeywordRunner, KEYWORD_MODELS, DEFAULT_KEYWORD_MODEL, THUMB_SIZE } from './keywords.mjs';
 import { UndoManager } from './undo.mjs';
 import { Works } from './works.mjs';
+import { CanvasKanter } from './canvasKanter.mjs';
 import { ClaudeWorkTexts, TEXT_IMAGE_SIZE } from './workTexts.mjs';
 import { ShopClient, ShopSync, DEFAULT_SHOP_URL, vaerkAftryk, opgraderAftryk, MAX_TAGS } from './shop.mjs';
 import { debounce, dataDirFor, openFdCount } from './util.mjs';
@@ -210,6 +211,7 @@ export class AppSession {
         this.log(`shop fingerprints failed: ${String(err?.message || err).slice(0, 200)}`);
       }
       this._autoPrint().catch((err) => this.log(`auto print failed: ${String(err?.message || err).slice(0, 200)}`));
+      this._kanterAuto();
       this._farvetjek().catch((err) => this.log(`colour check failed: ${String(err?.message || err).slice(0, 200)}`));
     }
     if (!res.unavailable && katalog === this.catalog) {
@@ -381,6 +383,8 @@ export class AppSession {
     this.thumbs.onFailedChange = debounce((failed) => this.broadcast('thumbs', { failed }), 300);
     this.searchIndex = new SearchIndex(this.catalog, MODEL_ID);
     this.works = new Works(this.catalog);
+    this.kanter = new CanvasKanter({ catalog: this.catalog, works: this.works, indstillinger: this.settings.data.canvasKanter || {} });
+    this._kanterWatch();
     this.undoMgr = new UndoManager(this.catalog, {
       trash: (abs) => shell.trashItem(abs),
       works: this.works,
@@ -478,6 +482,8 @@ export class AppSession {
     this.searchIndex = null;
     this.indexer = null;
     this.works = null;
+    this._stopKanterWatch();
+    this.kanter = null;
   }
 
   async closeLibrary() {
@@ -510,6 +516,57 @@ export class AppSession {
     this.undoMgr = null;
     this.onUndoChange?.(null, null);
     this.works = null;
+    this._stopKanterWatch();
+    this.kanter = null;
+  }
+
+  // ---------- Canvas-kanter ----------
+  //
+  // Mappen med kanterne ligger uden for biblioteket (Claude i Cowork skal
+  // kunne naa den), saa den har sin egen watcher: en udvidet fil, der
+  // kommer tilbage, tjekkes af sig selv.
+  _kanterWatch() {
+    this._stopKanterWatch();
+    if (!this.kanter) return;
+    try {
+      mkdirSync(this.kanter.mappe, { recursive: true });
+      const tjek = debounce(() => this._kanterAuto({ kunTjek: true }), 1500);
+      this.kanterWatcher = fsWatch(this.kanter.mappe, { recursive: true, persistent: false }, (_e, navn) => {
+        if (navn && /expanded\.png$/i.test(String(navn))) tjek();
+      });
+      this.kanterWatcher.on('error', () => {});
+    } catch (err) {
+      this.log(`canvas edges: cannot watch ${this.kanter.mappe}: ${String(err?.message || err).slice(0, 200)}`);
+    }
+  }
+
+  _stopKanterWatch() {
+    try { this.kanterWatcher?.close(); } catch { /* ligegyldigt */ }
+    this.kanterWatcher = null;
+  }
+
+  // Efter hver scanning: input til nye beskaeringer, og et tjek af de
+  // udvidede filer, der er kommet.
+  async _kanterAuto({ kunTjek = false } = {}) {
+    if (!this.kanter || this.kanterKoerer) return;
+    this.kanterKoerer = true;
+    const kanter = this.kanter;
+    try {
+      const lavet = kunTjek ? 0 : await kanter.forbered();
+      const tjekket = await kanter.tjek();
+      if (lavet) this.log(`canvas edges: ${lavet} input file${lavet === 1 ? '' : 's'} made`);
+      if (tjekket) this.log(`canvas edges: ${tjekket} expanded file${tjekket === 1 ? '' : 's'} checked`);
+      if (lavet || tjekket) this.broadcast('kanter');
+    } catch (err) {
+      this.log(`canvas edges failed: ${String(err?.message || err).slice(0, 200)}`);
+    } finally {
+      this.kanterKoerer = false;
+    }
+  }
+
+  requireKanter() {
+    if (!this.kanter) throw new Error('No library is open');
+    return this.kanter;
   }
 
   requireCatalog() {
@@ -1372,6 +1429,89 @@ export class AppSession {
       return { filer };
     });
     // Aabner en af arbejdsmappens undermapper i Finder.
+    // Canvas-kanter (canvasKanter.mjs).
+    handle('kanter:oversigt', () => this.requireKanter().oversigt());
+    handle('kanter:mangler', ({ imageId }) => (this.kanter ? this.kanter.mangler(imageId) : []));
+    handle('kanter:indstillinger', ({ patch = null } = {}) => {
+      const nu = { ...(this.settings.data.canvasKanter || {}) };
+      if (patch) {
+        for (const k of ['mappe', 'kantCm', 'margenCm']) if (k in patch) nu[k] = patch[k];
+        this.settings.data.canvasKanter = nu;
+        this.settings.save();
+        if (this.kanter) {
+          this.kanter.saet(nu);
+          this._kanterWatch();
+          this._kanterAuto();
+        }
+        this.broadcast('kanter');
+      }
+      const k = this.kanter || new CanvasKanter({ catalog: null, works: null, indstillinger: nu });
+      return { mappe: k.mappe, kantCm: k.kantCm, margenCm: k.margenCm };
+    });
+    handle('kanter:vaelgMappe', async () => {
+      const res = await dialog.showOpenDialog(this.win, {
+        title: 'Choose the canvas edges folder (the one Claude in Cowork can reach)',
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      if (res.canceled || !res.filePaths.length) return null;
+      this.settings.data.canvasKanter = { ...(this.settings.data.canvasKanter || {}), mappe: res.filePaths[0] };
+      this.settings.save();
+      if (this.kanter) {
+        this.kanter.saet(this.settings.data.canvasKanter);
+        this._kanterWatch();
+        this._kanterAuto();
+      }
+      this.broadcast('kanter');
+      return res.filePaths[0];
+    });
+    handle('kanter:forbered', () => this._arbejde('preparing canvas edges', async () => {
+      const kanter = this.requireKanter();
+      const lavet = await kanter.forbered();
+      const tjekket = await kanter.tjek();
+      this.log(`canvas edges: prepared (${lavet} input, ${tjekket} checked)`);
+      this.broadcast('kanter');
+      return { lavet, tjekket };
+    }));
+    handle('kanter:tjek', async () => {
+      const tjekket = await this.requireKanter().tjek();
+      if (tjekket) this.broadcast('kanter');
+      return { tjekket };
+    });
+    handle('kanter:preview', ({ imageId, format }) => this.requireKanter().preview(imageId, format));
+    handle('kanter:godkend', ({ imageId, format }) => this._arbejde('making a canvas master', async () => {
+      const res = await this.requireKanter().godkend(imageId, format);
+      this.log(`canvas edges: approved ${basename(res.fil)} (${res.bredde} × ${res.hoejde}, ${res.bit16 ? 16 : 8} bit)`);
+      this.broadcast('kanter');
+      return res;
+    }));
+    handle('kanter:afvis', ({ imageId, format }) => {
+      this.requireKanter().afvis(imageId, format);
+      this.log(`canvas edges: rejected image ${imageId} ${format}`);
+      this.broadcast('kanter');
+      return true;
+    });
+    handle('kanter:eksporter', ({ imageId, format, stoerrelse }) => this._arbejde('exporting a canvas file', async () => {
+      const res = await this.requireKanter().eksporter(imageId, format, stoerrelse);
+      this.log(`canvas edges: exported ${basename(res.fil)} (${res.bredde} × ${res.hoejde}, ${res.bytes} bytes)`);
+      return res;
+    }));
+    handle('kanter:kopierKlar', () => {
+      const navne = this.requireKanter().klarListe();
+      clipboard.writeText(navne.join('\n'));
+      return navne.length;
+    });
+    handle('kanter:aabn', async ({ imageId = null, format = null } = {}) => {
+      const kanter = this.requireKanter();
+      let dir = kanter.mappe;
+      if (imageId != null) {
+        const b = kanter.beskaeringer(imageId).find((x) => !format || x.format === format);
+        if (b) dir = b.mappe;
+      }
+      mkdirSync(dir, { recursive: true });
+      const fejl = await shell.openPath(dir);
+      if (fejl) throw new Error(fejl);
+      return true;
+    });
     handle('img:openWorkFolder', async ({ versionId, del = null }) => {
       const abs = this.requireCatalog().workFolder(versionId, del);
       if (!abs) throw new Error('This image has no work folder. Only Approved images do.');

@@ -1,0 +1,543 @@
+// Canvas-kanter (docs/todo.md, Stefs spec "Canvas-kanter i Art Triage" 1.0).
+//
+// Paa et canvas med image wrap bruger Prodigi 4 cm af billedet paa hver
+// side. I stedet udvides hver beskaering med 4 cm AI-kant (Adobe Firefly,
+// Generative Expand), lavet uden for appen af Claude i Cowork eller af Stef.
+// Appen laver input og job.json, ser naar den udvidede fil kommer tilbage,
+// tjekker den, og laver ved Approve en canvas-master: den udvidede fil
+// skaleret op, med printmasteren lagt ovenpaa som forside, pixel for pixel.
+//
+// Kanterne laves én gang pr. beskaering, til den mindste canvas-stoerrelse i
+// formatet, hvor kanten fylder mest. Stoerre lærreder bruger en smallere del.
+import {
+  existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { PRISLISTE } from './prisliste.mjs';
+
+export const KANT_CM = 4;
+export const MARGEN_CM = 0;
+export const INPUT_LANGSIDE = 2560;
+export const INPUT_KVALITET = 92;
+// Over denne gennemsnitlige afvigelse (0-255) er forsiden flyttet.
+export const AFVIGELSE_GRAENSE = 10;
+// Prodigis graense for en fil.
+export const PRODIGI_MAKS_BYTES = 300 * 1000 * 1000;
+// ART_TRIAGE_KANTER: en anden standardmappe (tests).
+export const STANDARD_MAPPE = process.env.ART_TRIAGE_KANTER || join(homedir(), 'Claude', 'Projects', 'stefg.art', 'kanter');
+
+export const STATUSSER = ['missing', 'ready', 'review', 'approved'];
+export const STATUS_NAVN = {
+  missing: 'Missing', ready: 'Ready for AI', review: 'Needs review', approved: 'Approved',
+};
+
+// "3:2" -> "3x2" (filnavne og listen til Claude), "3-2" (appens egne filer).
+export const formatX = (format) => String(format).replace(':', 'x');
+export const formatToken = (format) => String(format).replace(':', '-');
+
+// Et liggende format bruger listen for det staaende, vendt.
+function grund(format, liste = PRISLISTE) {
+  const g = liste.rotated_formats?.[format] || format;
+  return { g, vendt: g !== format };
+}
+
+// Canvas-stoerrelserne i formatet fra prislisten, mindste foerst:
+// [{ bredde, hoejde }] i cm, bredde foerst som formatet staar.
+export function canvasStoerrelser(format, liste = PRISLISTE) {
+  const { g, vendt } = grund(format, liste);
+  return (liste.formats?.[g] || [])
+    .filter((r) => r.canvas != null || r.canvas_framed != null)
+    .map((r) => {
+      const [b, h] = r.size_cm.split('x').map(Number);
+      return vendt ? { bredde: h, hoejde: b } : { bredde: b, hoejde: h };
+    })
+    .sort((a, b) => a.bredde * a.hoejde - b.bredde * b.hoejde);
+}
+
+export function mindsteCanvasCm(format, liste = PRISLISTE) {
+  return canvasStoerrelser(format, liste)[0] || null;
+}
+
+// Kantens bredde i px pr. side: kort side i px x kant-cm / korteste side i
+// cm af lærredet. Uden lærred (et format uden canvas) er der ingen kant.
+export function kantPx(kortSidePx, stoerrelseCm, kantCm = KANT_CM) {
+  if (!stoerrelseCm) return null;
+  const kortCm = Math.min(stoerrelseCm.bredde, stoerrelseCm.hoejde);
+  return Math.round((kortSidePx * kantCm) / kortCm);
+}
+
+export function inputKant(input, format, kantCm = KANT_CM, liste = PRISLISTE) {
+  return kantPx(Math.min(input.bredde, input.hoejde), mindsteCanvasCm(format, liste), kantCm);
+}
+
+export function filnavne(titel, format) {
+  const s = `${titel} ${formatX(format)}`;
+  return { input: `${s} input.jpg`, expanded: `${s} expanded.png` };
+}
+
+export function canvasMasterNavn(base, format) {
+  return `${base} ${formatToken(format)} canvas.tif`;
+}
+
+export function eksportNavn(titel, format, st) {
+  return `${titel} ${formatX(format)} ${st.bredde}x${st.hoejde} canvas.tif`;
+}
+
+async function sharpMod() {
+  return (await import('sharp')).default;
+}
+
+// Billedet som det vises: EXIF-retningen og Stefs egen drejning. sharp tager
+// kun én drejning pr. kaede, saa den anden laves paa en mellemfil, som i
+// printfil.mjs. Profil og bitdybde foelger med.
+async function vist(sharp, fil, rotation = 0) {
+  const r = ((Number(rotation) || 0) % 360 + 360) % 360;
+  const s = sharp(fil, { failOn: 'none', limitInputPixels: false }).rotate();
+  if (!r) return s;
+  const m = await sharp(fil, { failOn: 'none', limitInputPixels: false }).metadata();
+  let mellem = s.keepIccProfile();
+  if (m.depth === 'ushort') mellem = mellem.toColourspace('rgb16');
+  const buf = await mellem.tiff({ compression: 'lzw' }).toBuffer();
+  return sharp(buf, { limitInputPixels: false }).rotate(r);
+}
+
+// Beskaeringen som input: lang side 2560 px, sRGB, JPEG 92. rotation er
+// Stefs egen drejning af beskaeringen. Returnerer { bredde, hoejde }.
+export async function lavInput({ kilde, rotation = 0, ud }) {
+  const sharp = await sharpMod();
+  const tmp = `${ud}.tmp`;
+  const info = await (await vist(sharp, kilde, rotation))
+    .resize(INPUT_LANGSIDE, INPUT_LANGSIDE, { fit: 'inside', withoutEnlargement: false })
+    .toColourspace('srgb')
+    .jpeg({ quality: INPUT_KVALITET, chromaSubsampling: '4:4:4' })
+    .toFile(tmp);
+  renameSync(tmp, ud);
+  return { bredde: info.width, hoejde: info.height };
+}
+
+// Den udvidede fil fra Firefly: har den den forventede stoerrelse (input
+// plus to kanter)? Med samme forhold skaleres den; ellers er den forkert.
+// Bagefter sammenlignes forsiden med input: gennemsnitlig afvigelse pr.
+// kanal (0-255). Returnerer { fejl } eller { skaleret, afvigelse, flyttet }.
+export async function tjekExpanded({ fil, input, inputFil, kant }) {
+  const sharp = await sharpMod();
+  const B = input.bredde + 2 * kant;
+  const H = input.hoejde + 2 * kant;
+  const m = await sharp(fil, { failOn: 'none' }).metadata();
+  let [b, h] = [m.width, m.height];
+  if (m.orientation >= 5) [b, h] = [h, b];
+  if (!b || !h) return { fejl: 'The expanded file could not be read' };
+  const skaleret = b !== B || h !== H;
+  if (skaleret && Math.abs(b / h - B / H) / (B / H) > 0.005) {
+    return { fejl: `The expanded file is ${b} × ${h} px; it should be ${B} × ${H} px (the input plus ${kant} px on each side)` };
+  }
+  const front = await sharp(fil, { failOn: 'none' }).rotate().resize(B, H, { fit: 'fill' })
+    .extract({ left: kant, top: kant, width: input.bredde, height: input.hoejde })
+    .toColourspace('srgb').removeAlpha().raw().toBuffer();
+  const ind = await sharp(inputFil).toColourspace('srgb').removeAlpha().raw().toBuffer();
+  let sum = 0;
+  const n = Math.min(front.length, ind.length);
+  for (let i = 0; i < n; i++) sum += Math.abs(front[i] - ind[i]);
+  const afvigelse = Math.round((sum / Math.max(1, n)) * 10) / 10;
+  return { skaleret, afvigelse, flyttet: afvigelse > AFVIGELSE_GRAENSE, bredde: b, hoejde: h };
+}
+
+// Forhaandsvisningen: hele den udvidede fil i lille udgave (JPEG som data-URL)
+// og hvor forsiden er, i procent.
+export async function forhaandsvisning({ fil, input, kant, langside = 1400 }) {
+  const sharp = await sharpMod();
+  const B = input.bredde + 2 * kant;
+  const H = input.hoejde + 2 * kant;
+  const buf = await sharp(fil, { failOn: 'none' }).rotate().resize(B, H, { fit: 'fill' })
+    .resize(langside, langside, { fit: 'inside' }).toColourspace('srgb').jpeg({ quality: 85 }).toBuffer();
+  return {
+    url: `data:image/jpeg;base64,${buf.toString('base64')}`,
+    front: { x: (kant / B) * 100, y: (kant / H) * 100 },
+    forhold: B / H,
+  };
+}
+
+// Printmasteren: den stoerste af beskaeringen og dens forstoerrelser
+// (-giga), som printfilen. rotation gaelder kun beskaeringen.
+export async function vaelgPrintmaster(kandidater) {
+  const sharp = await sharpMod();
+  let valgt = null;
+  for (const k of kandidater) {
+    if (!k?.fil || !existsSync(k.fil)) continue;
+    try {
+      const m = await sharp(k.fil, { failOn: 'none', limitInputPixels: false }).metadata();
+      let [b, h] = [m.width, m.height];
+      if (m.orientation >= 5) [b, h] = [h, b];
+      const r = ((Number(k.rotation) || 0) % 360 + 360) % 360;
+      if (r === 90 || r === 270) [b, h] = [h, b];
+      if (!valgt || b * h > valgt.bredde * valgt.hoejde) valgt = { ...k, rotation: r, bredde: b, hoejde: h };
+    } catch {
+      // en fil der ikke kan laeses, bruges ikke
+    }
+  }
+  return valgt;
+}
+
+// Canvas-masteren: den udvidede fil skaleret op, saa forsiden faar
+// printmasterens fulde oploesning, i printmasterens farverum og bitdybde,
+// og printmasteren lagt ovenpaa som forside, uden farvekonvertering.
+// Returnerer { bredde, hoejde, kantX, kantY, bit16 }.
+export async function lavCanvasMaster({ expanded, input, kant, printmaster, ud }) {
+  const sharp = await sharpMod();
+  const meta = await sharp(printmaster.fil, { failOn: 'none', limitInputPixels: false }).metadata();
+  const bit16 = meta.depth === 'ushort';
+  const { bredde: W, hoejde: H } = printmaster;
+  const kantX = Math.round((kant * W) / input.bredde);
+  const kantY = Math.round((kant * H) / input.hoejde);
+  const CW = W + 2 * kantX;
+  const CH = H + 2 * kantY;
+  // Profilen som fil, saa kanterne kan konverteres til printmasterens rum.
+  let icc = null;
+  if (meta.icc) {
+    icc = join(tmpdir(), `art-triage-canvas-${process.pid}-${Date.now()}.icc`);
+    writeFileSync(icc, meta.icc);
+  }
+  const tmp = `${ud}.tmp`;
+  try {
+    let kanter = sharp(expanded, { failOn: 'none', limitInputPixels: false }).rotate()
+      .resize(CW, CH, { fit: 'fill', kernel: 'lanczos3' }).removeAlpha();
+    if (bit16) kanter = kanter.toColourspace('rgb16');
+    if (icc) kanter = kanter.withIccProfile(icc);
+    const kantBuf = await kanter.tiff({ compression: 'lzw' }).toBuffer();
+    // Printmasteren som den vises (EXIF og Stefs drejning), uroert.
+    const forside = await (await vist(sharp, printmaster.fil, printmaster.rotation)).removeAlpha().keepIccProfile()
+      .toColourspace(bit16 ? 'rgb16' : 'srgb').tiff({ compression: 'lzw' }).toBuffer();
+    let ud2 = sharp(kantBuf, { limitInputPixels: false })
+      .composite([{ input: forside, left: kantX, top: kantY }])
+      .removeAlpha()
+      .keepIccProfile();
+    if (bit16) ud2 = ud2.toColourspace('rgb16');
+    await ud2.tiff({ compression: 'lzw' }).toFile(tmp);
+    renameSync(tmp, ud);
+  } finally {
+    if (icc) rmSync(icc, { force: true });
+    rmSync(tmp, { force: true });
+  }
+  return { bredde: CW, hoejde: CH, kantX, kantY, bit16 };
+}
+
+// Canvas-filen til en ordre: forsiden plus kant og margen pr. side ved den
+// valgte stoerrelse, skaaret ud af canvas-masteren. Kanten i px er
+// forsidens korte side x kant-cm / stoerrelsens korte side i cm. Filen er
+// 8-bit sRGB TIFF, maerket med oploesningen ved den stoerrelse.
+export async function eksporterCanvas({
+  master, kantX, kantY, stoerrelse, kantCm = KANT_CM, margenCm = MARGEN_CM, ud,
+}) {
+  const sharp = await sharpMod();
+  const m = await sharp(master, { limitInputPixels: false }).metadata();
+  const W = m.width - 2 * kantX;
+  const H = m.height - 2 * kantY;
+  const kortCm = Math.min(stoerrelse.bredde, stoerrelse.hoejde);
+  const pxPrCm = Math.min(W, H) / kortCm;
+  const e = Math.round(pxPrCm * (kantCm + margenCm));
+  if (e > Math.min(kantX, kantY)) {
+    throw new Error(`The edges are too narrow for ${stoerrelse.bredde} × ${stoerrelse.hoejde} cm`);
+  }
+  mkdirSync(join(ud, '..'), { recursive: true });
+  const tmp = `${ud}.tmp`;
+  const info = await sharp(master, { limitInputPixels: false })
+    .extract({ left: kantX - e, top: kantY - e, width: W + 2 * e, height: H + 2 * e })
+    .toColourspace('srgb')
+    .withMetadata({ density: pxPrCm * 2.54 })
+    .tiff({ compression: 'lzw', xres: pxPrCm * 10, yres: pxPrCm * 10, resolutionUnit: 'cm' })
+    .toFile(tmp);
+  renameSync(tmp, ud);
+  const bytes = statSync(ud).size;
+  return { bredde: info.width, hoejde: info.height, kant: e, bytes, forStor: bytes > PRODIGI_MAKS_BYTES };
+}
+
+// Flytter en fil til <mappe>/rejected/ med tidspunktet i navnet, saa
+// intet overskrives.
+export function tilRejected(fil, mappe) {
+  if (!existsSync(fil)) return null;
+  const dir = join(mappe, 'rejected');
+  mkdirSync(dir, { recursive: true });
+  const navn = fil.split(/[\\/]/).pop();
+  const stempel = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const punkt = navn.lastIndexOf('.');
+  const navnMed = (n) => {
+    const tal = n ? ` ${n}` : '';
+    return join(dir, punkt > 0 ? `${navn.slice(0, punkt)} ${stempel}${tal}${navn.slice(punkt)}` : `${navn} ${stempel}${tal}`);
+  };
+  let n = 0;
+  while (existsSync(navnMed(n))) n += 1;
+  const ud = navnMed(n);
+  renameSync(fil, ud);
+  return ud;
+}
+
+const mtimeAf = (fil) => {
+  try { return Math.floor(statSync(fil).mtimeMs); } catch { return null; }
+};
+
+// Holder styr paa kanterne for alle printbeskaeringer i biblioteket.
+// catalog og works er appens; indstillinger er { mappe, kantCm, margenCm }.
+export class CanvasKanter {
+  constructor({ catalog, works, indstillinger = {} }) {
+    this.catalog = catalog;
+    this.works = works;
+    this.saet(indstillinger);
+  }
+
+  saet({ mappe, kantCm, margenCm } = {}) {
+    this.mappe = mappe || STANDARD_MAPPE;
+    this.kantCm = Number(kantCm) > 0 ? Number(kantCm) : KANT_CM;
+    this.margenCm = Number(margenCm) >= 0 ? Number(margenCm) : MARGEN_CM;
+  }
+
+  _row(imageId, format) {
+    return this.catalog.db.get('SELECT * FROM canvas_kanter WHERE image_id=? AND format=?', imageId, format) || null;
+  }
+
+  _gem(imageId, format, felter) {
+    const r = this._row(imageId, format);
+    const nu = { ...(r || {}), ...felter, image_id: imageId, format, updated_at: Date.now() };
+    this.catalog.db.run(
+      `INSERT INTO canvas_kanter(image_id, format, status, kant_px, input_b, input_h, crop_mtime, tjek_mtime,
+         afvigelse, fejl, skaleret, master_kant_x, master_kant_y, master_kilde_mtime, updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       ON CONFLICT(image_id, format) DO UPDATE SET status=excluded.status, kant_px=excluded.kant_px,
+         input_b=excluded.input_b, input_h=excluded.input_h, crop_mtime=excluded.crop_mtime,
+         tjek_mtime=excluded.tjek_mtime, afvigelse=excluded.afvigelse, fejl=excluded.fejl,
+         skaleret=excluded.skaleret, master_kant_x=excluded.master_kant_x, master_kant_y=excluded.master_kant_y,
+         master_kilde_mtime=excluded.master_kilde_mtime, updated_at=excluded.updated_at`,
+      imageId, format, nu.status ?? null, nu.kant_px ?? null, nu.input_b ?? null, nu.input_h ?? null,
+      nu.crop_mtime ?? null, nu.tjek_mtime ?? null, nu.afvigelse ?? null, nu.fejl ?? null, nu.skaleret ? 1 : 0,
+      nu.master_kant_x ?? null, nu.master_kant_y ?? null, nu.master_kilde_mtime ?? null, nu.updated_at
+    );
+  }
+
+  // Alle printbeskaeringer: vaerker med prints, formater med lærred, ikke
+  // slaaet fra, og kun filer i Masters.
+  beskaeringer(kunImageId = null) {
+    const ud = [];
+    const ids = kunImageId != null ? [kunImageId] : this.catalog.db.all(
+      `SELECT DISTINCT v.image_id AS id FROM versions v JOIN images i ON i.id=v.image_id
+       JOIN files f ON f.id=COALESCE(v.file_id, i.master_file_id)
+       WHERE f.present=1 AND f.rel_path LIKE 'Approved/%/Masters/%'`
+    ).map((r) => r.id);
+    for (const imageId of ids) {
+      let work;
+      try { work = this.works.get(imageId); } catch { continue; }
+      if (!work?.prints) continue;
+      const fra = new Set(this.works.formaterFra(imageId));
+      for (const { format, versionId } of work.crops || []) {
+        if (fra.has(format) || !mindsteCanvasCm(format)) continue;
+        const v = this.catalog.getVersion(versionId);
+        const f = v ? this.catalog.getFile(v.effective_file_id ?? v.file_id) : null;
+        if (!f?.present) continue;
+        const d = this.catalog._printDele(f.rel_path);
+        if (!d?.token) continue;
+        const titel = work.effective?.title || d.base;
+        const mappe = join(this.mappe, titel);
+        const navne = filnavne(titel, format);
+        ud.push({
+          imageId, titel, format, versionId, base: d.base, vaerkMappe: d.work,
+          crop: this.catalog.abs(f.rel_path), cropMtime: f.mtime, rotation: f.rotation || 0,
+          gigaer: d.forstoerrelser.map((g) => this.catalog.abs(g.rel_path)),
+          mappe, input: join(mappe, navne.input), expanded: join(mappe, navne.expanded),
+          canvasMaster: join(this.catalog.root, 'Approved', d.work, 'Print files', canvasMasterNavn(d.base, format)),
+        });
+      }
+    }
+    return ud;
+  }
+
+  // Status for én beskaering ud fra filerne og det gemte.
+  _status(b) {
+    const r = this._row(b.imageId, b.format);
+    const harInput = existsSync(b.input) && r?.input_b && (r.crop_mtime ?? 0) >= b.cropMtime;
+    let status = 'missing';
+    if (harInput) {
+      const exp = mtimeAf(b.expanded);
+      if (exp == null) status = 'ready';
+      else if (r.status === 'approved') status = 'approved';
+      else if (r.tjek_mtime === exp && !r.fejl) status = 'review';
+      else status = 'ready';
+    }
+    return {
+      imageId: b.imageId, titel: b.titel, format: b.format, versionId: b.versionId, status,
+      navn: `${b.titel} ${formatX(b.format)}`,
+      fejl: status === 'ready' && existsSync(b.expanded) && r?.tjek_mtime === mtimeAf(b.expanded) ? r?.fejl ?? null : null,
+      afvigelse: r?.afvigelse ?? null,
+      flyttet: r?.afvigelse != null && r.afvigelse > AFVIGELSE_GRAENSE,
+      kant: r?.kant_px ?? null,
+      input: r?.input_b ? { bredde: r.input_b, hoejde: r.input_h } : null,
+      mindste: mindsteCanvasCm(b.format),
+      stoerrelser: canvasStoerrelser(b.format),
+      canvasMaster: status === 'approved' && existsSync(b.canvasMaster) ? b.canvasMaster : null,
+    };
+  }
+
+  oversigt() {
+    const liste = this.beskaeringer().map((b) => this._status(b));
+    const antal = Object.fromEntries(STATUSSER.map((s) => [s, 0]));
+    for (const x of liste) antal[x.status] += 1;
+    return { mappe: this.mappe, kantCm: this.kantCm, margenCm: this.margenCm, antal, liste };
+  }
+
+  // Formaterne paa et vaerk, hvis kanter ikke er godkendt.
+  mangler(imageId) {
+    return this.beskaeringer(imageId)
+      .map((b) => this._status(b)).filter((s) => s.status !== 'approved').map((s) => s.format);
+  }
+
+  _find(imageId, format) {
+    const b = this.beskaeringer(imageId).find((x) => x.format === format);
+    if (!b) throw new Error('This crop has no canvas edges (no print, no canvas in the format, or turned off)');
+    return b;
+  }
+
+  // job.json for et vaerk: det Claude i Cowork laeser.
+  _skrivJob(titel, alle) {
+    const mine = alle.filter((b) => b.titel === titel);
+    if (!mine.length) return;
+    const job = {
+      title: titel,
+      edge_cm: this.kantCm,
+      crops: mine.map((b) => {
+        const s = this._status(b);
+        const navne = filnavne(b.titel, b.format);
+        return {
+          format: b.format,
+          input: navne.input,
+          expanded: navne.expanded,
+          input_px: s.input ? { width: s.input.bredde, height: s.input.hoejde } : null,
+          edge_px: s.kant,
+          expanded_px: s.input ? { width: s.input.bredde + 2 * s.kant, height: s.input.hoejde + 2 * s.kant } : null,
+          smallest_canvas_cm: s.mindste ? { width: s.mindste.bredde, height: s.mindste.hoejde } : null,
+          status: STATUS_NAVN[s.status],
+        };
+      }),
+    };
+    mkdirSync(mine[0].mappe, { recursive: true });
+    writeFileSync(join(mine[0].mappe, 'job.json'), `${JSON.stringify(job, null, 2)}\n`);
+  }
+
+  // Laver de input der mangler eller er foraeldede (beskaeret om). En
+  // gammel udvidet fil og canvas-master flyttes til rejected/. Returnerer
+  // antallet der blev lavet.
+  async forbered({ kunImageId = null } = {}) {
+    const alle = this.beskaeringer();
+    let lavet = 0;
+    const roerte = new Set();
+    for (const b of alle) {
+      if (kunImageId != null && b.imageId !== kunImageId) continue;
+      const r = this._row(b.imageId, b.format);
+      const foraeldet = r?.crop_mtime != null && r.crop_mtime < b.cropMtime;
+      if (existsSync(b.input) && r?.input_b && !foraeldet) {
+        if (!existsSync(join(b.mappe, 'job.json'))) roerte.add(b.titel);
+        continue;
+      }
+      mkdirSync(b.mappe, { recursive: true });
+      if (foraeldet) {
+        tilRejected(b.expanded, b.mappe);
+        tilRejected(b.canvasMaster, b.mappe);
+      }
+      const input = await lavInput({ kilde: b.crop, rotation: b.rotation, ud: b.input });
+      this._gem(b.imageId, b.format, {
+        status: null, kant_px: inputKant(input, b.format, this.kantCm), input_b: input.bredde, input_h: input.hoejde,
+        crop_mtime: b.cropMtime, tjek_mtime: null, afvigelse: null, fejl: null, skaleret: 0,
+        master_kant_x: null, master_kant_y: null, master_kilde_mtime: null,
+      });
+      lavet += 1;
+      roerte.add(b.titel);
+    }
+    for (const t of roerte) this._skrivJob(t, alle);
+    return lavet;
+  }
+
+  // Ser efter udvidede filer, der ikke er tjekket. Returnerer antallet.
+  async tjek() {
+    const alle = this.beskaeringer();
+    let tjekket = 0;
+    const roerte = new Set();
+    for (const b of alle) {
+      const r = this._row(b.imageId, b.format);
+      const exp = mtimeAf(b.expanded);
+      if (exp == null || !r?.input_b || !existsSync(b.input) || r.tjek_mtime === exp) continue;
+      const res = await tjekExpanded({
+        fil: b.expanded, input: { bredde: r.input_b, hoejde: r.input_h }, inputFil: b.input, kant: r.kant_px,
+      });
+      this._gem(b.imageId, b.format, {
+        status: null, tjek_mtime: exp, fejl: res.fejl ?? null, afvigelse: res.afvigelse ?? null, skaleret: res.skaleret ? 1 : 0,
+      });
+      tjekket += 1;
+      roerte.add(b.titel);
+    }
+    for (const t of roerte) this._skrivJob(t, alle);
+    return tjekket;
+  }
+
+  async preview(imageId, format) {
+    const b = this._find(imageId, format);
+    const r = this._row(imageId, format);
+    if (!existsSync(b.expanded) || !r?.input_b) throw new Error('There is no expanded file for this crop yet');
+    return forhaandsvisning({ fil: b.expanded, input: { bredde: r.input_b, hoejde: r.input_h }, kant: r.kant_px });
+  }
+
+  // Approve: canvas-masteren laves, og status bliver Approved.
+  async godkend(imageId, format) {
+    const b = this._find(imageId, format);
+    const s = this._status(b);
+    if (s.status !== 'review') throw new Error('Only canvas edges that need review can be approved');
+    const r = this._row(imageId, format);
+    const pm = await vaelgPrintmaster([
+      { fil: b.crop, rotation: b.rotation },
+      ...b.gigaer.map((fil) => ({ fil, rotation: 0 })),
+    ]);
+    if (!pm) throw new Error('The print master could not be read');
+    mkdirSync(join(b.canvasMaster, '..'), { recursive: true });
+    const res = await lavCanvasMaster({
+      expanded: b.expanded, input: { bredde: r.input_b, hoejde: r.input_h }, kant: r.kant_px, printmaster: pm, ud: b.canvasMaster,
+    });
+    this._gem(imageId, format, {
+      status: 'approved', master_kant_x: res.kantX, master_kant_y: res.kantY, master_kilde_mtime: mtimeAf(pm.fil),
+    });
+    this._skrivJob(b.titel, this.beskaeringer());
+    return { ...res, fil: b.canvasMaster };
+  }
+
+  // Reject: den udvidede fil (og en canvas-master) til rejected/, og status
+  // tilbage til Ready for AI.
+  afvis(imageId, format) {
+    const b = this._find(imageId, format);
+    tilRejected(b.expanded, b.mappe);
+    tilRejected(b.canvasMaster, b.mappe);
+    this._gem(imageId, format, {
+      status: null, tjek_mtime: null, fejl: null, afvigelse: null, skaleret: 0,
+      master_kant_x: null, master_kant_y: null, master_kilde_mtime: null,
+    });
+    this._skrivJob(b.titel, this.beskaeringer());
+  }
+
+  async eksporter(imageId, format, stoerrelse) {
+    const b = this._find(imageId, format);
+    const r = this._row(imageId, format);
+    if (r?.status !== 'approved' || !existsSync(b.canvasMaster)) throw new Error('Approve the canvas edges first');
+    const st = canvasStoerrelser(format).find((x) => x.bredde === stoerrelse.bredde && x.hoejde === stoerrelse.hoejde);
+    if (!st) throw new Error(`${stoerrelse.bredde} × ${stoerrelse.hoejde} cm is not a canvas size in ${format}`);
+    const ud = join(b.mappe, 'print', eksportNavn(b.titel, format, st));
+    const res = await eksporterCanvas({
+      master: b.canvasMaster, kantX: r.master_kant_x, kantY: r.master_kant_y, stoerrelse: st,
+      kantCm: this.kantCm, margenCm: this.margenCm, ud,
+    });
+    return { ...res, fil: ud };
+  }
+
+  // Navnene paa dem, der venter paa Claude, én pr. linje.
+  klarListe() {
+    return this.oversigt().liste.filter((x) => x.status === 'ready' && !x.fejl).map((x) => x.navn);
+  }
+
+  // Til tests og fejlsoegning: job.json for et vaerk.
+  laesJob(titel) {
+    return JSON.parse(readFileSync(join(this.mappe, titel, 'job.json'), 'utf8'));
+  }
+}

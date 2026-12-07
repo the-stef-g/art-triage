@@ -1,8 +1,9 @@
 import prisliste from '../electron/lib/prisliste.json';
 
-// Paa et canvas med ImageWrap boejes yderkanten om paa siderne: blindrammen
-// er 38 mm dyb, og Prodigi printer lidt stoerre, saa der regnes med 45 mm.
-export const CANVAS_KANT_CM = 4.5;
+// Paa et canvas med image wrap bruger Prodigi 4 cm af billedet paa hver side
+// (3,8 cm paa siden af den 38 mm dybe blindramme og 0,2 cm paa bagsiden).
+// Standarden; Stef kan saette en anden under Canvas edges i 4 Print.
+export const CANVAS_KANT_CM = 4;
 
 // Det mindste canvas i formatet ("2:3" -> { bredde: 30, hoejde: 45 }), hvor
 // kanten fylder mest. Et liggende format er det staaende vendt.

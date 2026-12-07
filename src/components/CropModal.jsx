@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { invoke, thumbUrl } from '../api';
 import { fileName } from '../util';
 import { CANVAS_KANT_CM, mindsteCanvas } from '../printmaal';
+import { useKantCm } from './CanvasKanter';
 
 // Formaterne er de samme som printfilerne: forholdet er bredde / hoejde.
 const FORMATER = [
@@ -75,10 +76,11 @@ function krymp(r, vinkel, A, ax, ay) {
 // Lærredets kant: det der havner paa siderne af det mindste canvas i
 // formatet, som en svag stiplet linje inde i rammen. Kun til at se paa.
 function CanvasKant({ format }) {
+  const kantCm = useKantCm() || CANVAS_KANT_CM;
   const c = mindsteCanvas(format);
   if (!c) return null;
-  const x = (CANVAS_KANT_CM / c.bredde) * 100;
-  const y = (CANVAS_KANT_CM / c.hoejde) * 100;
+  const x = (kantCm / c.bredde) * 100;
+  const y = (kantCm / c.hoejde) * 100;
   return (
     <div className="crop-canvas-kant" style={{ left: `${x}%`, right: `${x}%`, top: `${y}%`, bottom: `${y}%` }}>
       <span>Canvas edge: {c.bredde} × {c.hoejde} cm</span>

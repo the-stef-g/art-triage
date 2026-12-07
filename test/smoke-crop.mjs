@@ -17,6 +17,8 @@ setTimeout(() => {
 
 const sharp = (await import('sharp')).default;
 const lib = mkdtempSync(join(tmpdir(), 'art-triage-smoke-crop-'));
+// Canvas-kanterne i en mappe for sig, ikke i ~/Claude.
+const kanterMappe = mkdtempSync(join(tmpdir(), 'art-triage-smoke-kanter-'));
 mkdirSync(join(lib, 'Import'), { recursive: true });
 const billede = (navn) => sharp({ create: { width: 400, height: 200, channels: 3, background: { r: 200, g: 120, b: 40 } } })
   .png().toFile(navn);
@@ -30,6 +32,7 @@ const app = await electron.launch({
   env: {
     ...process.env,
     ART_TRIAGE_OPEN: lib,
+    ART_TRIAGE_KANTER: kanterMappe,
     ART_TRIAGE_DISABLE_AI: '1',
     ELECTRON_DISABLE_SANDBOX: '1',
   },
@@ -334,6 +337,40 @@ try {
   await ventBesked(/Print file saved as/, 20000);
   await page.screenshot({ path: join(projectRoot, 'smoke-print.png') });
 
+  // Canvas-kanter: listen i sidebjaelken, input og job.json, en udvidet fil
+  // (her input med spejlede kanter, som Firefly), Check folder, Needs
+  // review med 3D-laerredet, Approve og en canvas-fil til en ordre.
+  await page.waitForSelector('.canvas-kanter', { timeout: 10000 });
+  await page.evaluate(() => window.artTriage.invoke('kanter:forbered'));
+  const kantDir = join(kanterMappe, 'blaa');
+  const inputFil = join(kantDir, 'blaa 1x1 input.jpg');
+  if (!existsSync(inputFil)) throw new Error(`Ingen input i ${kantDir}: ${existsSync(kantDir) ? readdirSync(kantDir) : 'ingen mappe'}`);
+  const job = JSON.parse((await import('node:fs')).readFileSync(join(kantDir, 'job.json'), 'utf8'));
+  const kant = job.crops[0].edge_px;
+  if (job.crops[0].format !== '1:1' || !(kant > 0) || job.crops[0].input_px.width !== 2560) {
+    throw new Error(`job.json ser forkert ud: ${JSON.stringify(job)}`);
+  }
+  await page.waitForSelector('.canvas-kanter button:has-text("Ready for AI 1")', { timeout: 10000 });
+  await sharp(inputFil).extend({ top: kant, bottom: kant, left: kant, right: kant, extendWith: 'mirror' })
+    .png().toFile(join(kantDir, 'blaa 1x1 expanded.png'));
+  await page.locator('.canvas-kanter button', { hasText: 'Check folder' }).click();
+  await page.waitForSelector('.canvas-kanter button:has-text("Needs review 1")', { timeout: 20000 });
+  await page.locator('.canvas-kanter .kant-liste button', { hasText: 'blaa 1x1' }).click();
+  await page.waitForSelector('.kant-panel .kant-status-review', { timeout: 10000 });
+  await page.waitForSelector('.kant-panel .laerred-front', { timeout: 10000 });
+  await page.waitForSelector('.kant-panel .kant-front', { timeout: 10000 });
+  await page.locator('.kant-panel').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(projectRoot, 'smoke-kanter-review.png') });
+  await page.locator('.kant-panel button', { hasText: 'Approve' }).click();
+  await page.waitForSelector('.kant-panel .kant-status-approved', { timeout: 30000 });
+  const canvasMaster = join(lib, 'Approved', 'blaa', 'Print files', 'blaa 1-1 canvas.tif');
+  if (!existsSync(canvasMaster)) throw new Error('Canvas-masteren blev ikke lavet');
+  await page.locator('.kant-panel select').selectOption({ index: 1 });
+  await page.locator('.kant-panel button', { hasText: 'Export canvas file' }).click();
+  await page.waitForSelector('.kant-panel .shop-fremdrift', { timeout: 30000 });
+  if (!readdirSync(join(kantDir, 'print')).some((f) => / canvas\.tif$/.test(f))) throw new Error('Canvas-filen blev ikke eksporteret');
+  await page.screenshot({ path: join(projectRoot, 'smoke-kanter.png') });
+
   // Gemmer Gigapixel en stoerre fil oven i -giga-filen, laver appen selv
   // printfilen, naar filen har ligget stille et ojeblik.
   rmSync(printfil);
@@ -362,5 +399,6 @@ try {
 } finally {
   await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 10000))]);
   rmSync(lib, { recursive: true, force: true });
+  rmSync(kanterMappe, { recursive: true, force: true });
   process.exit(succes ? 0 : kode);
 }

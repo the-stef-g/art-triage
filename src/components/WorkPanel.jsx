@@ -25,6 +25,8 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
   // Farvevaelgeren melder hver bevaegelse; der gemmes, naar den staar stille.
   const farveTimer = useRef(null);
   const [warnings, setWarnings] = useState([]);
+  // Printformater, hvis canvas-kanter ikke er godkendt. Blokerer intet.
+  const [kantMangler, setKantMangler] = useState([]);
   // Vaerket i koeen til shoppen: venter, sendes, sendt, sprunget over
   // eller fejl. Det seneste, hvis det har vaeret der flere gange.
   const koe = useKoe();
@@ -83,6 +85,9 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
     let live = true;
     invoke('work:get', { imageId })
       .then((w) => { if (live) setWork((cur) => (cur ? w : cur)); })
+      .catch(() => {});
+    invoke('kanter:mangler', { imageId })
+      .then((l) => { if (live) setKantMangler(Array.isArray(l) ? l : []); })
       .catch(() => {});
     return () => { live = false; };
   }, [row]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -438,6 +443,11 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
         {mangler.map(([navn, ok]) => <li key={navn} className={ok ? 'ok' : 'mangler'}>{navn}</li>)}
       </ul>
       <h4>Shop</h4>
+      {kantMangler.length > 0 && (
+        <p className="kant-advarsel" title="Sending is not blocked. Approve the canvas edges under 4 Print.">
+          ⚠︎ Canvas edges missing for {kantMangler.join(', ')}
+        </p>
+      )}
       {work.wooProductId && (
         <p className={work.shopAendret ? 'shop-status aendret' : 'shop-status'}>
           {work.shopAendret

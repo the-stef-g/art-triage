@@ -13,6 +13,7 @@ import MasterDialog from './components/MasterDialog';
 import SletEditDialog from './components/SletEditDialog';
 import CropStrip from './components/CropStrip';
 import PrintList from './components/PrintList';
+import { CanvasKanterSektion } from './components/CanvasKanter';
 import { PreviewOverlay, NameModal } from './components/Overlay';
 import { FASEFARVE } from './faser';
 import { formatBytes, erEditFil } from './util';
@@ -989,6 +990,15 @@ export default function App() {
               ankerRef={ankerRef}
               thumbRev={thumbRev}
               dataRev={dataRev}
+              foer={(
+                <CanvasKanterSektion
+                  onVaelg={(vid) => {
+                    if (!rows.some((r) => r.version_id === vid)) return;
+                    setActive(vid);
+                    setSelected([vid]);
+                  }}
+                />
+              )}
             />
           ) : (
           <Grid

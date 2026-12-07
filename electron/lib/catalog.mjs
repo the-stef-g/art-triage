@@ -157,6 +157,26 @@ CREATE TABLE IF NOT EXISTS works(
   woo_product_id INTEGER,
   updated_at INTEGER NOT NULL
 );
+-- Canvas-kanterne pr. beskaering (canvasKanter.mjs): input, tjekket af den
+-- udvidede fil, godkendelse og canvas-masterens kanter.
+CREATE TABLE IF NOT EXISTS canvas_kanter(
+  image_id INTEGER NOT NULL REFERENCES images(id) ON DELETE CASCADE,
+  format TEXT NOT NULL,
+  status TEXT,
+  kant_px INTEGER,
+  input_b INTEGER,
+  input_h INTEGER,
+  crop_mtime INTEGER,
+  tjek_mtime INTEGER,
+  afvigelse REAL,
+  fejl TEXT,
+  skaleret INTEGER,
+  master_kant_x INTEGER,
+  master_kant_y INTEGER,
+  master_kilde_mtime INTEGER,
+  updated_at INTEGER,
+  PRIMARY KEY(image_id, format)
+);
 -- Hvilken version der er hvilken beskaering. En version har hoejst ét
 -- format, og et format peger hoejst paa én version pr. vaerk.
 CREATE TABLE IF NOT EXISTS work_crops(
@@ -1130,6 +1150,9 @@ export class Catalog extends EventEmitter {
     // En printfil fra foer 0.41, da den var en PNG.
     const png = `Approved/${d.work}/Print files/${gammelPrintfilNavn(d.base, d.token)}`;
     if (existsSync(this.abs(png))) filer.push({ rel: png, art: 'print' });
+    // Canvas-masteren (canvasKanter.mjs) hoerer ogsaa til beskaeringen.
+    const canvas = `Approved/${d.work}/Print files/${d.base} ${d.token} canvas.tif`;
+    if (existsSync(this.abs(canvas))) filer.push({ rel: canvas, art: 'print' });
     return filer;
   }
 

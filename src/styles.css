@@ -1030,3 +1030,50 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 /* Edit: filens rolle. Den der gaelder nu, staar taendt i fasens farve. */
 .rolle-valg button.aktiv-rolle,
 .rolle-valg button.aktiv-rolle:disabled { opacity: 1; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+/* Canvas-kanter: listen i 4 Print og panelet for en beskaering. */
+.canvas-kanter .kant-antal { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.canvas-kanter .kant-antal .antal { margin-left: 4px; color: var(--tekst-svag); }
+.canvas-kanter .kant-liste { list-style: none; padding: 0; margin: 4px 0 8px; max-height: 220px; overflow-y: auto; }
+.canvas-kanter .kant-liste li { font-size: 12px; padding: 2px 0; }
+.canvas-kanter button.link {
+  background: none; border: none; padding: 0; color: var(--tekst); cursor: pointer; text-align: left; font-size: 12px;
+}
+.canvas-kanter button.link:hover { color: var(--accent); text-decoration: underline; }
+.canvas-kanter .kant-mappe { display: block; font-size: 12px; color: var(--tekst-svag); margin-top: 8px; }
+.canvas-kanter .kant-mappe .sti { display: block; color: var(--tekst); word-break: break-all; }
+.canvas-kanter .kant-tal { display: flex; gap: 8px; margin-top: 6px; }
+.canvas-kanter .kant-tal label { font-size: 12px; color: var(--tekst-svag); display: flex; flex-direction: column; gap: 2px; }
+.canvas-kanter .kant-tal input { width: 80px; }
+.kant-status { font-size: 12px; margin: 4px 0; }
+.kant-status-review { color: var(--kandidat); }
+.kant-status-approved { color: var(--godkendt); }
+.kant-status-ready { color: var(--redigeret); }
+.kant-status-missing { color: var(--tekst-svag); }
+.kant-fejl { color: var(--kasseret); font-size: 12px; margin: 4px 0; }
+.kant-advarsel { color: var(--faerdig); font-size: 12px; margin: 4px 0; }
+.kant-vis { display: flex; flex-direction: column; gap: 12px; margin: 8px 0; }
+.kant-hel { position: relative; width: 100%; max-width: 360px; }
+.kant-hel img { display: block; width: 100%; height: 100%; border-radius: 4px; }
+.kant-front {
+  position: absolute; border: 1px dashed #fff; outline: 1px dashed rgba(0, 0, 0, 0.6); outline-offset: 1px; pointer-events: none;
+}
+.laerred-scene { perspective: 700px; display: flex; justify-content: center; align-items: flex-end; padding: 10px 0; }
+.laerred {
+  position: relative; transform-style: preserve-3d; transform: rotateY(-28deg) rotateX(-14deg);
+}
+.laerred-front, .laerred-side, .laerred-top { position: absolute; background-repeat: no-repeat; }
+.laerred-front { left: 0; top: 0; box-shadow: var(--skygge); }
+.laerred-side { top: 0; transform-origin: left center; transform: rotateY(90deg); filter: brightness(0.75); }
+.laerred-top { left: 0; transform-origin: bottom center; transform: rotateX(90deg); filter: brightness(0.9); }
+.kant-eksport select { max-width: 160px; }
+/* I 4 Print staar Canvas edges over listen, da Print ikke har sidebjaelke. */
+.print-liste > .canvas-kanter {
+  border: 1px solid var(--kant); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 12px;
+  background: var(--bg-panel);
+}
+.print-liste > .canvas-kanter h3 {
+  margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent);
+}
+.print-liste > .canvas-kanter .tom { font-size: 12px; color: var(--tekst-svag); margin: 0 0 6px; }
+.print-liste > .canvas-kanter .kant-indstil { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 8px; }

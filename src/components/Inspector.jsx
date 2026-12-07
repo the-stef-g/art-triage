@@ -5,6 +5,7 @@ import { formatBytes, formatDate, fileName, foraeldetTekster, erEditFil } from '
 import WorkPanel, { VaerkNavn } from './WorkPanel';
 import CropModal from './CropModal';
 import { gigapixelMaal } from '../printmaal';
+import { CanvasKantPanel } from './CanvasKanter';
 
 // dataRev taeller op hver gang kataloget melder en aendring. Uden den
 // blev noegleordene kun hentet naar man skiftede billede, saa ord Claude
@@ -556,6 +557,7 @@ export default function Inspector({
               </button>
             )}
           </div>
+          {row.crop && row.crop !== 'free' && !row.giga && <CanvasKantPanel row={row} onError={onError} />}
         </>
       )}
 

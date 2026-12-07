@@ -12,7 +12,7 @@ const str = (bytes) => (bytes ? <span className="stoerrelse">{formatBytes(bytes)
 // forstoerre til, hvor stor forstoerrelsen er, og om printfilen er lavet.
 // Saa kan det ses med det samme, hvad der mangler. Markeringen virker som i
 // grid'et: klik, Cmd+klik og Skift+klik.
-export default function PrintList({ rows, selected, active, setSelected, setActive, ankerRef, thumbRev, dataRev }) {
+export default function PrintList({ rows, selected, active, setSelected, setActive, ankerRef, thumbRev, dataRev, foer = null }) {
   const [maal, setMaal] = useState({});
   // Den lange side af det stoerste print i hvert format, fra prislisten.
   const [langsider, setLangsider] = useState({});
@@ -60,6 +60,7 @@ export default function PrintList({ rows, selected, active, setSelected, setActi
 
   return (
     <div className="print-liste" ref={listeRef}>
+      {foer}
       <div className="print-linje hoved" role="row">
         <span />
         <span>Crop</span>
