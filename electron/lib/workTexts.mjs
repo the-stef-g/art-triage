@@ -35,6 +35,11 @@ export const TEXT_SYSTEM_PROMPT = [
   '  When the notes say something other than what you think you see, the notes are right: write',
   '  from them, without contradicting them, hedging or mentioning your own guess. Build the',
   '  text on the notes and keep their meaning; do not add what they do not say.',
+  '- When the title names the subject (a plant, an animal, a place, a building, also in Latin),',
+  '  that is what the picture shows: call it by that name in the description and the alt text.',
+  '  Write a Latin name exactly as in the title. Add an English name only when you are sure of',
+  '  it (Allium ampeloprasum is wild leek). A title that does not name the subject (Golden Hour,',
+  '  Wild Nature) is not a name for it.',
   '',
   'Return two texts:',
   '',
@@ -42,7 +47,8 @@ export const TEXT_SYSTEM_PROMPT = [
   '',
   'SERIES: when a series is given, always name it, exactly as given, in the DESCRIPTION, for',
   'instance "part of the series" followed by its name. That may be the second sentence. Never in',
-  'the ALT TEXT.',
+  'the ALT TEXT. Never name a series unless one is given. Never work out a series from the',
+  'title: a genus, a family or a place in the title is not a series.',
   '',
   'ALT TEXT: one sentence, at most about 150 characters. What the picture shows, not what it',
   'means.',
@@ -75,12 +81,14 @@ export const TEXT_SCHEMA = {
 
 // Det der skifter fra vaerk til vaerk. Tomme felter udelades helt i stedet
 // for at stå som "Technique: -", saa Claude ikke tror der staar noget.
+// Undtagen serien: uden den fandt Claude selv paa en ("the series Genus"
+// ud fra en latinsk titel), saa der staar udtrykkeligt, at der ingen er.
 export function workBrief(work) {
   const linjer = [
     `Title: ${work.effective.title}`,
     work.category && `Category: ${work.category}`,
     work.technique && `Technique: ${work.technique}`,
-    work.seriesName && `Series: ${work.seriesName}`,
+    work.seriesName ? `Series: ${work.seriesName}` : 'Series: none. Do not mention a series.',
     work.notes && `The artist's own notes:\n${work.notes}`,
   ].filter(Boolean);
   return `${linjer.join('\n')}\n\nWrite the two texts for this work.`;

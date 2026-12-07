@@ -245,6 +245,16 @@ try {
   copyFileSync(join(lib, 'Approved', 'blaa', 'Masters', 'blaa 3-2.png'), giga32);
   await skanIgen();
   await page.waitForTimeout(1500);
+  // Minusset paa beskaeringen i filmstriben aabner den samme dialog uden at
+  // vaelge billedet. Cancel lader alt vaere.
+  const valgtFoer = await page.locator('.crop-strip .film-billede.aktiv').getAttribute('title');
+  await page.locator('.crop-strip .crop-film[title*="3:2"] .film-minus').click();
+  await page.waitForSelector('.dialog >> text=blaa 3-2-giga.png', { timeout: 10000 });
+  await page.locator('.dialog button', { hasText: 'Cancel' }).click();
+  if (await page.locator('.crop-strip .film-billede.aktiv').getAttribute('title') !== valgtFoer) {
+    throw new Error('Minusset i filmstriben valgte billedet');
+  }
+  if (!existsSync(join(lib, 'Approved', 'blaa', 'Masters', 'blaa 3-2.png'))) throw new Error('Cancel fjernede beskaeringen');
   await page.locator('.crop-format.findes:has-text("3:2") .crop-minus').click();
   await page.waitForSelector('.dialog >> text=blaa 3-2-giga.png', { timeout: 10000 });
   await page.screenshot({ path: join(projectRoot, 'smoke-crop-slet.png') });

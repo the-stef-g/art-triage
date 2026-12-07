@@ -187,6 +187,7 @@ export class AppSession {
         if (fulgte) this.log(`titles: ${fulgte} work(s) follow a name changed in Finder`);
         const antal = this.works.autoSerier();
         if (antal) this.log(`auto series: ${antal} work(s)`);
+        for (const u of this.works.udtaget || []) this.log(`series: ${u.titel} taken out of ${u.serie} (the title does not fit)`);
         // En serie deler de ord de fleste af dens vaerker har.
         const ord = katalog.synkSerieOrd();
         if (ord) this.log(`series keywords: ${ord} added`);
@@ -728,9 +729,11 @@ export class AppSession {
       this.autoTekstKoe = (this.autoTekstKoe || Promise.resolve()).then(async () => {
         try {
           const work = this.requireWorks().get(imageId);
-          if (work.editedTexts.length || !work.seriesName) return;
+          if (work.editedTexts.length) return;
           await this._arbejde('writing texts with Claude', () => this.writeWorkTexts({ imageId }));
-          this.log(`texts written again for the series ${work.seriesName}: ${work.effective.title}`);
+          this.log(work.seriesName
+            ? `texts written again for the series ${work.seriesName}: ${work.effective.title}`
+            : `texts written again without a series: ${work.effective.title}`);
           this.broadcast('changed');
         } catch (err) {
           this.log(`series texts failed: ${String(err?.message || err).slice(0, 200)}`);

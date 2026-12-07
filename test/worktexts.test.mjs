@@ -63,9 +63,12 @@ describe('beskeden om vaerket', () => {
     expect(brief).toContain('Shot at dawn');
   });
 
-  it('udelader tomme felter helt', () => {
+  it('udelader tomme felter helt, men siger udtrykkeligt, at der ingen serie er', () => {
+    // Uden linjen fandt Claude selv paa en serie ("the series Genus").
     const brief = workBrief({ effective: { title: 'X' }, category: null, technique: null, seriesName: null, notes: null });
-    expect(brief).toBe('Title: X\n\nWrite the two texts for this work.');
+    expect(brief).toBe('Title: X\nSeries: none. Do not mention a series.\n\nWrite the two texts for this work.');
+    expect(TEXT_SYSTEM_PROMPT).toContain('Never name a series unless one is given');
+    expect(TEXT_SYSTEM_PROMPT).toContain('When the title names the subject');
   });
 
   it('lægger billedet foer teksten og beder om et skema', () => {

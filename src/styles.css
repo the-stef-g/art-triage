@@ -47,6 +47,11 @@ button.lille { padding: 2px 8px; font-size: 12px; }
 button.primaer { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.primaer:hover { background: color-mix(in srgb, var(--accent) 85%, #fff); }
 button.primaer:disabled { background: var(--bg-hover); border-color: var(--kant); color: var(--tekst-svag); }
+/* En knap der er slaaet fra, skal kunne ses: svag, ingen hover og ingen
+   haand. Steder der viser et valg med en slaaet-fra knap (et beskaaret
+   format, rollen Original), har deres egen stil. */
+button:disabled { color: var(--tekst-svag); opacity: 0.5; cursor: default; }
+button:disabled:hover, button.primaer:disabled:hover { background: var(--bg-hover); }
 input[type='search'], input[type='text'], .modal input {
   background: var(--bg);
   min-width: 0;
@@ -897,6 +902,8 @@ button.fare { background: var(--kasseret); border-color: var(--kasseret); color:
   cursor: pointer;
 }
 .stak-pil:hover { background: var(--accent); }
+/* Minusset paa en beskaering i filmstriben, oeverst til venstre. */
+.crop-minus.film-minus { top: 4px; left: 4px; right: auto; transform: none; cursor: pointer; }
 
 /* Print: filstoerrelsen under maalene, og en printfil der er for stor. */
 .print-linje .stoerrelse { display: block; font-size: 11px; color: var(--tekst-svag); }

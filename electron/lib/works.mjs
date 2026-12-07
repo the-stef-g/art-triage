@@ -257,6 +257,8 @@ export class Works {
       textsSeries: generated._serie ?? null,
       serieIkkeITekst: Boolean(img.series_name && row.description
         && !row.description.toLowerCase().includes(img.series_name.toLowerCase())),
+      // Uden serie: beskrivelsen naevner en serie alligevel.
+      serieUdenSerie: Boolean(!img.series_name && naevnerSerie(row.description)),
     };
   }
 
@@ -268,9 +270,12 @@ export class Works {
   // En serie Stef selv har givet, roeres ikke. Returnerer antallet af vaerker
   // der fik en serie.
   autoSerier() {
-    // Et vaerk hvis titel ikke laengere passer til dets automatiske serie
-    // (fx efter en ny titel), tages ud af den. Serier Stef selv har valgt
-    // (auto=0), roeres ikke.
+    // Serier kommer kun fra titlen (Stef laver dem ikke selv laengere), saa
+    // alle serier er automatiske, ogsaa dem han valgte foer 0.74.0.
+    this.db.run('UPDATE series SET auto=1 WHERE auto=0');
+    // Et vaerk hvis titel ikke laengere passer til dets serie (fx efter en
+    // ny titel), tages ud af den. udtaget siger hvilke, til loggen.
+    this.udtaget = [];
     for (const r of this.db.all(
       `SELECT i.id AS image_id, s.name, f.rel_path, w.title FROM images i
        JOIN series s ON s.id = i.series_id AND s.auto = 1
@@ -278,7 +283,10 @@ export class Works {
        LEFT JOIN works w ON w.image_id = i.id`
     )) {
       const navn = serieNavnFraTitel(r.title || defaultTitle(r.rel_path));
-      if (!navn || navn.toLowerCase() !== r.name.toLowerCase()) this.catalog.assignSeries([r.image_id], null);
+      if (!navn || navn.toLowerCase() !== r.name.toLowerCase()) {
+        this.catalog.assignSeries([r.image_id], null);
+        this.udtaget.push({ titel: r.title || defaultTitle(r.rel_path), serie: r.name });
+      }
     }
     const rows = this.db.all(
       `SELECT i.id AS image_id, f.rel_path, w.title FROM images i
@@ -494,11 +502,16 @@ export class Works {
   tekstUdenSerie() {
     const ids = this.db.all(
       `SELECT i.id FROM images i JOIN works w ON w.image_id = i.id
-       WHERE i.series_id IS NOT NULL AND w.description IS NOT NULL AND w.description != ''`
+       WHERE w.description IS NOT NULL AND w.description != ''`
     ).map((r) => r.id);
     return ids.filter((id) => {
       const w = this.get(id);
-      return w.eligible && !w.editedTexts.length && w.textsSeries !== w.seriesName;
+      if (!w.eligible || w.editedTexts.length) return false;
+      if (w.seriesName) return w.textsSeries !== w.seriesName;
+      // Uden serie: teksterne blev skrevet til en serie, vaerket ikke
+      // laengere er i, eller de naevner en serie alligevel (Claude fandt
+      // paa "the series Genus" ud fra en titel).
+      return Boolean(w.textsSeries) || naevnerSerie(w.description);
     });
   }
 
@@ -602,6 +615,11 @@ function parseGenerated(json) {
 
 // Tekster der staar der og ikke er det Claude skrev. En tekst uden
 // "genereret" kopi er skrevet i haanden og regnes som rettet.
+// Naevner teksten en serie? Bruges kun paa vaerker uden serie.
+export function naevnerSerie(tekst) {
+  return /\bseries\b/i.test(String(tekst || ''));
+}
+
 function editedTexts(row, generated) {
   const out = [];
   for (const field of TEXT_FIELDS) {

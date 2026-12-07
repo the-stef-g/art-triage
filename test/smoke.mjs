@@ -425,6 +425,12 @@ try {
   if (!(await page.locator('.rolle-valg button', { hasText: /^Edit$/ }).isDisabled())) {
     throw new Error('Edit kan vaelges paa originalen, selvom vaerket ingen anden fil har');
   }
+  // En knap der er slaaet fra, ser slaaet fra ud (svag, uden haand).
+  const editStil = await page.locator('.rolle-valg button', { hasText: /^Edit$/ })
+    .evaluate((el) => ({ opacity: getComputedStyle(el).opacity, cursor: getComputedStyle(el).cursor }));
+  if (editStil.opacity !== '0.5' || editStil.cursor !== 'default') {
+    throw new Error(`En slaaet-fra knap ser ud som en aktiv: ${JSON.stringify(editStil)}`);
+  }
   // Vaerkets navn kan rettes i Edit.
   await page.waitForSelector('.vaerk-navn input', { timeout: 10000 });
   await page.screenshot({ path: join(projectRoot, 'smoke-edit.png') });

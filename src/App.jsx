@@ -4,7 +4,7 @@ import Welcome from './components/Welcome';
 import Toolbar from './components/Toolbar';
 import Sidebar from './components/Sidebar';
 import Grid from './components/Grid';
-import Inspector from './components/Inspector';
+import Inspector, { SletCropDialog } from './components/Inspector';
 import StatusBar, { MIN_KOLONNER, MAX_KOLONNER } from './components/StatusBar';
 import Filmstrip from './components/Filmstrip';
 import EditStrip from './components/EditStrip';
@@ -83,6 +83,8 @@ export default function App() {
   const [kasser, setKasser] = useState(null);
   // Master: dialogen der spoerger, om titlen er i orden.
   const [masterSpoerg, setMasterSpoerg] = useState(null);
+  // Crop: minus paa en beskaering i filmstriben, mens dialogen staar fremme.
+  const [stripSlet, setStripSlet] = useState(null);
   const [fejl, setFejl] = useState(null);
   const [appInfo, setAppInfo] = useState(null);
   const [drev, setDrev] = useState(null); // {missing, root} naar drevet skifter tilstand
@@ -688,47 +690,6 @@ export default function App() {
         visBesked(n ? `Moved ${n} discarded files to Discarded` : 'No files to move', 4000);
       } catch (err) { visFejl(err); }
     },
-    assignSeries: (seriesId) => {
-      const imageIds = [...new Set(rowsRef.current
-        .filter((r) => selectedRef.current.includes(r.version_id))
-        .map((r) => r.image_id))];
-      if (imageIds.length) invoke('ser:assign', { imageIds, seriesId }).catch(visFejl);
-    },
-    renameSeries: (serie) => {
-      setModal({
-        title: 'Rename series',
-        value: serie.name,
-        placeholder: 'Series name',
-        onSubmit: (name) => invoke('ser:rename', { seriesId: serie.id, name })
-          .then(() => refreshMeta())
-          .catch(visFejl),
-      });
-    },
-    deleteSeries: async (serie) => {
-      const ok = window.confirm(
-        `Delete the series "${serie.name}"?\n\n`
-        + `The images stay where they are and are not touched. They only lose their link to the series.`
-      );
-      if (!ok) return;
-      try {
-        await invoke('ser:delete', { seriesId: serie.id });
-        // Stod man i den slettede serie, ville grid'et ellers staa tomt.
-        setFilter((f) => (f.serieId === serie.id ? { ...f, serieId: null } : f));
-        refreshMeta();
-      } catch (err) { visFejl(err); }
-    },
-    newSeries: () => {
-      setModal({
-        title: 'New series',
-        placeholder: 'Series name',
-        onSubmit: async (name) => {
-          try {
-            const id = await invoke('ser:create', { name });
-            act.assignSeries(id);
-          } catch (err) { visFejl(err); }
-        },
-      });
-    },
     // Fjern et noegleord fra de markerede billeder. Det er vejen til at
     // rydde et forkert ord op i én omgang: klik ordet i sidepanelet,
     // marker de billeder det er forkert paa, og fjern det derfra. Ordet
@@ -977,8 +938,6 @@ export default function App() {
           setFilter={setFilter}
           onMoveTo={(fileIds, rel) => act.moveTo(fileIds, rel)}
           onRemoveFromSelected={act.removeKeywordFromSelected}
-          onRenameSeries={act.renameSeries}
-          onDeleteSeries={act.deleteSeries}
           kwStatus={kwStatus}
           act={act}
           fase={filter.fase}
@@ -1000,6 +959,12 @@ export default function App() {
                 ankerRef.current = i;
                 setSelected([versionId]);
                 setActive(versionId);
+              }}
+              onSlet={async (r) => {
+                try {
+                  const filer = await invoke('crop:kaede', { versionId: r.version_id });
+                  setStripSlet({ c: { format: r.crop, versionId: r.version_id }, filer });
+                } catch (err) { visFejl(err); }
               }}
             />
           ) : filter.fase === 4 ? (
@@ -1135,6 +1100,20 @@ export default function App() {
         thumbStatus={thumbStatus}
         onRetryPreviews={() => invoke('thumbs:retry').catch(visFejl)}
       />
+      {stripSlet && (
+        <SletCropDialog
+          slet={stripSlet}
+          onCancel={() => setStripSlet(null)}
+          onOk={async () => {
+            const { c, filer } = stripSlet;
+            setStripSlet(null);
+            try {
+              await invoke('crop:delete', { versionId: c.versionId });
+              visBesked(`Moved ${filer.length} file${filer.length === 1 ? '' : 's'} to the Trash`, 7000);
+            } catch (err) { visFejl(err); }
+          }}
+        />
+      )}
       {masterSpoerg && (
         <MasterDialog
           imageId={masterSpoerg.imageId}

@@ -381,6 +381,9 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
       {work.serieIkkeITekst && work.editedTexts.length > 0 && (
         <p className="vaerk-note">The description does not mention the series «{work.seriesName}». Write texts again to add it, or add it yourself.</p>
       )}
+      {work.serieUdenSerie && (
+        <p className="vaerk-note">The description mentions a series, but the work is in none. Write texts again, or change it yourself.</p>
+      )}
       {warnings.length > 0 && (
         <ul className="vaerk-advarsler">
           {warnings.map((w) => <li key={w}>{w}</li>)}

@@ -169,25 +169,6 @@ export default function Inspector({
               </button>
             </div>
           )}
-          {(fase === 5 || fase === 6) && (
-            <div className="knapraekke">
-              <select
-                value=""
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (v === 'ny') act.newSeries();
-                  else if (v === 'fjern') act.assignSeries(null);
-                  else if (v) act.assignSeries(Number(v));
-                }}
-                title="Applies to all the selected images"
-              >
-                <option value="">Set series for all {selectedCount} …</option>
-                {series.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                <option value="ny">New series …</option>
-                <option value="fjern">Remove from series</option>
-              </select>
-            </div>
-          )}
         </div>
       )}
       {/* Stort i Sort, hvor billederne bedoemmes; ellers er en lille
@@ -374,20 +355,13 @@ export default function Inspector({
             valgteVaerker={valgteVaerker}
           >
             <h4>Series</h4>
-            <div className="knapraekke">
-              <select
-                value={row.series_id || ''}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (v === 'ny') act.newSeries();
-                  else act.assignSeries(v ? Number(v) : null);
-                }}
-              >
-                <option value="">Not in a series</option>
-                {series.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                <option value="ny">New series …</option>
-              </select>
-            </div>
+            {/* Serien kommer kun fra titlen: et vaerk hvis titel slutter paa
+                01-04 er i serien med navnet foran, naar mindst to deler det. */}
+            <p className="vaerk-note">
+              {row.series_name
+                ? `${row.series_name}, from the title. A new title changes the series.`
+                : 'Not in a series. A work is in a series when its title ends in 01, 02, 03 or 04 and another work has the same name in front.'}
+            </p>
 
             <h4>Keywords</h4>
             {activeKeyword && keywords.some((k) => k.word === activeKeyword) && (
@@ -734,7 +708,7 @@ function NyOriginalDialog({ filer, onCancel, onOk }) {
 // Dialogen foer minus fjerner en beskaering: hvilke filer der gaar i
 // papirkurven, og hvad det betyder.
 const ART = { crop: 'The crop in Masters', giga: 'Enlargement in Edits', print: 'Print file' };
-function SletCropDialog({ slet, onCancel, onOk }) {
+export function SletCropDialog({ slet, onCancel, onOk }) {
   useEffect(() => {
     // Escape fortryder, Enter bekraefter, og ingen anden genvej slipper igennem.
     const taste = (e) => {

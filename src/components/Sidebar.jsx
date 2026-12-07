@@ -153,7 +153,7 @@ const FASE_TEKST = {
 
 export default function Sidebar({
   tree, series, topKeywords, filter, setFilter, onMoveTo, onRemoveFromSelected,
-  onRenameSeries, onDeleteSeries, kwStatus, act, fase = 1, editVaerker = null, aendrede = 0,
+  kwStatus, act, fase = 1, editVaerker = null, aendrede = 0,
 }) {
   const visSerie = (id) => setFilter((f) => ({ ...f, ...KUN_EN_VISNING, serieId: id }));
   const visNoegleord = (word) => setFilter((f) => ({ ...f, ...KUN_EN_VISNING, keyword: word }));
@@ -237,22 +237,6 @@ export default function Sidebar({
           >
             <span className="serienavn">{s.name}</span>
             <span className="antal">{s.image_count}</span>
-            <span className="serieknapper">
-              <button
-                className="lille"
-                title="Rename series"
-                onClick={(e) => { e.stopPropagation(); onRenameSeries(s); }}
-              >
-                ✎
-              </button>
-              <button
-                className="lille"
-                title="Delete the series. The images stay where they are."
-                onClick={(e) => { e.stopPropagation(); onDeleteSeries(s); }}
-              >
-                🗑
-              </button>
-            </span>
           </div>
         ))}
       </section>

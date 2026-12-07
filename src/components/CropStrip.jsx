@@ -7,7 +7,7 @@ import { fileName } from '../util';
 // dem, og pilen paa masteren (eller S) aabner og lukker den. Masteren viser
 // de formater der er beskaaret; roedt er en beskaering lavet af en aeldre
 // udgave af masteren.
-export default function CropStrip({ rows, lukkede = new Set(), onStak, active, thumbRev, onSelect }) {
+export default function CropStrip({ rows, lukkede = new Set(), onStak, active, thumbRev, onSelect, onSlet = null }) {
   const stripRef = useRef(null);
 
   useEffect(() => {
@@ -53,6 +53,18 @@ export default function CropStrip({ rows, lukkede = new Set(), onStak, active, t
               <span key={f.format} className={`film-maerke crop-antal ${f.foraeldet ? 'foraeldet' : ''}`}>{f.format}</span>
             ))}
           </span>
+        )}
+        {/* Minus paa en beskaering fjerner den (efter dialogen), uden at
+            vaelge billedet. */}
+        {r.crop && onSlet && (
+          <span
+            className="crop-minus film-minus"
+            role="button"
+            tabIndex={-1}
+            title={`Remove the ${r.crop} crop (to the Trash)`}
+            aria-label={`Remove the ${r.crop} crop`}
+            onClick={(e) => { e.stopPropagation(); onSlet(r); }}
+          />
         )}
         {!r.crop && c.antal > 0 && (
           <span

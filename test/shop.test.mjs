@@ -860,11 +860,17 @@ describe('serier', () => {
     expect(JSON.parse(opd[0].body)).toEqual({ meta: { series_data_intro: 'Ny intro' } });
   });
 
-  it('roerer ikke serien i Woo naar vaerket ingen serie har i appen', async () => {
+  it('et nyt produkt uden serie faar ingen; et der findes, faar serien fjernet', async () => {
     const { id } = klartVaerk('a.png');
     const { kald, fetchImpl } = attrapShop();
-    await (await sync(fetchImpl)).send(id);
+    const shop = await sync(fetchImpl);
+    await shop.send(id);
     expect(kald.some((k) => k.sti.startsWith('/wp/v2/series') || k.sti.startsWith('/wp/v2/product/'))).toBe(false);
+    // Vaerket kan have forladt en serie: Update shop fjerner den i shoppen.
+    kald.length = 0;
+    await shop.send(id);
+    const prod = kald.find((k) => sti(k) === 'POST /wp/v2/product/500');
+    expect(JSON.parse(prod.body)).toEqual({ series: [] });
   });
 
   it('Update shop texts: genbruger WordPress\' privatlivsside, laver betingelserne og saetter kassen og mailen', async () => {

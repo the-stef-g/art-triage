@@ -366,7 +366,7 @@ describe('serier og print af sig selv', () => {
     expect(serieNavnFraTitel('2019 2020')).toBe(null);
   });
 
-  it('samler vaerker med master i en serie og lader en valgt serie vaere', () => {
+  it('samler vaerker med master i en serie, og en serie der ikke passer til titlen, forsvinder', () => {
     for (const n of ['Desert Canyon 01', 'Desert Canyon 02', 'Ild 03']) {
       skriv(`Import/Ahl/${n}.tif`, n);
     }
@@ -383,7 +383,12 @@ describe('serier og print af sig selv', () => {
     const serie = (n) => raekke(`Approved/${n}/Original/${n}.tif`).series_name;
     expect(serie('Desert Canyon 01')).toBe('Desert Canyon');
     expect(serie('Desert Canyon 02')).toBe('Desert Canyon');
-    expect(serie('Ild 03')).toBe('Ild og vand');
+    // Serier kommer kun fra titlen (0.74.0): en serie Stef valgte foer,
+    // som titlen ikke passer til, tages vaerket ud af, og den tomme serie
+    // er vaek. Loggen faar at vide hvilke.
+    expect(serie('Ild 03')).toBe(null);
+    expect(works.udtaget).toEqual([{ titel: 'Ild 03', serie: 'Ild og vand' }]);
+    expect(catalog.listSeries().map((s) => s.name)).toEqual(['Desert Canyon']);
     // Én gang er nok.
     expect(works.autoSerier()).toBe(0);
   });
@@ -409,11 +414,12 @@ describe('serier og print af sig selv', () => {
     works.autoSerier();
     expect(serie('Mur 02')).toBe(null);
     expect(catalog.listSeries().map((s) => s.name)).toEqual(['Sand']);
-    // En serie Stef selv laver til ét vaerk, bliver staaende.
+    // En serie til ét vaerk er ingen serie, heller ikke en Stef lavede
+    // foer 0.74.0.
     const egen = catalog.createSeries('Mur');
     catalog.assignSeries([raekke('Approved/Mur 02/Original/Mur 02.tif').image_id], egen);
     works.autoSerier();
-    expect(serie('Mur 02')).toBe('Mur');
+    expect(serie('Mur 02')).toBe(null);
     // Et nyt vaerk kan komme ind i en serie der findes, ogsaa alene.
     skriv('Import/Ahl/Sand 03.tif', 'Sand 03');
     catalog.sync();
@@ -451,6 +457,19 @@ describe('serier og print af sig selv', () => {
     expect(works.get(a).textsSeries).toBe('Sol');
     expect(works.get(a).serieIkkeITekst).toBe(false);
     expect(works.tekstUdenSerie()).toEqual([]);
+    // Forlader a serien (ny titel), skrives teksterne om uden den.
+    works.save(a, { title: 'Morgen' });
+    works.autoSerier();
+    expect(works.get(a).seriesName).toBe(null);
+    expect(works.tekstUdenSerie()).toContain(a);
+    works.saveGeneratedTexts(a, { description: 'Warm light.' });
+    expect(works.get(a).textsSeries).toBe('');
+    expect(works.tekstUdenSerie()).not.toContain(a);
+    // En tekst der naevner en serie, som vaerket ikke er i (Claude fandt paa
+    // "the series Genus"), skrives om, og vaerket faar en note.
+    works.saveGeneratedTexts(a, { description: 'Buds, part of the series Genus.' });
+    expect(works.get(a).serieUdenSerie).toBe(true);
+    expect(works.tekstUdenSerie()).toContain(a);
   });
 
   it('serier med tom intro og mindst to vaerker med tekster; tom skabelon bliver wall', () => {

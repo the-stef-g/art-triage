@@ -846,10 +846,14 @@ export class ShopSync {
       this._del += 1;
     }
     // Serien saettes ikke via wc/v3 men via WP REST paa selve produktet.
-    // Uden en serie i appen roeres den i Woo ikke.
+    // Uden en serie i appen fjernes den fra et produkt, der findes: et
+    // vaerk kan have forladt sin serie, og appen bestemmer over shoppen.
     if (termId) {
       this._trin('Setting the series');
       await this.client.wpApi('POST', `/product/${produkt.id}`, { series: [termId] });
+    } else if (!create) {
+      this._trin('Removing the series');
+      await this.client.wpApi('POST', `/product/${produkt.id}`, { series: [] });
     }
     this._del = this._dele;
     this._trin('Done');
