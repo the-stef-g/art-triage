@@ -4,7 +4,21 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+### sculpture skal ikke være et søgeord
+
+**Hvad Stef ser:** Allura 03 (Graphic Design, digital kunst af en buste) har søgeordet *sculpture*. Det skal ikke være et søgeord.
+
+**Hvorfor:** *Sculptures* er en kategori i shoppen for rigtige skulpturer, som sælges som originalen. En kunde, der søger på *sculpture*, får en print af et billede. Claude giver ordet, fordi prompten i `keywords.mjs` ikke forbyder det: motivet er en buste, og Claude beskriver det som en skulptur. Serieordene (`synkSerieOrd`) spreder et ord, som mindst halvdelen af en series værker har, til resten af serien. Derfor står det sandsynligvis på alle tre Allura-værker.
+
+**Løsning:**
+- I prompten under "Hard rules": aldrig *sculpture* eller *sculptures*. Et billede af en buste eller statue hedder *bust* eller *statue*.
+- I `keywords.mjs` sorteres *sculpture* og *sculptures* fra Claudes svar, ligesom *grey* (et værn, hvis Claude giver dem alligevel).
+- `synkSerieOrd` spreder aldrig de to ord.
+- Én gang, når biblioteket åbnes (meta `sculptureFjernet`), fjernes *sculpture* og *sculptures* fra alle filer, også dem du selv har tilføjet. Bagefter kan du stadig selv tilføje ordet til en fil, og så bliver det stående.
+- Værker i shoppen, der havde ordet, står bagefter som ændrede (ordet er en del af aftrykket). *Update all changed* sender dem, og så forsvinder tagget fra produkterne.
+
+**Test:**
+- vitest: Claudes svar med *sculpture* gemmes uden ordet; den ene oprydning fjerner ordet fra alle filer og kører ikke igen; en *sculpture*, du selv tilføjer bagefter, bliver stående; `synkSerieOrd` spreder ikke ordet; prompten indeholder reglen.
 
 ## Venter på en afklaring
 
