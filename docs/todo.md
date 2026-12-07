@@ -23,6 +23,27 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 **Test:**
 - vitest: prompten har reglen; skemaet har `forbidden_words`; et svar med *compass rose* og `forbidden_words: ['compass']` giver et nyt kald med beskeden, og det andet svar uden ordet gemmes uden advarsel; er ordet der stadig efter det andet svar, gemmes det med advarslen; `compasses` og `compass-rose` fanges, mens *encompass* ikke fanges (ordgrænse foran); uden forbudte ord er der kun ét kald.
 
+### Sendte produkter bliver published med det samme
+
+**Hvad Stef vil:** Et værk, der sendes til shoppen fra Product, skal automatisk være Published og ikke en kladde.
+
+**Sådan er det nu:** `produktData` i `shop.mjs` sætter `status: 'draft'` på et nyt produkt, og en opdatering rører ikke status. Derfor skal *Publish* trykkes bagefter, før værket kommer på sitet og flytter til 6 Shop.
+
+**Løsning:**
+- Hver afsendelse (*Send to shop*, *Update shop*, *Send N to shop*, *Update all changed* og koblingen til et produkt, der allerede findes) sætter `status: 'publish'`. Det gælder både nye produkter og opdateringer af en kladde.
+- Et produkt, der er taget af med *Remove from shop*, bliver også published igen, når det sendes. At sende er at sige "det skal i shoppen".
+- Afsendelsen kræver allerede det, shoppen har brug for (godkendt og færdig, kategori, år, beskrivelse, alt-tekst og pris for et unikt værk). Et værk kommer først i Product, når beskæringer og printfiler er klar. Der kommer altså ikke halve produkter på sitet.
+- Statussen fra shoppens svar gemmes (`setWooStatus`), så værket flytter fra 5 Product til 6 Shop, når det er sendt.
+- *Publish*-knappen bliver stående til produkter, der er kladder af andre grunde, fx sat til kladde i WooCommerce.
+- Teksterne ændres:
+  - "Not in the shop yet. A new product is created as a draft." bliver til "Not in the shop yet. Sending publishes it in the shop."
+  - Noten for en kladde siger, at *Update shop* også publicerer.
+  - README'en opdateres.
+
+**Test:**
+- vitest: et nyt produkt sendes med `status: 'publish'`, og værkets status bliver `publish`. En opdatering af en kladde sendes også med `publish`. Et værk med mangler sendes stadig ikke.
+- Smoke: teksten under Shop i Product siger, at afsendelse publicerer.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
