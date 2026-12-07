@@ -4,7 +4,13 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+### Canvas-kanter: Cowork findes ikke længere
+
+Stef: "Der er ikke noget der hedder Cowork i desktop appen længere."
+
+- **Diagnose:** README (afsnittet *Canvas edges*), kommentaren øverst i `electron/lib/canvasKanter.mjs` og appens tekster siger, at Claude i Cowork laver kanterne. Kanterne laves med Adobe Firefly (Generative Expand): enten af en Claude-session med Adobe-forbindelsen, der kan læse og skrive i `kanter`-mappen, eller af Stef i Fireflys web-app.
+- **Løsning:** Ret teksterne til "Firefly (Generative Expand), af Claude med Adobe-forbindelsen eller i Fireflys web-app" og beskriv, hvordan Claude får adgang til mappen, når vi ved, hvilken vej der virker. Ingen kodeændring i flowet.
+- **Test:** `grep -rn Cowork README.md electron src` giver intet.
 
 ## Venter på en afklaring
 
