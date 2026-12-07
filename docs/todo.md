@@ -4,7 +4,18 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+### Update shop bliver ikke aktiv, når et søgeord ændres
+
+**Hvad Stef ser:** På Allura 03 i Shop står flisen med ● (ændret), og fanen siger "3 works changed", men værkpanelet siger "✓ The shop has what is here.", og *Update shop* er grå.
+
+**Hvorfor:** Om værket er ændret, regnes ud fra et fingeraftryk, der også dækker søgeordene. Gitteret regner aftrykket igen, hver gang listen hentes, og derfor får flisen ●. Værkpanelet (`WorkPanel.jsx`) henter kun værket igen, når billedet skifter, når det bliver godkendt eller færdigt, når Claude har skrevet tekster, og når der gemmes i selve panelet. Søgeord tilføjes og fjernes i Inspector (`kw:add`, `kw:remove`, `kw:removeFromFiles`), og *Analyse again* skriver dem i baggrunden. Ingen af delene får panelet til at hente værket igen. Panelet har derfor stadig den gamle `shopAendret: false`, og knappen bliver ved at være grå. Det samme sker, når en synkronisering i baggrunden ændrer noget, fx en serie eller dens tekster.
+
+**Løsning:** Hver gang gitterets række for værket bliver hentet igen (efter alle ændringer i kataloget), henter panelet værket igen med `work:get`. Det opdaterer kun `work`, ikke felterne man er i gang med at skrive i, så intet, man taster, bliver nulstillet. Desuden: når flisens ● og panelets status er uenige, vinder den nyeste.
+
+**Test:**
+- vitest: uændret logik i backend; eksisterende tests skal stadig bestå.
+- Smoke: på et værk i shoppen, der er up to date, tilføj et søgeord i Inspector. *Update shop* bliver aktiv og statusteksten skifter til "● Changed in the app…". Fjern søgeordet igen: knappen bliver grå igen.
+- Smoke: skriv i beskrivelsen uden at forlade feltet, og tilføj et søgeord. Det, der står i beskrivelsen, bliver stående.
 
 ## Venter på en afklaring
 
