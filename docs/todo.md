@@ -4,7 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-- **Søgeord med store bogstaver i shoppen** (Stef). Appens søgeord er små bogstaver (siden 0.68), men i shoppen står de stadig med store. To grunde:
+- **Søgeord med store bogstaver i shoppen** (Stef). Appens søgeord er små bogstaver, men i shoppen står de stadig med store. To grunde:
   1. Når et værk sendes, leder appen efter et tag med samme navn uden at skelne mellem store og små bogstaver. Den finder det gamle tag *Sunset* og bruger det, så produktet får *Sunset* igen. Tags i WooCommerce har ét navn hver (*Sunset* og *sunset* er det samme tag), så det er tagget selv, der skal omdøbes.
   2. Værker sendt før søgeordene blev små, fik i 0.73.0 deres fingeraftryk fra appen, som den så ud da. Derfor står de som up to date, selvom shoppen har de gamle tags.
   Løsning:
