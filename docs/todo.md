@@ -8,7 +8,6 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
   - X på en edit-fil (en fil i værkets `Edits`, eller en kandidats redigering ved siden af den i `Candidate`, også i Sort) sletter kun den fil. En dialog viser filen ("Move «Ahl Beach-paint.psd» to the Trash? The original and the other edits stay."), og *Move to Trash* (Enter) lægger den i papirkurven. En edit er lavet ud fra originalen, så den går i papirkurven og ikke i `Discarded`.
   - Under *This file is* i Edit får en edit-fil knappen **Delete this edit**, der gør det samme.
   - X på originalen (eller kandidaten selv) og knappen *Discard work* er som i dag: hele værket.
-  - Er edit-filen kilde til masteren, siger dialogen det; masteren bliver liggende.
   Test: X på en -paint-fil i Edits lægger kun den i papirkurven; originalen og de andre edits er der stadig, og værket står stadig i Edit. Det samme for en kandidats redigering.
 
 ## Venter på en afklaring
