@@ -581,9 +581,11 @@ export function buildProduct(work, media, {
       produkt.manage_stock = true;
       produkt.stock_quantity = 1;
     }
-    // Nye produkter er altid kladder. En opdatering rorer ikke status.
-    produkt.status = 'draft';
   }
+  // At sende er at sige "det skal i shoppen": produktet publiceres, ogsaa en
+  // kladde og et vaerk der var taget af. Afsendelsen kraever allerede det,
+  // shoppen skal bruge (se problems).
+  produkt.status = 'publish';
   return produkt;
 }
 

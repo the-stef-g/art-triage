@@ -35,6 +35,11 @@ export const TEXT_SYSTEM_PROMPT = [
   '  When the notes say something other than what you think you see, the notes are right: write',
   '  from them, without contradicting them, hedging or mentioning your own guess. Build the',
   '  text on the notes and keep their meaning; do not add what they do not say.',
+  '- The notes can also be messages to you, such as "do not use the word X" or "it is not X".',
+  '  Follow them, and never write about the message itself (no "it is not X", no "look closely',
+  '  and you will see"). A word the notes forbid must not appear in either text, not even as',
+  '  part of another word (compass-rose) or in another form (compasses). Find another way to',
+  '  say it, or leave that detail out.',
   '- When the title names the subject (a plant, an animal, a place, a building, also in Latin),',
   '  that is what the picture shows: call it by that name in the description and the alt text.',
   '  Write a Latin name exactly as in the title. Add an English name only when you are sure of',
@@ -52,6 +57,9 @@ export const TEXT_SYSTEM_PROMPT = [
   '',
   'ALT TEXT: one sentence, at most about 150 characters. What the picture shows, not what it',
   'means.',
+  '',
+  'Also return FORBIDDEN WORDS: every word the artist\'s notes say must not be used, in',
+  'lowercase, one word each (["compass"]). An empty list when the notes forbid nothing.',
   '',
   'Also return SECTION COLOUR: one colour as a hex code (#rrggbb) for the background of the',
   'section the work is shown in on the website. It must make the subject stand out. Do not',
@@ -75,8 +83,9 @@ export const TEXT_SCHEMA = {
     description: { type: 'string' },
     alt_text: { type: 'string' },
     section_colour: { type: 'string' },
+    forbidden_words: { type: 'array', items: { type: 'string' } },
   },
-  required: ['description', 'alt_text', 'section_colour'],
+  required: ['description', 'alt_text', 'section_colour', 'forbidden_words'],
 };
 
 // Det der skifter fra vaerk til vaerk. Tomme felter udelades helt i stedet
@@ -143,6 +152,32 @@ export function parseTexts(message) {
   return ud;
 }
 
+// De ord Stefs noter forbyder, som Claude selv har listet dem. Kun enkelte
+// ord, smaa bogstaver; et svar uden listen giver ingen.
+export function parseForbudte(message) {
+  const raa = (message?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+  let json;
+  try { json = JSON.parse(raa); } catch { return []; }
+  if (!Array.isArray(json?.forbidden_words)) return [];
+  return [...new Set(json.forbidden_words
+    .map((w) => String(w ?? '').trim().toLowerCase())
+    .filter((w) => w && w.length >= 2))];
+}
+
+// Hvilke af de forbudte ord staar i teksterne? Ordet fanges i starten af
+// et ord, ogsaa med en endelse eller bindestreg (compasses, compass-rose),
+// men ikke inde i et andet ord (encompass).
+export function fundneForbudte(texts, ord) {
+  const fundne = [];
+  for (const w of ord) {
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'iu');
+    for (const field of ['description', 'alt_text']) {
+      if (re.test(texts[field] || '')) fundne.push({ field, word: w });
+    }
+  }
+  return fundne;
+}
+
 const FORBUDTE = [
   /\bstunning\b/i, /\bunique\b/i, /\bone[- ]of[- ]a[- ]kind\b/i, /\bperfect gift\b/i,
   /\bAI\b/, /\bartificial intelligence\b/i, /\bphotoshop\b/i, /\bgenerated\b/i,
@@ -198,14 +233,41 @@ export class ClaudeWorkTexts {
         work,
       })
     );
-    const texts = parseTexts(svar);
+    let texts = parseTexts(svar);
     if (!texts) throw new Error('Claude did not return both texts. Try again.');
-    return {
-      texts,
-      warnings: lintTexts(texts),
-      usage: svar.usage || {},
-      cost: costOf(svar.usage, this.model),
-    };
+    let cost = costOf(svar.usage, this.model);
+    const usage = svar.usage || {};
+    // Bruger teksterne et ord, Stefs noter forbyder, faar Claude ét forsoeg
+    // mere i samme samtale, med besked om ordet.
+    const forbudte = parseForbudte(svar);
+    if (fundneForbudte(texts, forbudte).length) {
+      const ord = [...new Set(fundneForbudte(texts, forbudte).map((f) => f.word))];
+      const req = buildTextRequest({
+        model: this.model,
+        base64: readFileSync(imagePath).toString('base64'),
+        mediaType: mediaTypeFor(imagePath),
+        work,
+      });
+      req.messages.push(
+        { role: 'assistant', content: (svar.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('') },
+        {
+          role: 'user',
+          content: `Your texts use ${ord.map((w) => `"${w}"`).join(', ')}, which the artist's notes forbid. `
+            + 'Write both texts again without these words in any form or as part of another word. '
+            + 'Do not write around them either (no "it is not ..."): describe the picture another way, '
+            + 'or leave that detail out. All the other rules still apply.',
+        }
+      );
+      const igen = await client.messages.create(req);
+      cost += costOf(igen.usage, this.model);
+      const nye = parseTexts(igen);
+      if (nye) texts = nye;
+    }
+    const warnings = lintTexts(texts);
+    for (const { field, word } of fundneForbudte(texts, forbudte)) {
+      warnings.push(`The ${field.replace('_', ' ')} says "${word}", which your notes forbid`);
+    }
+    return { texts, warnings, usage, cost };
   }
 
   // Seriens intro og farve. Returnerer { serie: { intro, colour }, cost }.

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import {
   TEXT_SYSTEM_PROMPT, buildTextRequest, workBrief, parseTexts, cleanText, lintTexts,
   ClaudeWorkTexts, TEXT_IMAGE_SIZE, SERIE_SYSTEM_PROMPT, serieBrief, parseSerie, TEXT_SCHEMA,
+  parseForbudte, fundneForbudte,
 } from '../electron/lib/workTexts.mjs';
 
 const work = {
@@ -196,3 +197,69 @@ describe('serien', () => {
   });
 });
 
+
+describe('ord noterne forbyder', () => {
+  const papegoeje = { ...work, notes: "It's not a compass! Do not use the word compass!" };
+  const medKompas = {
+    description: "A mechanical parrot. The bird's eye is a compass rose.",
+    alt_text: 'Metal parrot with compass-rose eye.', section_colour: '#112233', forbidden_words: ['Compass'],
+  };
+  const udenKompas = {
+    description: 'A mechanical parrot made from salvaged metal.',
+    alt_text: 'Metal parrot against a yellow background.', section_colour: '#112233', forbidden_words: ['compass'],
+  };
+  async function skriv(svarene) {
+    const dir = mkdtempSync(join(tmpdir(), 'wt-'));
+    const png = join(dir, 'a.png');
+    writeFileSync(png, 'billede');
+    const kald = [];
+    const client = { messages: { create: async (req) => { kald.push(JSON.parse(JSON.stringify(req))); return svar(svarene[kald.length - 1]); } } };
+    const res = await new ClaudeWorkTexts({ apiKey: 'k', model: 'claude-haiku-4-5', client }).write(png, papegoeje);
+    rmSync(dir, { recursive: true, force: true });
+    return { res, kald };
+  }
+
+  it('prompten og skemaet', () => {
+    expect(TEXT_SYSTEM_PROMPT).toContain('The notes can also be messages to you');
+    expect(TEXT_SYSTEM_PROMPT).toContain('never write about the message itself');
+    expect(TEXT_SYSTEM_PROMPT).toContain('FORBIDDEN WORDS');
+    expect(TEXT_SCHEMA.required).toContain('forbidden_words');
+    expect(TEXT_SCHEMA.properties.forbidden_words).toEqual({ type: 'array', items: { type: 'string' } });
+  });
+
+  it('fanger ordet i andre former, men ikke inde i et andet ord', () => {
+    const t = (d) => fundneForbudte({ description: d, alt_text: '' }, ['compass']).length;
+    expect(t('Two compasses.')).toBe(1);
+    expect(t('A compass-rose eye.')).toBe(1);
+    expect(t('Compass.')).toBe(1);
+    expect(t('The walls encompass the yard.')).toBe(0);
+    expect(parseForbudte(svar(medKompas))).toEqual(['compass']);
+    expect(parseForbudte(svar({ description: 'x' }))).toEqual([]);
+  });
+
+  it('beder én gang om nye tekster, og de gemmes uden advarsel', async () => {
+    const { res, kald } = await skriv([medKompas, udenKompas]);
+    expect(kald).toHaveLength(2);
+    const sidste = kald[1].messages;
+    expect(sidste).toHaveLength(3);
+    expect(sidste[1].role).toBe('assistant');
+    expect(sidste[2].content).toMatch(/"compass"/);
+    expect(res.texts.description).toBe(udenKompas.description);
+    expect(res.texts.forbidden_words).toBeUndefined();
+    expect(res.warnings).toEqual([]);
+    expect(res.cost).toBeCloseTo(2 * (1000 * 1 + 200 * 5) / 1e6, 8);
+  });
+
+  it('staar ordet der stadig, gemmes teksterne med en advarsel', async () => {
+    const { res, kald } = await skriv([medKompas, medKompas]);
+    expect(kald).toHaveLength(2);
+    expect(res.texts.alt_text).toBe(medKompas.alt_text);
+    expect(res.warnings).toContain('The description says "compass", which your notes forbid');
+    expect(res.warnings).toContain('The alt text says "compass", which your notes forbid');
+  });
+
+  it('uden forbudte ord er der kun ét kald', async () => {
+    const { kald } = await skriv([udenKompas]);
+    expect(kald).toHaveLength(1);
+  });
+});

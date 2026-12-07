@@ -447,10 +447,10 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
       )}
       <p className="vaerk-note">
         {!work.wooProductId
-          ? 'Not in the shop yet. A new product is created as a draft.'
+          ? 'Not in the shop yet. Sending publishes it in the shop, and the work moves to Shop.'
           : work.wooStatus === 'publish'
             ? `Product ${work.wooProductId} is published in the shop. Sending again overwrites the texts there.`
-            : `Product ${work.wooProductId} is a draft in the shop. Sending again overwrites the texts there; Publish moves the work to Shop.`}
+            : `Product ${work.wooProductId} is a draft in the shop. Update shop sends the texts and publishes it; Publish only publishes it. Either moves the work to Shop.`}
       </p>
       <div className="knapraekke">
         <button

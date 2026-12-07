@@ -520,6 +520,10 @@ try {
     throw new Error('Send to shop staar stadig i formularen');
   }
   await page.screenshot({ path: join(projectRoot, 'smoke-product.png') });
+  // At sende publicerer produktet; det skal panelet sige.
+  if (!(await page.locator('.produkt-hoejre .vaerk-note', { hasText: 'Sending publishes it in the shop' }).count())) {
+    throw new Error('Shop-panelet siger ikke, at afsendelsen publicerer');
+  }
   // En ny titel spoerger, om filerne skal omdoebes, og goer det.
   const titel = page.locator('label', { hasText: /^Title/ }).locator('input');
   await titel.fill('Roed 1');

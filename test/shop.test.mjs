@@ -109,7 +109,7 @@ function attrapShop(opts = {}) {
       if (sku && opts.optagneSku?.includes(sku)) {
         return svar(400, { code: 'product_invalid_sku', message: 'Invalid or duplicated SKU.' });
       }
-      return svar(201, { id: nextProduct++, status: 'draft', permalink: 'https://shop.stefg.art/p' });
+      return svar(201, { id: nextProduct++, status: JSON.parse(init.body).status || 'draft', permalink: 'https://shop.stefg.art/p' });
     }
     if (init.method === 'PUT' && sti.startsWith('/wc/v3/products/')) {
       return svar(200, { id: Number(sti.split('/').pop()), status: JSON.parse(init.body).status || 'draft' });
@@ -420,11 +420,11 @@ describe('produktet', () => {
   });
   const media = { main: { id: 100 }, crops: {}, video: null };
 
-  it('opretter som kladde med de felter planen nævner', () => {
+  it('opretter publiceret med de felter planen nævner', () => {
     const p = buildProduct(baseWork(), media, { categoryId: 7 });
     expect(p).toMatchObject({
       name: 'Desert Canyon 04', description: 'D', short_description: '',
-      images: [{ id: 100 }], categories: [{ id: 7 }], status: 'draft', tax_class: '',
+      images: [{ id: 100 }], categories: [{ id: 7 }], status: 'publish', tax_class: '',
     });
     expect(p.attributes.map((a) => a.name)).toEqual(['Year', 'Technique']);
   });
@@ -434,10 +434,10 @@ describe('produktet', () => {
     expect(buildProduct(baseWork(), media).manage_stock).toBeUndefined();
   });
 
-  it('roerer hverken status, type eller lager ved en opdatering', () => {
+  it('publicerer, men roerer hverken type eller lager ved en opdatering', () => {
     const p = buildProduct(baseWork({ unique: true, category: 'Paintings', price: '1200', dimensions: '60 x 80 cm' }),
       media, { create: false });
-    expect(p.status).toBeUndefined();
+    expect(p.status).toBe('publish');
     expect(p.type).toBeUndefined();
     expect(p.manage_stock).toBeUndefined();
     expect(p.stock_quantity).toBeUndefined();
@@ -472,11 +472,12 @@ describe('send til shop', () => {
     const { id } = klartVaerk('Desert Canyon 04.png');
     const { kald, fetchImpl } = attrapShop();
     const res = await (await sync(fetchImpl)).send(id);
-    expect(res).toMatchObject({ productId: 500, status: 'draft', created: true });
+    expect(res).toMatchObject({ productId: 500, status: 'publish', created: true });
+    expect(works.get(id).wooStatus).toBe('publish');
     expect(works.get(id).wooProductId).toBe(500);
     const post = kald.find((k) => sti(k) === 'POST /wc/v3/products');
     expect(JSON.parse(post.body)).toMatchObject({
-      name: 'Desert Canyon 04', status: 'draft', type: 'variable', categories: [{ id: 7 }],
+      name: 'Desert Canyon 04', status: 'publish', type: 'variable', categories: [{ id: 7 }],
     });
   });
 
@@ -494,7 +495,8 @@ describe('send til shop', () => {
     expect(put.sti).toBe('/wc/v3/products/500');
     const body = JSON.parse(put.body);
     expect(body).toMatchObject({ description: 'Rettet' });
-    expect(body.status).toBeUndefined();
+    // Ogsaa en opdatering publicerer (fx en kladde eller et vaerk der var taget af).
+    expect(body.status).toBe('publish');
     expect(body.type).toBeUndefined();
     expect(kald.some((k) => sti(k) === 'POST /wp/v2/media')).toBe(false);
   });
@@ -625,6 +627,8 @@ describe('send til shop', () => {
     const shop = await sync(fetchImpl);
     await expect(shop.publish(id)).rejects.toThrow(/first/);
     await shop.send(id);
+    // Sat til kladde i WooCommerce: Publish publicerer igen.
+    works.setWooStatus(id, 'draft');
     kald.length = 0;
     expect(works.get(id).wooStatus).toBe('draft');
     expect(await shop.publish(id)).toMatchObject({ productId: 500, status: 'publish' });
