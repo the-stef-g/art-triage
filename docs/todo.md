@@ -17,6 +17,21 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 - Smoke: på et værk i shoppen, der er up to date, tilføj et søgeord i Inspector. *Update shop* bliver aktiv og statusteksten skifter til "● Changed in the app…". Fjern søgeordet igen: knappen bliver grå igen.
 - Smoke: skriv i beskrivelsen uden at forlade feltet, og tilføj et søgeord. Det, der står i beskrivelsen, bliver stående.
 
+### Knap: Update all changed
+
+**Hvad Stef vil:** En knap, der sender alle ændrede værker til shoppen på én gang, så han ikke skal finde dem en for en.
+
+**Løsning:** I sidebjælkens CHANGED-sektion (Product og Shop), ved siden af *Show only changed*, kommer knappen *Update all changed (N)*, hvor N er antallet af ændrede værker.
+- Ny kanal `shop:aendrede` i `ipc.mjs` returnerer billed-id'erne fra `_aendredeVaerker()`. Den tilføjes i allowlisten i `preload.cjs`.
+- Knappen henter id'erne og lægger dem i shopkøen med `koeTilfoej(ids)`, den samme kø som *Send N to shop*. Værkerne sendes ét ad gangen, og køen viser fremskridt og fejl som nu.
+- Værker, der allerede står i køen (venter eller sendes), lægges ikke i igen.
+- Knappen er grå, når der ikke er nogen ændrede værker, når WooCommerce-nøglen eller WordPress-adgangskoden mangler, eller når shoppens produktformat ikke passer (samme regler som *Update shop*). Musen over viser hvorfor.
+
+**Test:**
+- vitest: `shop:aendrede` returnerer præcis de værker, hvis aftryk afviger, og ikke værker uden produkt i shoppen.
+- Smoke: med to ændrede værker viser knappen "Update all changed (2)"; et klik lægger begge i køen. Et klik mere, mens de venter, lægger dem ikke i igen.
+- Smoke: uden ændrede værker er knappen grå.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
