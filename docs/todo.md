@@ -4,7 +4,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+- **Minus ved hver beskæring i Crops filmstribe** (Stef). Hver beskæring i filmstriben (ikke masteren) får et lille minus i hjørnet, som minusset på formatknapperne. Det åbner den samme dialog som i dag: beskæringen, dens -giga-forstørrelser i `Edits` og dens printfil listes, og *Move to Trash* lægger dem i papirkurven. Klik på minusset vælger ikke billedet. Undo (⌘Z) virker som i dag.
+  Test (smoke:crop): minusset på en beskæring i striben åbner dialogen, og efter *Move to Trash* er beskæringen væk fra striben og fra `Masters`.
 
 ## Venter på en afklaring
 
