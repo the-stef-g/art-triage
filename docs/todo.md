@@ -4,7 +4,10 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+- **Update shop kan trykkes, selvom værket er up to date** (Stef, 0.72.0). Knappen låses kun, når værkets fingeraftryk er det samme som ved sidste afsendelse. Lige efter en afsendelse passer de, men to ting kan få appen til at tro, at værket er ændret:
+  1. Værker, der blev sendt før 0.72.0, har intet gemt aftryk. De står derfor altid som ændrede, og knappen er blå. Løsning: én gang ved opstart gemmes det nuværende aftryk for de værker, der allerede er sendt. Appen går altså ud fra, at shoppen har det, der står i appen nu. Har Stef rettet noget efter sidste afsendelse og før 0.72.0, skal han selv trykke Update shop for det værk.
+  2. Søgeordene indgår i aftrykket i den rækkefølge, databasen giver dem. Ord med samme score (fx alle Stefs egne) har ingen fast rækkefølge, så aftrykket kan skifte, uden at noget er ændret, fx efter at appen har rettet ord til små bogstaver. Løsning: ordene sorteres i aftrykket, og listen fra databasen får en fast rækkefølge (ordet selv som sidste kriterium).
+  Test: et sendt værk uden aftryk står som up to date efter opstart, og det samme værk med ordene i en anden rækkefølge står stadig som up to date.
 
 ## Venter på en afklaring
 
