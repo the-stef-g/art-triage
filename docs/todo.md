@@ -6,6 +6,8 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 - **Minus ved hver beskæring i Crops filmstribe** (Stef). Hver beskæring i filmstriben (ikke masteren) får et lille minus i hjørnet, som minusset på formatknapperne. Det åbner den samme dialog som i dag: beskæringen, dens -giga-forstørrelser i `Edits` og dens printfil listes, og *Move to Trash* lægger dem i papirkurven. Klik på minusset vælger ikke billedet. Som i dag kan det ikke fortrydes med ⌘Z; filerne kan lægges tilbage fra papirkurven.
   Test (smoke:crop): minusset på en beskæring i striben åbner dialogen, og efter *Move to Trash* er beskæringen væk fra striben og fra `Masters`.
+- **Update shop ser stadig aktiv ud, når shoppen er up to date** (Stef, 0.73.0, Wild Nature). Der står "✓ The shop has what is here.", og så er knappen faktisk slået fra; et klik gør ingenting. Men appen har ingen grå stil for almindelige knapper, der er slået fra: kun de blå (primære) bliver grå. Derfor ser *Update shop* ud præcis som *Publish*, med hånd-cursor og hover-farve. Løsning: alle knapper, der er slået fra, bliver tydeligt grå (svag tekst, ingen hover, almindelig pil i stedet for hånd) i hele appen. De steder, der med vilje viser en slået-fra knap som markeret (fx et beskåret format i Crop, rollen Original), beholder deres udseende.
+  Test (smoke): *Update shop* på et værk, der er up to date, er slået fra og har en anden farve end *Publish*.
 
 ## Venter på en afklaring
 
