@@ -20,6 +20,21 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 **Test:**
 - vitest: Claudes svar med *sculpture* eller *painting* gemmes uden dem; den ene oprydning fjerner alle fire ord fra alle filer og kører ikke igen; en *sculpture*, du selv tilføjer bagefter, bliver stående; `synkSerieOrd` spreder ikke ordene; prompten indeholder reglen.
 
+### Show in Finder i Edit, for alle filer
+
+**Hvad Stef vil:** En *Show in Finder*-knap i Edit.
+
+**Sådan er det nu:** For et godkendt værk står *Show in Finder* allernederst i Edit, ved *Discard work*. Den åbner værkets mappe. For en kandidat er der ingen knap overhovedet. Grunden er, at Discard-sektionen kun vises for værker (`!kandidat` i `Inspector.jsx`), og den nederste knap i inspektøren er slået fra i Edit (`fase !== 2`).
+
+**Løsning:**
+- *Show in Finder* flyttes op i knaprækken under Edits, efter *Other app …*. Den er der for både kandidater og værker, så den står ved siden af de programmer, du redigerer i.
+- Den viser selve filen markeret i Finder (`img:reveal`). Det er dér, du skal gemme dit resultat. For et værk er det `Edits` eller `Original`, og for en kandidat er det `Candidate`.
+- Knappen ved *Discard work* fjernes, så der ikke er to knapper med samme navn, der gør noget forskelligt.
+
+**Test:**
+- Smoke: i Edit har både en kandidat og et godkendt værk *Show in Finder* i Edits-rækken, og der er kun én knap med det navn i inspektøren.
+- Smoke: et klik kalder `img:reveal` for den valgte fil uden fejl. Finder selv kan ikke testes i CI.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
