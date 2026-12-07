@@ -467,6 +467,9 @@ try {
     const t = await page.locator('.tile-navn').evaluateAll((e) => e.map((x) => x.title));
     throw new Error(`Product viser ${JSON.stringify(t)}: ${err.message}`);
   });
+  // Listen siger, hvor mange vaerker i shoppen der er aendret (her ingen).
+  const aendrede = await page.evaluate(async () => (await window.artTriage.invoke('img:list', { fase: 6 })).aendrede);
+  if (aendrede !== 0) throw new Error(`img:list gav aendrede=${aendrede}, ventede 0`);
   // Et keyword faar forslag fra de ord der allerede er brugt i biblioteket.
   await page.evaluate(async () => {
     const { rows } = await window.artTriage.invoke('img:list', { fase: 1 });

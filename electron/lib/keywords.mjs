@@ -37,9 +37,11 @@ export const THUMB_SIZE = 512;
 // det brede motiv, aarstiden, farverne fra en fast liste. Retningen
 // (horizontal, vertical, square) laegger appen selv paa, for den kan
 // maales og skal ikke gaettes.
+// Farverne Claude maa bruge. grey er taget ud: meget i fotos er graat, og
+// kunderne soeger ikke paa det.
 export const FARVER = [
   'red', 'orange', 'yellow', 'green', 'blue', 'turquoise', 'purple', 'pink',
-  'brown', 'beige', 'grey', 'black', 'white', 'gold', 'silver',
+  'brown', 'beige', 'black', 'white', 'gold', 'silver',
 ];
 
 export const SYSTEM_PROMPT = [
@@ -61,6 +63,9 @@ export const SYSTEM_PROMPT = [
   '   is a texture, and abstract only when there is no recognisable subject.',
   '   Never a detail or a part of the subject: not roof, chimney, window, brick, wall, door,',
   '   tile or branch, unless it really is the whole subject of the picture.',
+  '   Use sky or cloud only when the sky or the clouds are part of the subject (a sunset,',
+  '   dramatic clouds, the sky filling much of the picture), never for a bit of sky behind',
+  '   something else. The same for anything in the background: name it only when it matters.',
   '   Name an animal by what it is. Only a fish is fish: a clam, mussel, oyster, snail or',
   '   seashell is shell (and clam or mussel when that is clear), a crab is crab, a lobster',
   '   is lobster, an octopus or squid is octopus or squid, a jellyfish is jellyfish.',
@@ -125,7 +130,7 @@ export function mediaTypeFor(path) {
 // Ordlisten ligger i sin egen cache-blok efter instruktionen. Den holdes
 // fast gennem en hel koersel, saa praefikset er ens fra billede til
 // billede og cachen holder; foerst naeste koersel henter en frisk liste.
-export function buildRequest({ model, base64, mediaType, vocabulary = null, titel = null, beskrivelse = null }) {
+export function buildRequest({ model, base64, mediaType, vocabulary = null, titel = null, beskrivelse = null, noter = null }) {
   const system = [{ type: 'text', text: SYSTEM_PROMPT }];
   const ordblok = vocabularyBlock(vocabulary);
   if (ordblok) system.push({ type: 'text', text: ordblok });
@@ -140,7 +145,7 @@ export function buildRequest({ model, base64, mediaType, vocabulary = null, tite
         role: 'user',
         content: [
           { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } },
-          { type: 'text', text: kontekstTekst(titel, beskrivelse) },
+          { type: 'text', text: kontekstTekst(titel, beskrivelse, noter) },
         ],
       },
     ],
@@ -149,12 +154,13 @@ export function buildRequest({ model, base64, mediaType, vocabulary = null, tite
 
 // Vaerkets titel og beskrivelse sendes med, saa ordene ikke modsiger dem
 // (Daylight Moon fik night, fordi Claude kun saa en maane).
-export function kontekstTekst(titel, beskrivelse) {
+export function kontekstTekst(titel, beskrivelse, noter = null) {
   const dele = [];
   if (titel) dele.push(`The work is called "${String(titel).trim()}".`);
+  if (noter) dele.push(`The artist's own notes, which are facts and right where they differ from what you see: ${String(noter).trim()}`);
   if (beskrivelse) dele.push(`The artist describes it: ${String(beskrivelse).trim()}`);
   if (!dele.length) return 'Keywords for this image.';
-  return `${dele.join('\n')}\nKeywords for this image. No keyword may contradict the title or the description (for example night on a picture taken in daylight).`;
+  return `${dele.join('\n')}\nKeywords for this image. No keyword may contradict the title, the notes or the description (for example night on a picture taken in daylight, or fish when the notes say clam).`;
 }
 
 export const MAX_KEYWORDS = 8;
@@ -249,7 +255,7 @@ export class ClaudeKeywords {
   }
 
   // Returnerer { entries, usage, cost } for én billedfil.
-  async analyse(thumbPath, { titel = null, beskrivelse = null } = {}) {
+  async analyse(thumbPath, { titel = null, beskrivelse = null, noter = null } = {}) {
     const client = await this._ensureClient();
     const base64 = readFileSync(thumbPath).toString('base64');
     const svar = await client.messages.create(
@@ -260,6 +266,7 @@ export class ClaudeKeywords {
         vocabulary: this.vocabulary,
         titel,
         beskrivelse,
+        noter,
       })
     );
     return {
@@ -369,7 +376,7 @@ export class KeywordRunner extends EventEmitter {
     }
     // Retningen (horizontal, vertical, square) saettes ikke: kunden
     // filtrerer paa Format i shoppen, og alle vaerker beskaeres.
-    let entries = [...res.entries];
+    let entries = res.entries.filter((e) => e.word !== 'grey');
     // Farverne tjekkes mod billedets egne pixels: en farve der kun fylder
     // lidt, fjernes (Clam fik blue og saa turquoise).
     try {

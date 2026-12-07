@@ -24,7 +24,7 @@ const HANDLINGER = {
 // knap til dem ville bare fylde i raekken.
 
 export default function Toolbar({
-  filter, setFilter, searchInfo, faseTal, act, harValg, version,
+  filter, setFilter, searchInfo, faseTal, act, harValg, version, aendrede = 0,
 }) {
   const [text, setText] = useState(filter.search);
 
@@ -93,6 +93,9 @@ export default function Toolbar({
             <span className="fase-nr">⌘{nr}</span>
             {navn}
             {faseTal && faseTal[nr] > 0 && <span className="antal">{faseTal[nr]}</span>}
+            {nr === 6 && aendrede > 0 && (
+              <span className="antal aendret" title={`${aendrede} work${aendrede === 1 ? '' : 's'} changed since last sent to the shop`}>● {aendrede}</span>
+            )}
           </button>
         ))}
       </nav>

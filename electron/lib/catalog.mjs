@@ -327,6 +327,11 @@ export class Catalog extends EventEmitter {
     // Keywords er altid med smaa bogstaver. Ord fra foer med store bliver
     // smaa; findes ordet allerede med smaa paa samme fil, bliver de ét.
     this._smaaKeywords();
+    // grey er ikke et ord kunderne soeger paa: Claudes grey fjernes én gang.
+    if (!this.getMeta('greyFjernet')) {
+      this.db.run("DELETE FROM keywords WHERE word='grey' AND manual=0");
+      this.setMeta('greyFjernet', '1');
+    }
     // nature paa naturbilleder, ogsaa dem der fik keywords foer reglen; og
     // den nature appen lagde paa bygninger, fjernes én gang.
     this._natureAfBygninger();
@@ -2732,14 +2737,18 @@ export class Catalog extends EventEmitter {
   // Titel og beskrivelse for vaerket en fil hoerer til (til keywords).
   vaerkTekstForFil(fileId) {
     const r = this.db.get(
-      `SELECT w.title, w.description, mf.rel_path FROM versions v JOIN images i ON i.id = v.image_id
+      `SELECT w.title, w.description, w.notes, mf.rel_path FROM versions v JOIN images i ON i.id = v.image_id
        JOIN files mf ON mf.id = i.master_file_id LEFT JOIN works w ON w.image_id = i.id
        WHERE v.file_id=? OR (v.is_master=1 AND i.master_file_id=?) LIMIT 1`,
       fileId, fileId
     );
     if (!r) return {};
     const mappe = /^Approved\/([^/]+)\//.exec(r.rel_path)?.[1] || null;
-    return { titel: (r.title || '').trim() || mappe, beskrivelse: (r.description || '').trim() || null };
+    return {
+      titel: (r.title || '').trim() || mappe,
+      beskrivelse: (r.description || '').trim() || null,
+      noter: (r.notes || '').trim() || null,
+    };
   }
 
   // Masters med et naturord (og ikke animal) faar nature, medmindre Stef

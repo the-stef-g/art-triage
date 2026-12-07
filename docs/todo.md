@@ -4,17 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-- **Claude skal tro på Stefs noter.** I dag siger reglerne "beskriv kun det der kan ses", og Claude stoler mere på sit eget gæt om billedet end på *Your notes*, så Stef må overbevise den. Nyt: reglerne siger, at kunstneren ved, hvad billedet viser, og at noterne og titlen er fakta. Siger de noget andet end det Claude tror, den ser, har noterne ret, og Claude skriver ud fra dem uden at modsige, tage forbehold eller nævne sit eget gæt. "Kun det der kan ses" gælder kun det, noterne ikke siger noget om. Noterne sendes også med, når keywords laves, så ordene følger dem (fx ingen *fish*, hvis noterne siger musling).
-
-- **Serier kun med numrene 01 til 04.** I dag bliver værker til en serie, når titlen ender på et hvilket som helst tal på op til tre cifre (*Ild 27*, *Mo'fire 56*), og navnet foran er det samme. Det ramte to værker, mens de endnu hed som deres filer fra kameraets mappe. Nyt: kun en titel der ender på 01, 02, 03 eller 04 (med nul foran), og hvor navnet foran er præcis det samme, giver en serie af sig selv. Desuden ryddes automatiske serier op: får et værk en ny titel, der ikke længere passer til den automatiske serie, tages det ud af den, og en automatisk serie med under to værker forsvinder. En serie Stef selv har valgt eller lavet, røres aldrig.
-
-- **Keywords: *sky* og *cloud* kun når himlen har en rolle.** *Rytterspiret Close Up* fik *sky* for en stump himmel. Claudes regler får en linje: *sky* og *cloud* bruges kun, når himlen eller skyerne er en del af motivet (en solnedgang, et dramatisk skydække, himlen fylder en stor del af billedet), ikke for en stump himmel bag noget andet. Det samme gælder de andre baggrundsting: et ord for baggrunden kun når den betyder noget for billedet. Gælder nye keywords og *Analyse again*.
-
-- **Keywords: ingen *grey* fra Claude eller appen.** *grey* er ikke et ord, kunderne søger på for at finde et billede, men det dukker op på mange værker, fordi meget i fotos er gråt. Nyt: *grey* fjernes fra listen over farver, Claude må bruge, og appen lægger det aldrig på. Den *grey*, Claude allerede har givet værkerne, fjernes én gang. Stefs egne *grey* bliver stående.
-
-- **Update shop er grå, når der ikke er ændringer.** Appen ved allerede, om et værk er ændret siden det sidst blev sendt (der står "✓ The shop has what is here." eller "● Changed in the app …"). Nyt: står der ✓, er *Update shop* grå med forklaringen "Nothing has changed since the work was last sent". Den bliver blå igen, så snart noget ændres i appen (tekster, titel, serie, keywords, billeder, priser). *Send to shop* for et nyt værk og *Send N to shop* for flere valgte virker som i dag.
-
-- **Shop og Product: et tegn på værker med ændringer.** I dag ses det kun inde i hvert værk, om det er ændret siden det sidst blev sendt. Nyt: i Product og Shop får hver flise med et værk, der er i shoppen og ændret i appen siden, et lille orange mærke *●* (med forklaringen "Changed since it was last sent"). Fanen Shop viser antallet af ændrede værker ved siden af sit tal, og i sidepanelet står "N works changed" med knappen *Show only changed*, så de kan tages ét efter ét (eller vælges alle og sendes med *Send N to shop*).
+Intet lige nu.
 
 ## Venter på en afklaring
 

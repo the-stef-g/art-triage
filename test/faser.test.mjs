@@ -357,7 +357,9 @@ describe('noegleord kun til masterne', () => {
 describe('serier og print af sig selv', () => {
   it('finder seriens navn i titlen, men ikke i kameranavne', () => {
     expect(serieNavnFraTitel('Desert Canyon 04')).toBe('Desert Canyon');
-    expect(serieNavnFraTitel('Desert Canyon 4')).toBe('Desert Canyon');
+    expect(serieNavnFraTitel('Desert Canyon 4')).toBe(null); // kun 01-04 med nul foran
+    expect(serieNavnFraTitel('Ild 27')).toBe(null); // kameraets numre er ikke serier
+    expect(serieNavnFraTitel('Desert Canyon 05')).toBe(null);
     expect(serieNavnFraTitel('Desert Canyon')).toBe(null);
     expect(serieNavnFraTitel('IMG_1234')).toBe(null);
     expect(serieNavnFraTitel('DSC 0123')).toBe(null);
@@ -387,11 +389,11 @@ describe('serier og print af sig selv', () => {
   });
 
   it('laver ikke en serie til ét vaerk, og fjerner en automatisk serie paa ét vaerk', () => {
-    for (const n of ['Mur 2', 'Sand 1', 'Sand 2']) {
+    for (const n of ['Mur 02', 'Sand 01', 'Sand 02']) {
       skriv(`Import/Ahl/${n}.tif`, n);
     }
     catalog.sync();
-    for (const n of ['Mur 2', 'Sand 1', 'Sand 2']) {
+    for (const n of ['Mur 02', 'Sand 01', 'Sand 02']) {
       catalog.setRating([raekke(`Import/Ahl/${n}.tif`).version_id], 'godkendt');
       skriv(`Approved/${n}/Masters/${n}.tif`, `m${n}`);
     }
@@ -399,42 +401,42 @@ describe('serier og print af sig selv', () => {
     const works = new Works(catalog);
     expect(works.autoSerier()).toBe(2);
     const serie = (n) => raekke(`Approved/${n}/Original/${n}.tif`).series_name;
-    expect(serie('Mur 2')).toBe(null);
-    expect(serie('Sand 1')).toBe('Sand');
+    expect(serie('Mur 02')).toBe(null);
+    expect(serie('Sand 01')).toBe('Sand');
     // En gammel automatisk serie paa ét vaerk (som Mur foer) ryddes op.
     const mur = catalog.createSeries('Mur', { auto: true });
-    catalog.assignSeries([raekke('Approved/Mur 2/Original/Mur 2.tif').image_id], mur);
+    catalog.assignSeries([raekke('Approved/Mur 02/Original/Mur 02.tif').image_id], mur);
     works.autoSerier();
-    expect(serie('Mur 2')).toBe(null);
+    expect(serie('Mur 02')).toBe(null);
     expect(catalog.listSeries().map((s) => s.name)).toEqual(['Sand']);
     // En serie Stef selv laver til ét vaerk, bliver staaende.
     const egen = catalog.createSeries('Mur');
-    catalog.assignSeries([raekke('Approved/Mur 2/Original/Mur 2.tif').image_id], egen);
+    catalog.assignSeries([raekke('Approved/Mur 02/Original/Mur 02.tif').image_id], egen);
     works.autoSerier();
-    expect(serie('Mur 2')).toBe('Mur');
+    expect(serie('Mur 02')).toBe('Mur');
     // Et nyt vaerk kan komme ind i en serie der findes, ogsaa alene.
-    skriv('Import/Ahl/Sand 3.tif', 'Sand 3');
+    skriv('Import/Ahl/Sand 03.tif', 'Sand 03');
     catalog.sync();
-    catalog.setRating([raekke('Import/Ahl/Sand 3.tif').version_id], 'godkendt');
-    skriv('Approved/Sand 3/Masters/Sand 3.tif', 'mSand 3');
+    catalog.setRating([raekke('Import/Ahl/Sand 03.tif').version_id], 'godkendt');
+    skriv('Approved/Sand 03/Masters/Sand 03.tif', 'mSand 3');
     catalog.sync();
     expect(works.autoSerier()).toBe(1);
-    expect(serie('Sand 3')).toBe('Sand');
+    expect(serie('Sand 03')).toBe('Sand');
   });
 
   it('vaerker hvis tekster ikke er skrevet til deres serie, skal skrives om; rettede ikke', () => {
-    for (const n of ['Sol 1', 'Sol 2']) {
+    for (const n of ['Sol 01', 'Sol 02']) {
       skriv(`Import/Ahl/${n}.tif`, n);
     }
     catalog.sync();
-    for (const n of ['Sol 1', 'Sol 2']) {
+    for (const n of ['Sol 01', 'Sol 02']) {
       catalog.setRating([raekke(`Import/Ahl/${n}.tif`).version_id], 'godkendt');
       skriv(`Approved/${n}/Masters/${n}.tif`, `m${n}`);
     }
     catalog.sync();
     const works = new Works(catalog);
-    const a = raekke('Approved/Sol 1/Original/Sol 1.tif').image_id;
-    const b = raekke('Approved/Sol 2/Original/Sol 2.tif').image_id;
+    const a = raekke('Approved/Sol 01/Original/Sol 01.tif').image_id;
+    const b = raekke('Approved/Sol 02/Original/Sol 02.tif').image_id;
     // Teksterne skrevet foer serien fandtes.
     works.saveGeneratedTexts(a, { description: 'Warm light.', short_text: 'Light.', alt_text: 'A sun.' });
     works.saveGeneratedTexts(b, { description: 'Warm light.', short_text: 'Light.', alt_text: 'A sun.' });
@@ -452,19 +454,19 @@ describe('serier og print af sig selv', () => {
   });
 
   it('serier med tom intro og mindst to vaerker med tekster; tom skabelon bliver wall', () => {
-    for (const n of ['Sol 1', 'Sol 2']) {
+    for (const n of ['Sol 01', 'Sol 02']) {
       skriv(`Import/Ahl/${n}.tif`, n);
     }
     catalog.sync();
-    for (const n of ['Sol 1', 'Sol 2']) {
+    for (const n of ['Sol 01', 'Sol 02']) {
       catalog.setRating([raekke(`Import/Ahl/${n}.tif`).version_id], 'godkendt');
       skriv(`Approved/${n}/Masters/${n}.tif`, `m${n}`);
     }
     catalog.sync();
     const works = new Works(catalog);
     works.autoSerier();
-    const a = raekke('Approved/Sol 1/Original/Sol 1.tif').image_id;
-    const b = raekke('Approved/Sol 2/Original/Sol 2.tif').image_id;
+    const a = raekke('Approved/Sol 01/Original/Sol 01.tif').image_id;
+    const b = raekke('Approved/Sol 02/Original/Sol 02.tif').image_id;
     const serieId = catalog.listSeries()[0].id;
     expect(() => works.serieTilIntro(serieId)).toThrow(/texts of a work/);
     works.saveGeneratedTexts(a, { description: 'Warm light, part of the series Sol.' });
@@ -485,11 +487,11 @@ describe('serier og print af sig selv', () => {
   });
 
   it('kategorien foelger serien', () => {
-    for (const n of ['Sol 1', 'Sol 2', 'Sol 3']) {
+    for (const n of ['Sol 01', 'Sol 02', 'Sol 03']) {
       skriv(`Import/Ahl/${n}.tif`, n);
     }
     catalog.sync();
-    for (const n of ['Sol 1', 'Sol 2', 'Sol 3']) {
+    for (const n of ['Sol 01', 'Sol 02', 'Sol 03']) {
       catalog.setRating([raekke(`Import/Ahl/${n}.tif`).version_id], 'godkendt');
       skriv(`Approved/${n}/Masters/${n}.tif`, `m${n}`);
     }
@@ -497,12 +499,12 @@ describe('serier og print af sig selv', () => {
     const works = new Works(catalog);
     works.autoSerier();
     const id = (n) => raekke(`Approved/${n}/Original/${n}.tif`).image_id;
-    works.save(id('Sol 1'), { category: 'Photography' });
-    expect([1, 2, 3].map((i) => works.get(id(`Sol ${i}`)).category)).toEqual(['Photography', 'Photography', 'Photography']);
+    works.save(id('Sol 01'), { category: 'Photography' });
+    expect([1, 2, 3].map((i) => works.get(id(`Sol 0${i}`)).category)).toEqual(['Photography', 'Photography', 'Photography']);
     // Et vaerk der kommer ind i serien uden kategori, faar seriens.
-    catalog.db.run('UPDATE works SET category=NULL WHERE image_id=?', id('Sol 3'));
+    catalog.db.run('UPDATE works SET category=NULL WHERE image_id=?', id('Sol 03'));
     expect(works.synkSerieKategori()).toBe(1);
-    expect(works.get(id('Sol 3')).category).toBe('Photography');
+    expect(works.get(id('Sol 03')).category).toBe('Photography');
   });
 
   it('alle vaerker saelges som print, undtagen malerier og skulpturer', () => {
@@ -1077,7 +1079,8 @@ describe('ingen nature paa bygninger', () => {
     catalog.sync();
     const works = new Works(catalog);
     const img = raekke('Approved/x/Masters/x.tif').image_id;
-    works.save(img, { title: 'Daylight Moon', description: 'The moon in daytime.' });
-    expect(catalog.vaerkTekstForFil(raekke('Approved/x/Masters/x.tif').file_id)).toEqual({ titel: 'Daylight Moon', beskrivelse: 'The moon in daytime.' });
+    works.save(img, { title: 'Daylight Moon', description: 'The moon in daytime.', notes: 'Taken at noon.' });
+    expect(catalog.vaerkTekstForFil(raekke('Approved/x/Masters/x.tif').file_id))
+      .toEqual({ titel: 'Daylight Moon', beskrivelse: 'The moon in daytime.', noter: 'Taken at noon.' });
   });
 });

@@ -232,6 +232,21 @@ export class AppSession {
     return [...new Set(l)];
   }
 
+  // Billed-id'erne paa vaerker i shoppen, der er aendret siden de sidst
+  // blev sendt.
+  _aendredeVaerker() {
+    const ud = new Set();
+    if (!this.works || !this.catalog) return ud;
+    for (const { image_id: id } of this.catalog.db.all('SELECT image_id FROM works WHERE woo_product_id IS NOT NULL')) {
+      try {
+        if (this._medShop(this.works.get(id)).shopAendret) ud.add(id);
+      } catch {
+        // Et vaerk der ikke kan laeses lige nu (fx filen er vaek), springes over.
+      }
+    }
+    return ud;
+  }
+
   // Er vaerket aendret i appen, siden det sidst blev sendt til shoppen?
   // shopAendret er null for et vaerk, der ikke er sendt.
   _medShop(work) {
@@ -1074,12 +1089,21 @@ export class AppSession {
           searchInfo = { matched: result.fileIds.length };
         }
       }
-      const rows = catalog.listVersions(effective);
+      let rows = catalog.listVersions(effective);
+      // Vaerker i shoppen, der er aendret i appen siden de sidst blev sendt:
+      // et maerke paa fliserne i Product og Shop, og tallet paa fanen.
+      const aendrede = this._aendredeVaerker();
+      const fase = Number(filter?.fase);
+      if (fase === 5 || fase === 6) {
+        for (const r of rows) if (aendrede.has(r.image_id)) r.shopAendret = true;
+        if (filter.kunAendrede) rows = rows.filter((r) => aendrede.has(r.image_id));
+      }
       return {
         rows,
         counts: catalog.counts(),
         faseTal: catalog.faseTal(),
-        editVaerker: Number(filter?.fase) === 2 ? catalog.editVaerker() : null,
+        aendrede: aendrede.size,
+        editVaerker: fase === 2 ? catalog.editVaerker() : null,
         searchInfo,
       };
     });
@@ -1339,6 +1363,7 @@ export class AppSession {
       const catalog = this.requireCatalog();
       this.undoMgr.beforeSeries(imageIds);
       catalog.assignSeries(imageIds, seriesId ?? null);
+      if (seriesId) catalog.db.run('UPDATE series SET auto=0 WHERE id=?', seriesId);
       catalog.synkSerieOrd();
       this.works?.synkSerieKategori();
       this._serieTekster();
@@ -1365,6 +1390,7 @@ export class AppSession {
     handle('ser:setShop', ({ seriesId, patch }) => this.requireCatalog().setSeriesShop(seriesId, patch));
     handle('ser:rename', ({ seriesId, name }) => {
       const res = this.requireCatalog().renameSeries(seriesId, name);
+      this.requireCatalog().db.run('UPDATE series SET auto=0 WHERE id=?', seriesId);
       this._serieTekster();
       return res;
     });

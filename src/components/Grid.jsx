@@ -42,6 +42,7 @@ function Badges({ row }) {
         <span className="badge kandidat" title="Candidate: good subject, needs editing before it can be decided">?</span>
       )}
       {row.rating === 'kasseret' && <span className="badge kasseret" title="Discarded">✕</span>}
+      {row.shopAendret && <span className="badge shop-aendret" title="Changed since it was last sent">●</span>}
       {Boolean(row.edited) && <span className="badge redigeret" title={row.editor ? `Edited in ${row.editor}` : 'Has edits'}>{row.editor || 'Edits'}</span>}
       {Boolean(row.finished) && !master && <span className="badge faerdig" title="Finished">F</span>}
       {row.rating === 'godkendt' && !row.is_master && !samme(row) && <span className="badge kopi" title={`Version: ${row.version_name}. A separate version of the original image, either a file with the same name in another format or an edit.`}>{row.version_name}</span>}

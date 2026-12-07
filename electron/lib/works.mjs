@@ -83,7 +83,8 @@ const FELTER = {
 // et tal paa op til tre cifre efter et mellemrum taeller, og kameranavne
 // som IMG_1234 og DSC01234 er aldrig en serie.
 export function serieNavnFraTitel(title) {
-  const m = /^(.*\S)\s+\d{1,3}$/.exec(String(title || '').trim());
+  // Kun 01, 02, 03 og 04: kameraets numre (Ild 27, Mo'fire 56) er ikke serier.
+  const m = /^(.*\S)\s+0[1-4]$/.exec(String(title || '').trim());
   if (!m) return null;
   const base = m[1].replace(/[-_.]+$/, '').trim();
   if (!/\p{L}/u.test(base)) return null;
@@ -264,6 +265,18 @@ export class Works {
   // En serie Stef selv har givet, roeres ikke. Returnerer antallet af vaerker
   // der fik en serie.
   autoSerier() {
+    // Et vaerk hvis titel ikke laengere passer til dets automatiske serie
+    // (fx efter en ny titel), tages ud af den. Serier Stef selv har valgt
+    // (auto=0), roeres ikke.
+    for (const r of this.db.all(
+      `SELECT i.id AS image_id, s.name, f.rel_path, w.title FROM images i
+       JOIN series s ON s.id = i.series_id AND s.auto = 1
+       JOIN files f ON f.id = i.master_file_id
+       LEFT JOIN works w ON w.image_id = i.id`
+    )) {
+      const navn = serieNavnFraTitel(r.title || defaultTitle(r.rel_path));
+      if (!navn || navn.toLowerCase() !== r.name.toLowerCase()) this.catalog.assignSeries([r.image_id], null);
+    }
     const rows = this.db.all(
       `SELECT i.id AS image_id, f.rel_path, w.title FROM images i
        JOIN files f ON f.id = i.master_file_id
@@ -300,16 +313,8 @@ export class Works {
        WHERE s.auto = 1 GROUP BY s.id HAVING COUNT(i.id) <= 1`
     );
     for (const s of serier) {
-      if (s.antal === 1) {
-        const r = this.db.get(
-          `SELECT w.title, f.rel_path FROM images i JOIN files f ON f.id = i.master_file_id
-           LEFT JOIN works w ON w.image_id = i.id WHERE i.id=?`,
-          s.image_id
-        );
-        const navn = r ? serieNavnFraTitel(r.title || defaultTitle(r.rel_path)) : null;
-        if (!navn || navn.toLowerCase() !== s.name.toLowerCase()) continue;
-        this.catalog.assignSeries([s.image_id], null);
-      }
+      // En automatisk serie med ét vaerk er ingen serie.
+      if (s.antal === 1) this.catalog.assignSeries([s.image_id], null);
       this.catalog.deleteSeries(s.id);
     }
   }

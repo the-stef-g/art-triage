@@ -972,6 +972,8 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 
 /* Section colour: farven selv ved siden af koden. */
 .statusbar .besked, .besked { cursor: pointer; }
+.badge.shop-aendret { color: #f0a030; background: transparent; font-size: 12px; }
+.fase .antal.aendret { color: #f0a030; }
 .kw-felt { position: relative; flex: 1 1 0; min-width: 0; display: flex; }
 .kw-felt > input { flex: 1 1 auto; min-width: 0; }
 .kw-forslag {

@@ -441,9 +441,11 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
       <div className="knapraekke">
         <button
           className={!work.wooProductId || work.shopAendret ? 'primaer' : ''}
-          disabled={busy || (!flere && sendes) || (!flere && !work.eligible) || !shop?.harWoo || !shop?.harWp || shop?.formatOk === false}
+          disabled={busy || (!flere && sendes) || (!flere && !work.eligible) || !shop?.harWoo || !shop?.harWp || shop?.formatOk === false
+            || (!flere && work.wooProductId && work.shopAendret === false)}
           onClick={() => sendToShop()}
           title={flere ? 'The selected works go into the shop queue and are sent one at a time' : !work.eligible ? 'The image must be Approved and Finished'
+            : work.wooProductId && work.shopAendret === false ? 'Nothing has changed since the work was last sent'
             : (!shop?.harWoo || !shop?.harWp) ? 'Add the WooCommerce key and the WordPress application password under Help'
               : shop?.formatOk === false ? 'The shop\'s product format has changed since the app was made for it. Sending is locked so no product is damaged.' : ''}
         >

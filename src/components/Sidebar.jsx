@@ -153,7 +153,7 @@ const FASE_TEKST = {
 
 export default function Sidebar({
   tree, series, topKeywords, filter, setFilter, onMoveTo, onRemoveFromSelected,
-  onRenameSeries, onDeleteSeries, kwStatus, act, fase = 1, editVaerker = null,
+  onRenameSeries, onDeleteSeries, kwStatus, act, fase = 1, editVaerker = null, aendrede = 0,
 }) {
   const visSerie = (id) => setFilter((f) => ({ ...f, ...KUN_EN_VISNING, serieId: id }));
   const visNoegleord = (word) => setFilter((f) => ({ ...f, ...KUN_EN_VISNING, keyword: word }));
@@ -209,6 +209,21 @@ export default function Sidebar({
           to veje til den samme visning er én for meget. */}
       {(fase === 5 || fase === 6) && (
       <>
+      {/* Vaerker i shoppen, der er aendret i appen siden de sidst blev sendt. */}
+      {(aendrede > 0 || filter.kunAendrede) && (
+        <section>
+          <h3>Changed</h3>
+          <p className="tom">
+            {aendrede} work{aendrede === 1 ? '' : 's'} changed in the app since last sent to the shop.
+          </p>
+          <button
+            className={`lille ${filter.kunAendrede ? 'aktiv' : ''}`}
+            onClick={() => setFilter((f) => ({ ...f, kunAendrede: !f.kunAendrede }))}
+          >
+            {filter.kunAendrede ? 'Show all' : 'Show only changed'}
+          </button>
+        </section>
+      )}
       <PrisSektion />
       <TekstSektion />
       <section>

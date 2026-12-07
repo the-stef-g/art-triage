@@ -24,7 +24,7 @@ const gemtFase = () => {
 };
 const defaultFilter = {
   folder: null, search: '', visKasserede: false, kunKasserede: false,
-  kunKandidater: false, serieId: null, keyword: null, sort: 'navn', fase: 1,
+  kunKandidater: false, kunAendrede: false, serieId: null, keyword: null, sort: 'navn', fase: 1,
 };
 const startFilter = () => ({ ...defaultFilter, fase: gemtFase() });
 
@@ -57,6 +57,7 @@ export default function App() {
   const [counts, setCounts] = useState(null);
   const [faseTal, setFaseTal] = useState(null);
   const [editVaerker, setEditVaerker] = useState(null);
+  const [aendrede, setAendrede] = useState(0); // vaerker i shoppen, aendret siden sidst
   const [searchInfo, setSearchInfo] = useState(null);
   const [tree, setTree] = useState(null);
   const [series, setSeries] = useState([]);
@@ -224,6 +225,7 @@ export default function App() {
       setCounts(res.counts);
       setFaseTal(res.faseTal || null);
       setEditVaerker(res.editVaerker || null);
+      setAendrede(res.aendrede || 0);
       setSearchInfo(res.searchInfo);
       const valid = new Set(res.rows.map((r) => r.version_id));
       const beholdt = selectedRef.current.filter((id) => valid.has(id));
@@ -558,7 +560,7 @@ export default function App() {
       if (filterRef.current.fase !== fase) setRows([]);
       setFilter((f) => (f.fase === fase ? f : {
         ...f, fase, folder: null, serieId: null, keyword: null,
-        kunKandidater: false, kunKasserede: false, visKasserede: false,
+        kunKandidater: false, kunKasserede: false, visKasserede: false, kunAendrede: false,
       }));
     },
     // Fase 2: en kopi i vaerkets Edits med programmets endelse, aabnet i programmet.
@@ -959,6 +961,7 @@ export default function App() {
         setFilter={setFilter}
         searchInfo={searchInfo}
         faseTal={faseTal}
+        aendrede={aendrede}
         act={act}
         harValg={selected.length > 0}
         version={appInfo?.version}
@@ -977,6 +980,7 @@ export default function App() {
           kwStatus={kwStatus}
           act={act}
           fase={filter.fase}
+          aendrede={aendrede}
           editVaerker={editVaerker}
         />
         {/* Midterfeltet baerer baade grid'et og forstoerrelsen, saa den
