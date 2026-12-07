@@ -10,11 +10,12 @@ import Filmstrip from './components/Filmstrip';
 import EditStrip from './components/EditStrip';
 import KasserDialog from './components/KasserDialog';
 import MasterDialog from './components/MasterDialog';
+import SletEditDialog from './components/SletEditDialog';
 import CropStrip from './components/CropStrip';
 import PrintList from './components/PrintList';
 import { PreviewOverlay, NameModal } from './components/Overlay';
 import { FASEFARVE } from './faser';
-import { formatBytes } from './util';
+import { formatBytes, erEditFil } from './util';
 
 // Hvor laenge en besked staar i bundlinjen.
 const BESKED_MS = 30_000;
@@ -85,6 +86,8 @@ export default function App() {
   const [masterSpoerg, setMasterSpoerg] = useState(null);
   // Crop: minus paa en beskaering i filmstriben, mens dialogen staar fremme.
   const [stripSlet, setStripSlet] = useState(null);
+  // Edit: én edit-fil i papirkurven, mens dialogen staar fremme.
+  const [editSlet, setEditSlet] = useState(null);
   const [fejl, setFejl] = useState(null);
   const [appInfo, setAppInfo] = useState(null);
   const [drev, setDrev] = useState(null); // {missing, root} naar drevet skifter tilstand
@@ -629,6 +632,12 @@ export default function App() {
         setKasser({ plan, versionId: f.version_id });
       } catch (err) { visFejl(err); }
     },
+    // Én edit-fil i papirkurven (efter dialogen), ikke hele vaerket.
+    sletEdit: () => {
+      const f = getFocused();
+      if (!f || !erEditFil(f.rel_path)) return;
+      setEditSlet({ versionId: f.version_id, rel: f.rel_path });
+    },
     editIn: async (appPath, versionId = getFocused()?.version_id) => {
       if (!versionId) return;
       try {
@@ -870,7 +879,9 @@ export default function App() {
           break;
         case 'c': if (fase === 1) act.setRating('kandidat'); break;
         case 'x':
-          if (fase === 1 || (fase === 2 && rs[idx]?.rating === 'kandidat')) act.setRating('kasseret');
+          // X paa én edit-fil sletter kun den, ikke originalen og de andre.
+          if (fase <= 2 && idx >= 0 && selectedRef.current.length <= 1 && erEditFil(rs[idx].rel_path)) act.sletEdit();
+          else if (fase === 1 || (fase === 2 && rs[idx]?.rating === 'kandidat')) act.setRating('kasseret');
           else if (fase >= 2 && fase <= 5) act.discardWork();
           break;
         case 'u': if (fase === 1) act.setRating('ubedomt'); break;
@@ -1100,6 +1111,20 @@ export default function App() {
         thumbStatus={thumbStatus}
         onRetryPreviews={() => invoke('thumbs:retry').catch(visFejl)}
       />
+      {editSlet && (
+        <SletEditDialog
+          rel={editSlet.rel}
+          onCancel={() => setEditSlet(null)}
+          onOk={async () => {
+            const { versionId, rel } = editSlet;
+            setEditSlet(null);
+            try {
+              await invoke('edit:slet', { versionId });
+              visBesked(`Moved ${rel.split('/').pop()} to the Trash`, 7000);
+            } catch (err) { visFejl(err); }
+          }}
+        />
+      )}
       {stripSlet && (
         <SletCropDialog
           slet={stripSlet}

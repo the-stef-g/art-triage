@@ -1423,6 +1423,34 @@ export class Catalog extends EventEmitter {
     return am ? { imageId: v.image_id, work: am.work, v } : null;
   }
 
+  // Én edit-fil, der skal i papirkurven for sig: en fil i vaerkets Edits,
+  // eller en kandidats redigering ved siden af den i Candidate (navnet har
+  // en endelse efter foerste bindestreg, og kandidaten selv er der). Kaster
+  // en fejl for alt andet, saa originalen aldrig kan ryge den vej. Returnerer
+  // { rel }.
+  editTilSletning(versionId) {
+    const v = this.getVersion(versionId);
+    const f = v ? this.getFile(v.effective_file_id ?? v.file_id) : null;
+    if (!f || !f.present) throw new Error('The file is not available right now');
+    if (/^Approved\/[^/]+\/Edits\//.test(f.rel_path)) {
+      return { rel: f.rel_path };
+    }
+    if (f.rel_path.startsWith('Candidate/')) {
+      const stem = stemOf(posix.basename(f.rel_path));
+      const navn = vaerkNavnFra(stem);
+      if (navn !== stem) {
+        const dir = posix.dirname(f.rel_path);
+        const kandidat = this.db.all(
+          "SELECT rel_path FROM files WHERE present=1 AND rel_path LIKE ? ESCAPE '\\' AND id != ?",
+          `${escapeLike(dir)}/%`, f.id
+        ).some((r) => posix.dirname(r.rel_path) === dir
+          && stemOf(posix.basename(r.rel_path)).toLowerCase() === navn.toLowerCase());
+        if (kandidat) return { rel: f.rel_path };
+      }
+    }
+    throw new Error('Only an edit can be deleted on its own. Discard the work to remove the original.');
+  }
+
   // Ny titel: vaerkmappen og alle filer i den, hvis navn begynder med
   // vaerkets navn, faar den nye titel i stedet ("Desert 01 2-3.tif" ->
   // "Red 01 2-3.tif"). Planen viser, hvad der vil ske, og hvad der staar i

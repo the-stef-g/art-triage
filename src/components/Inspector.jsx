@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke, thumbUrl } from '../api';
-import { formatBytes, formatDate, fileName, foraeldetTekster } from '../util';
+import { formatBytes, formatDate, fileName, foraeldetTekster, erEditFil } from '../util';
 import WorkPanel, { VaerkNavn } from './WorkPanel';
 import CropModal from './CropModal';
 import { gigapixelMaal } from '../printmaal';
@@ -227,6 +227,12 @@ export default function Inspector({
           </button>
           <button onClick={() => act.setRating('ubedomt')}>Clear</button>
           </div>
+          {/* En kandidats redigering kan smides ud for sig (X goer det samme). */}
+          {erEditFil(row.rel_path) && selectedCount <= 1 && (
+            <div className="knapraekke">
+              <button onClick={act.sletEdit} title="Move only this edit to the Trash. The candidate and its other edits stay (shortcut X).">Delete this edit</button>
+            </div>
+          )}
         </>
       )}
 
@@ -287,7 +293,10 @@ export default function Inspector({
               <h4>Decide</h4>
               <div className="knapraekke">
                 <button className="primaer" onClick={() => act.setRating('godkendt')} title="It is good enough: it becomes a work, and its edits go in the work's Edits folder (shortcut A)">Approve</button>
-                <button className="fare" onClick={() => act.setRating('kasseret')} title="Not good enough: it goes to Discarded with its edits (shortcut X)">Discard</button>
+                <button className="fare" onClick={() => act.setRating('kasseret')} title={erEditFil(row.rel_path) ? 'Not good enough: the candidate goes to Discarded with its edits' : 'Not good enough: it goes to Discarded with its edits (shortcut X)'}>Discard</button>
+                {erEditFil(row.rel_path) && selectedCount <= 1 && (
+                  <button onClick={act.sletEdit} title="Move only this edit to the Trash. The candidate and its other edits stay (shortcut X).">Delete this edit</button>
+                )}
               </div>
             </>
           )}
@@ -327,7 +336,10 @@ export default function Inspector({
 
           <h4>Discard</h4>
           <div className="knapraekke">
-            <button onClick={act.discardWork} title="The original goes to Discarded, and the edits go to the Trash (shortcut X)">Discard work</button>
+            {erEditFil(row.rel_path) && selectedCount <= 1 && (
+              <button onClick={act.sletEdit} title="Move only this edit to the Trash. The original and the other edits stay (shortcut X).">Delete this edit</button>
+            )}
+            <button onClick={act.discardWork} title={erEditFil(row.rel_path) ? 'The original goes to Discarded, and the edits go to the Trash' : 'The original goes to Discarded, and the edits go to the Trash (shortcut X)'}>Discard work</button>
             <button
               onClick={() => invoke('img:openWorkFolder', { versionId: row.version_id }).catch(onError)}
               title="Open the work's folder with Original, Edits, Master and Print files"

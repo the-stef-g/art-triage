@@ -21,6 +21,21 @@ export function fileName(relPath) {
   return relPath.split('/').pop();
 }
 
+// En edit-fil, der kan slettes for sig: en fil i vaerkets Edits, eller en
+// kandidats redigering i Candidate (navnet har en endelse efter foerste
+// bindestreg, som vaerkNavnFra i electron/lib/util.mjs). Hovedprocessen
+// tjekker det igen, foer noget slettes.
+export function erEditFil(relPath) {
+  const rel = String(relPath || '');
+  if (/^Approved\/[^/]+\/Edits\//.test(rel)) return true;
+  if (!rel.startsWith('Candidate/')) return false;
+  const navn = fileName(rel);
+  const stem = navn.includes('.') ? navn.slice(0, navn.lastIndexOf('.')) : navn;
+  const i = stem.indexOf('-');
+  if (i <= 0) return false;
+  return /\p{L}/u.test(stem.slice(0, i).replace(/[\s_.]+$/, ''));
+}
+
 export function folderOf(relPath) {
   const parts = relPath.split('/');
   parts.pop();

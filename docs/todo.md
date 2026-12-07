@@ -4,11 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-- **Én edit-fil kan slettes for sig** (Stef: at kassere en -paint-fil kasserer originalen og de andre edits). I dag er X i Edit altid hele værket: et godkendt værk går gennem *Discard work*, og en kandidat kasseres med alle sine redigeringer. Løsning:
-  - X på en edit-fil (en fil i værkets `Edits`, eller en kandidats redigering ved siden af den i `Candidate`, også i Sort) sletter kun den fil. En dialog viser filen ("Move «Ahl Beach-paint.psd» to the Trash? The original and the other edits stay."), og *Move to Trash* (Enter) lægger den i papirkurven. En edit er lavet ud fra originalen, så den går i papirkurven og ikke i `Discarded`.
-  - Under *This file is* i Edit får en edit-fil knappen **Delete this edit**, der gør det samme.
-  - X på originalen (eller kandidaten selv) og knappen *Discard work* er som i dag: hele værket.
-  Test: X på en -paint-fil i Edits lægger kun den i papirkurven; originalen og de andre edits er der stadig, og værket står stadig i Edit. Det samme for en kandidats redigering.
+Intet lige nu.
 
 ## Venter på en afklaring
 

@@ -99,6 +99,9 @@ describe('fasen foelger af mapperne', () => {
     expect(raekke('Candidate/Ahl/z-tp.cr2').rating).toBe('kandidat');
     expect(raekke('Candidate/Ahl/z-neo.tif').rating).toBe('kandidat');
     expect(fase(2)).toEqual(['Candidate/Ahl/z-neo.tif', 'Candidate/Ahl/z-tp.cr2', 'Candidate/Ahl/z.cr2']);
+    // En redigering kan slettes for sig, kandidaten selv kan ikke.
+    expect(catalog.editTilSletning(raekke('Candidate/Ahl/z-tp.cr2').version_id)).toEqual({ rel: 'Candidate/Ahl/z-tp.cr2' });
+    expect(() => catalog.editTilSletning(z)).toThrow(/Only an edit/);
     // Kan ikke blive master foer den er godkendt.
     expect(() => catalog.masterMaal(raekke('Candidate/Ahl/z-neo.tif').version_id)).toThrow();
     // Godkendt: et vaerk med redigeringerne i Edits.
@@ -109,6 +112,9 @@ describe('fasen foelger af mapperne', () => {
     expect(existsSync(join(root, 'Approved/z/Original/z.cr2'))).toBe(true);
     expect(existsSync(join(root, 'Approved/z/Edits/z-tp.cr2'))).toBe(true);
     expect(existsSync(join(root, 'Approved/z/Edits/z-neo.tif'))).toBe(true);
+    // Godkendt: en fil i Edits kan slettes for sig, originalen kan ikke.
+    expect(catalog.editTilSletning(raekke('Approved/z/Edits/z-neo.tif').version_id)).toEqual({ rel: 'Approved/z/Edits/z-neo.tif' });
+    expect(() => catalog.editTilSletning(raekke('Approved/z/Original/z.cr2').version_id)).toThrow(/Only an edit/);
     const r = alle().filter((x) => x.rel_path.startsWith('Approved/z/'));
     expect(new Set(r.map((x) => x.image_id)).size).toBe(1);
     expect(fase(2).filter((x) => x.startsWith('Candidate/'))).toEqual([]);

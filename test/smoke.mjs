@@ -4,7 +4,7 @@
 import { _electron as electron } from 'playwright-core';
 import { fejlKode } from './smoke-glib.mjs';
 import { writeSync } from 'node:fs';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -613,6 +613,23 @@ try {
   }
   await page.keyboard.press('Control+2');
   await page.waitForSelector('.fase.aktiv:has-text("Edit")', { timeout: 5000 });
+  // X paa én edit-fil laegger kun den i papirkurven: originalen og de andre
+  // edits bliver, og vaerket staar stadig i Edit.
+  {
+    const gh = join(lib, 'Approved', 'Golden Hour');
+    await page.locator('.mappe', { hasText: 'All works' }).click().catch(() => {});
+    const lumi = page.locator('.tile', { has: page.locator('.tile-navn[title$="Golden Hour-denoise-lumi.png"]') });
+    await lumi.first().click();
+    await page.waitForSelector('.inspector button:has-text("Delete this edit")', { timeout: 10000 });
+    await page.keyboard.press('x');
+    await page.waitForSelector('.slet-edit-dialog', { timeout: 10000 });
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => ![...document.querySelectorAll('.tile-navn')].some((e) => (e.title || '').endsWith('Golden Hour-denoise-lumi.png')), null, { timeout: 15000 })
+      .catch(() => { throw new Error('Den slettede edit staar stadig i Edit'); });
+    if (existsSync(join(gh, 'Edits', 'Golden Hour-denoise-lumi.png'))) throw new Error('X slettede ikke edit-filen');
+    if (!existsSync(join(gh, 'Original', 'Golden Hour.png'))) throw new Error('X paa en edit fjernede originalen');
+    if (!existsSync(join(gh, 'Edits', 'Golden Hour-denoise.png'))) throw new Error('X paa en edit fjernede en anden edit');
+  }
   await page.keyboard.press('Control+1');
   await page.waitForSelector('.fase.aktiv:has-text("Sort")', { timeout: 5000 });
 

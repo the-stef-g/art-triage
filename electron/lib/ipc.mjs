@@ -69,6 +69,7 @@ const ARBEJDE = {
   'ser:writeIntro': 'writing texts with Claude',
   'work:discard': 'discarding a work',
   'edit:makeMaster': 'making a master',
+  'edit:slet': 'deleting an edit',
   'edit:send': 'copying to an editor',
   'work:writeTexts': 'writing texts with Claude',
   'work:auto': 'writing texts with Claude',
@@ -1350,6 +1351,15 @@ export class AppSession {
     // beskaeringen, dens -giga-filer og dens printfil. crop:kaede viser foerst
     // hvilke filer det er, saa der kan spoerges.
     handle('crop:kaede', ({ versionId }) => this.requireCatalog().cropKaede(versionId));
+    // Én edit-fil i papirkurven; originalen og de andre edits bliver.
+    handle('edit:slet', async ({ versionId }) => {
+      const catalog = this.requireCatalog();
+      const { rel } = catalog.editTilSletning(versionId);
+      await shell.trashItem(catalog.abs(rel));
+      this.log(`edit: ${rel} to the Trash`);
+      await this.runSync('edit slettet');
+      return { rel };
+    });
     handle('crop:delete', async ({ versionId }) => {
       const catalog = this.requireCatalog();
       const filer = catalog.cropKaede(versionId);
