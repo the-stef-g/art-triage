@@ -44,6 +44,10 @@ export const FARVER = [
   'brown', 'beige', 'black', 'white', 'gold', 'silver',
 ];
 
+// Shoppens kategorier for originaler. En kunde, der soeger paa dem, leder
+// efter en rigtig skulptur eller et maleri, ikke en print af et billede.
+export const KATEGORI_ORD = new Set(['sculpture', 'sculptures', 'painting', 'paintings']);
+
 export const SYSTEM_PROMPT = [
   'You write search keywords for artworks in an online art shop. Customers type these words',
   'in the shop\'s search box when they look for a picture for their wall, so every word must be',
@@ -81,6 +85,8 @@ export const SYSTEM_PROMPT = [
   '- Never horizontal, vertical, square, landscape format or portrait format: the shop lets',
   '  customers filter on the format.',
   '- Never guess a place name, a person, a date or a technique.',
+  '- Never sculpture, sculptures, painting or paintings: they are the shop\'s categories for',
+  '  original works. A picture of a bust or a statue is bust or statue.',
   '- Say nothing you are not sure of. A wrong word is worse than a missing one.',
 ].join('\n');
 
@@ -376,7 +382,7 @@ export class KeywordRunner extends EventEmitter {
     }
     // Retningen (horizontal, vertical, square) saettes ikke: kunden
     // filtrerer paa Format i shoppen, og alle vaerker beskaeres.
-    let entries = res.entries.filter((e) => e.word !== 'grey');
+    let entries = res.entries.filter((e) => e.word !== 'grey' && !KATEGORI_ORD.has(String(e.word).toLowerCase()));
     // Farverne tjekkes mod billedets egne pixels: en farve der kun fylder
     // lidt, fjernes (Clam fik blue og saa turquoise).
     try {

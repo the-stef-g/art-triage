@@ -7,7 +7,7 @@ import {
 } from 'node:fs';
 import { join, dirname, basename, extname, posix } from 'node:path';
 import { printfilNavn, gammelPrintfilNavn } from './printfil.mjs';
-import { FARVER } from './keywords.mjs';
+import { FARVER, KATEGORI_ORD } from './keywords.mjs';
 import { CROP_FORMATS, UNIQUE_CATEGORIES } from './works.mjs';
 
 const FARVE_ORD = new Set(FARVER);
@@ -331,6 +331,16 @@ export class Catalog extends EventEmitter {
     if (!this.getMeta('greyFjernet')) {
       this.db.run("DELETE FROM keywords WHERE word='grey' AND manual=0");
       this.setMeta('greyFjernet', '1');
+    }
+    // Shoppens kategorier for originaler er ikke soegeord: de fjernes én
+    // gang fra alle filer, ogsaa dem Stef selv har lagt paa. Bagefter kan
+    // han selv tilfoeje dem igen.
+    if (!this.getMeta('kategoriOrdFjernet')) {
+      this.db.run(
+        `DELETE FROM keywords WHERE word IN (${[...KATEGORI_ORD].map(() => '?').join(',')})`,
+        ...KATEGORI_ORD
+      );
+      this.setMeta('kategoriOrdFjernet', '1');
     }
     // nature paa naturbilleder, ogsaa dem der fik keywords foer reglen; og
     // den nature appen lagde paa bygninger, fjernes én gang.
@@ -2919,7 +2929,7 @@ export class Catalog extends EventEmitter {
       this.db.run('DELETE FROM keywords WHERE file_id=? AND manual=0', fileId);
       for (const { word, score } of entries) {
         const ord = smaaOrd(word);
-        if (!ord) continue;
+        if (!ord || KATEGORI_ORD.has(ord)) continue;
         this.db.run(
           'INSERT INTO keywords(file_id, word, score, manual) VALUES(?,?,?,0) ON CONFLICT(file_id, word) DO NOTHING',
           fileId, ord, score
@@ -3030,7 +3040,7 @@ export class Catalog extends EventEmitter {
       // Farverne hoerer til det enkelte billede og deles ikke: ellers fik
       // hele Desert Canyon red, fordi to af vaerkerne havde det.
       const faelles = [...antal]
-        .filter(([w, n]) => n >= 2 && n * 2 >= mastre.length && !FARVE_ORD.has(w))
+        .filter(([w, n]) => n >= 2 && n * 2 >= mastre.length && !FARVE_ORD.has(w) && !KATEGORI_ORD.has(w))
         .map(([w]) => w);
       mastre.forEach((m, i) => {
         for (const w of faelles) {

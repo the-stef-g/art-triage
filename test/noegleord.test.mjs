@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { openDatabase } from '../electron/lib/db.mjs';
 import { Catalog } from '../electron/lib/catalog.mjs';
 import { normalize } from '../electron/lib/searchIndex.mjs';
+import { SYSTEM_PROMPT } from '../electron/lib/keywords.mjs';
 
 const MODEL = 'test-model';
 
@@ -187,5 +188,32 @@ describe('noegleordslisten er alfabetisk', () => {
     catalog.addKeyword(b, 'zebra');
     catalog.addKeyword(a, 'anemone');
     expect(catalog.topKeywords(1).map((k) => k.word)).toEqual(['zebra']);
+  });
+});
+
+describe('shoppens kategorier er ikke soegeord', () => {
+  it('sculpture og painting fra Claude gemmes ikke, fjernes én gang og kan tilfoejes af Stef', () => {
+    const a = nytBillede('Import/buste.png');
+    catalog.saveKeywords(a, [
+      { word: 'bust', score: 900 }, { word: 'Sculpture', score: 899 }, { word: 'sculptures', score: 898 },
+      { word: 'painting', score: 897 }, { word: 'paintings', score: 896 },
+    ]);
+    expect(ordFor(a)).toEqual(['bust']);
+    // Ord fra foer, ogsaa Stefs egne, fjernes én gang.
+    for (const [w, m] of [['sculpture', 0], ['painting', 1], ['paintings', 0]]) {
+      catalog.db.run('INSERT INTO keywords(file_id, word, score, manual) VALUES(?,?,800,?)', a, w, m);
+    }
+    catalog.db.run("DELETE FROM meta WHERE key='kategoriOrdFjernet'");
+    catalog._migrate();
+    expect(ordFor(a)).toEqual(['bust']);
+    // Bagefter kan Stef selv lægge ordet paa, og det bliver.
+    catalog.addKeyword(a, 'sculpture');
+    catalog._migrate();
+    expect(ordFor(a).sort()).toEqual(['bust', 'sculpture']);
+  });
+
+  it('prompten forbyder ordene', () => {
+    expect(SYSTEM_PROMPT).toMatch(/Never sculpture, sculptures, painting or paintings/);
+    expect(SYSTEM_PROMPT).toMatch(/bust or statue/);
   });
 });

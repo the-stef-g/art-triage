@@ -271,6 +271,13 @@ export default function Inspector({
               </button>
             ))}
             <button className="lille" onClick={act.editInOther} title="Open the file in another program, without a copy">Other app …</button>
+            <button
+              className="lille vis-i-finder"
+              onClick={act.reveal}
+              title={kandidat ? 'Show this file in Finder, in Candidate where its edits go' : 'Show this file in Finder, in the work\'s folder'}
+            >
+              Show in Finder
+            </button>
           </div>
           {!kandidat && <p className="tom">Mark as edited in{selectedCount > 1 ? ` (all ${selectedCount} selected)` : ''}:</p>}
           {!kandidat && <div className="knapraekke">
@@ -340,12 +347,6 @@ export default function Inspector({
               <button onClick={act.sletEdit} title="Move only this edit to the Trash. The original and the other edits stay (shortcut X).">Delete this edit</button>
             )}
             <button onClick={act.discardWork} title={erEditFil(row.rel_path) ? 'The original goes to Discarded, and the edits go to the Trash' : 'The original goes to Discarded, and the edits go to the Trash (shortcut X)'}>Discard work</button>
-            <button
-              onClick={() => invoke('img:openWorkFolder', { versionId: row.version_id }).catch(onError)}
-              title="Open the work's folder with Original, Edits, Master and Print files"
-            >
-              Show in Finder
-            </button>
           </div>
           </>
           )}
@@ -558,7 +559,7 @@ export default function Inspector({
         </>
       )}
 
-      {/* I Edit staar Show in Finder ved Discard work, og i Product og Shop
+      {/* I Edit staar Show in Finder ved programmerne under Edits, og i Product og Shop
           under shopknapperne i hoejre kolonne. */}
       {fase !== 2 && !shopNode && (
       <div className="knapraekke">

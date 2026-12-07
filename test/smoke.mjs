@@ -609,6 +609,27 @@ try {
   await page.waitForSelector('.inspector button:has-text("Approve")', { timeout: 10000 });
   if (await page.locator('.inspector .rolle-valg').count()) throw new Error('En kandidat i Edit viser Original, Edit og Master');
   await page.screenshot({ path: join(projectRoot, 'smoke-kandidat-edit.png') });
+  // Show in Finder staar ved programmerne under Edits, også for en
+  // kandidat, og viser selve filen. Finder selv kan ikke ses i CI, saa
+  // shell.showItemInFolder fanges.
+  await app.evaluate(({ shell }) => {
+    globalThis.__vist = [];
+    shell.showItemInFolder = (p) => { globalThis.__vist.push(p); };
+  });
+  const finderTjek = async (hvad) => {
+    const knapper = page.locator('.inspector button:has-text("Show in Finder")');
+    if (await knapper.count() !== 1) throw new Error(`${hvad}: ${await knapper.count()} Show in Finder-knapper i Edit, ventede 1`);
+    if (!(await page.locator('.inspector button.vis-i-finder').count())) throw new Error(`${hvad}: Show in Finder staar ikke ved programmerne`);
+    await knapper.click();
+    const vist = await app.evaluate(async () => {
+      for (let i = 0; i < 50 && !globalThis.__vist.length; i++) await new Promise((r) => setTimeout(r, 100));
+      return globalThis.__vist.splice(0);
+    });
+    if (vist.length !== 1) throw new Error(`${hvad}: Show in Finder viste ${JSON.stringify(vist)}`);
+    return vist[0];
+  };
+  const kandidatVist = await finderTjek('Kandidaten');
+  if (!kandidatVist.includes(`${'/'}Candidate${'/'}`) && !kandidatVist.includes('\\Candidate\\')) throw new Error(`Kandidaten viste ${kandidatVist}`);
   // Fra Edit direkte til Crop: Edits liste maa ikke naa frem bagefter og
   // vise Edits billeder i Crop. Crop viser kun filer fra Masters.
   // Som hos Stef (Golden Hour): et vaerk hvis filer ikke staar i traek i
@@ -657,6 +678,8 @@ try {
     const lumi = page.locator('.tile', { has: page.locator('.tile-navn[title$="Golden Hour-denoise-lumi.png"]') });
     await lumi.first().click();
     await page.waitForSelector('.inspector button:has-text("Delete this edit")', { timeout: 10000 });
+    const lumiVist = await finderTjek('Edit-filen');
+    if (!lumiVist.endsWith(join('Approved', 'Golden Hour', 'Edits', 'Golden Hour-denoise-lumi.png'))) throw new Error(`Edit-filen viste ${lumiVist}`);
     await page.keyboard.press('x');
     await page.waitForSelector('.slet-edit-dialog', { timeout: 10000 });
     await page.keyboard.press('Enter');

@@ -407,5 +407,9 @@ describe('serien deler soegeord', () => {
     catalog.removeKeywordFromFiles(info.fileIds, 'desert');
     catalog.synkSerieOrd();
     expect(ord(2)).toEqual(['dune', 'nature']);
+    // Shoppens kategorier deles aldrig, heller ikke Stefs egne.
+    for (const i of [0, 1]) catalog.db.run("INSERT INTO keywords(file_id, word, score, manual) VALUES(?, 'sculpture', 900, 1)", m[i].id);
+    catalog.synkSerieOrd();
+    expect(ord(2)).toEqual(['dune', 'nature']);
   });
 });
