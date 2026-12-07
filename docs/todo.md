@@ -4,7 +4,13 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+- **Søgeord med store bogstaver i shoppen** (Stef). Appens søgeord er små bogstaver (siden 0.68), men i shoppen står de stadig med store. To grunde:
+  1. Når et værk sendes, leder appen efter et tag med samme navn uden at skelne mellem store og små bogstaver. Den finder det gamle tag *Sunset* og bruger det, så produktet får *Sunset* igen. Tags i WooCommerce har ét navn hver (*Sunset* og *sunset* er det samme tag), så det er tagget selv, der skal omdøbes.
+  2. Værker sendt før søgeordene blev små, fik i 0.73.0 deres fingeraftryk fra appen, som den så ud da. Derfor står de som up to date, selvom shoppen har de gamle tags.
+  Løsning:
+  - Når appen sender et værk og finder et tag, der kun adskiller sig ved store og små bogstaver, omdøber den tagget i shoppen til appens ord (*Sunset* bliver *sunset*). Det gælder så alle produkter med det tag på én gang.
+  - En ny knap **Lowercase all tags** i venstre kolonne i Product og Shop (under Update all prints) går alle shoppens produkt-tags igennem og omdøber dem med store bogstaver til små. Det retter alle produkter uden at sende dem igen. Tekster, billeder og priser røres ikke. Knappen siger bagefter, hvor mange tags der blev rettet.
+  Test: et tag *Sunset* i shoppen bliver omdøbt til *sunset*, når et værk med *sunset* sendes; knappen omdøber alle tags med store bogstaver og lader dem med små være.
 
 ## Venter på en afklaring
 
