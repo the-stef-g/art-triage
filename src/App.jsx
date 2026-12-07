@@ -953,6 +953,7 @@ export default function App() {
           act={act}
           fase={filter.fase}
           aendrede={aendrede}
+          shop={shop}
           editVaerker={editVaerker}
         />
         {/* Midterfeltet baerer baade grid'et og forstoerrelsen, saa den

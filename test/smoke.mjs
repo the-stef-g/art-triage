@@ -547,6 +547,42 @@ try {
     await page.locator('.koe-panel .koe-vaerk button', { hasText: 'Remove' }).first().click();
   }
   await page.waitForSelector('.koe-panel', { state: 'detached', timeout: 5000 });
+  // Et vaerk i shoppen, der aendres et andet sted end i vaerkpanelet (her et
+  // soegeord): panelet og Update all changed foelger med uden et nyt klik.
+  // Produktet er falsk og skrives direkte i kataloget; aftrykket passer ikke,
+  // saa vaerket staar som aendret.
+  const { DatabaseSync } = await import('node:sqlite');
+  const katalog = new DatabaseSync(join(lib, '.art-triage', 'katalog.sqlite'));
+  const shopVaerk = await page.evaluate(async () => {
+    const { rows } = await window.artTriage.invoke('img:list', { fase: 5 });
+    return { imageId: rows[0].image_id, fileId: rows[0].file_id };
+  });
+  await page.locator('.tile').first().click();
+  await page.waitForSelector('.produkt-hoejre button:has-text("Send to shop")', { timeout: 10000 });
+  katalog.prepare("UPDATE works SET woo_product_id=999, woo_status='draft', woo_aftryk='gammelt' WHERE image_id=?").run(shopVaerk.imageId);
+  // Det man er i gang med at skrive i beskrivelsen, bliver staaende.
+  const beskrivelse = page.locator('textarea.vaerk-beskrivelse');
+  await beskrivelse.fill('skriver stadig');
+  await page.evaluate((id) => window.artTriage.invoke('kw:add', { fileId: id, word: 'shopord' }), shopVaerk.fileId);
+  await page.waitForSelector('.produkt-hoejre .shop-status.aendret', { timeout: 10000 })
+    .catch(() => { throw new Error('Vaerkpanelet viste ikke, at vaerket er aendret, efter et nyt soegeord'); });
+  if (await beskrivelse.inputValue() !== 'skriver stadig') throw new Error('Beskrivelsen blev nulstillet, da vaerket blev hentet igen');
+  await beskrivelse.fill('');
+  const alle = page.locator('.sidebar button.update-alle');
+  await alle.waitFor({ timeout: 10000 });
+  const alleTekst = await alle.innerText();
+  if (alleTekst !== 'Update all changed (1)') throw new Error(`Knappen hedder «${alleTekst}»`);
+  // Uden noegler til shoppen er den graa og siger hvorfor.
+  if (!(await alle.isDisabled())) throw new Error('Update all changed var aktiv uden noegler til shoppen');
+  if (!/WooCommerce key/.test(await alle.getAttribute('title'))) throw new Error('Update all changed siger ikke, hvorfor den er graa');
+  const ids = await page.evaluate(() => window.artTriage.invoke('shop:aendrede'));
+  if (JSON.stringify(ids) !== JSON.stringify([shopVaerk.imageId])) throw new Error(`shop:aendrede gav ${JSON.stringify(ids)}`);
+  await page.screenshot({ path: join(projectRoot, 'smoke-update-alle.png') });
+  katalog.prepare('UPDATE works SET woo_product_id=NULL, woo_status=NULL, woo_aftryk=NULL WHERE image_id=?').run(shopVaerk.imageId);
+  katalog.close();
+  await page.evaluate((id) => window.artTriage.invoke('kw:remove', { fileId: id, word: 'shopord' }), shopVaerk.fileId);
+  await page.waitForSelector('.produkt-hoejre button:has-text("Send to shop")', { timeout: 10000 });
+  await page.waitForSelector('.sidebar button.update-alle', { state: 'detached', timeout: 10000 });
   await page.locator('.fase', { hasText: 'Sort' }).click();
 
   // Cmd+6 gaar til 6 Shop, ogsaa fra et tekstfelt, og Cmd+1 tilbage.

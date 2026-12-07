@@ -76,6 +76,17 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imageId, row.rating, row.finished, tekstRev]);
 
+  // Naar raekken i gitteret hentes igen (efter enhver aendring i kataloget,
+  // fx et soegeord i Inspector), hentes vaerket ogsaa, saa shopstatus og
+  // Update shop passer. Kun work: det man er i gang med at skrive, bliver.
+  useEffect(() => {
+    let live = true;
+    invoke('work:get', { imageId })
+      .then((w) => { if (live) setWork((cur) => (cur ? w : cur)); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [row]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!work) return null;
 
   // patch bruger databasens feltnavne. Ved en fejl rulles feltet tilbage

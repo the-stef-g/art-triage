@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { invoke, onEvent } from '../api';
+import { koeTilfoej } from '../koe';
 
 // Sidepanelet er navigation: en visning ad gangen. Uden det her skulle
 // man klikke sig ud af fx kandidatlisten, foer man kunne gaa til en
@@ -153,8 +154,26 @@ const FASE_TEKST = {
 
 export default function Sidebar({
   tree, series, topKeywords, filter, setFilter, onMoveTo, onRemoveFromSelected,
-  kwStatus, act, fase = 1, editVaerker = null, aendrede = 0,
+  kwStatus, act, fase = 1, editVaerker = null, aendrede = 0, shop = null,
 }) {
+  // Update all changed: alle aendrede vaerker i shopkoeen paa én gang.
+  // Koeen springer dem over, der allerede venter eller sendes.
+  const [sendAlle, setSendAlle] = useState(null);
+  const sendAendrede = async () => {
+    setSendAlle({ busy: true });
+    try {
+      const ids = await invoke('shop:aendrede');
+      const { lagt } = await koeTilfoej(ids);
+      setSendAlle({ besked: lagt ? `${lagt} work${lagt === 1 ? '' : 's'} put in the shop queue` : 'They are already in the shop queue' });
+    } catch (err) {
+      setSendAlle({ fejl: String(err?.message || err) });
+    }
+  };
+  const sendAlleHvorfor = !shop?.harWoo || !shop?.harWp
+    ? 'Add the WooCommerce key and the WordPress application password under Help'
+    : shop?.formatOk === false
+      ? 'The shop\'s product format has changed since the app was made for it. Sending is locked so no product is damaged.'
+      : aendrede === 0 ? 'Nothing has changed since the works were last sent' : '';
   const visSerie = (id) => setFilter((f) => ({ ...f, ...KUN_EN_VISNING, serieId: id }));
   const visNoegleord = (word) => setFilter((f) => ({ ...f, ...KUN_EN_VISNING, keyword: word }));
 
@@ -222,6 +241,16 @@ export default function Sidebar({
           >
             {filter.kunAendrede ? 'Show all' : 'Show only changed'}
           </button>
+          <button
+            className="lille update-alle"
+            disabled={Boolean(sendAlleHvorfor) || sendAlle?.busy}
+            title={sendAlleHvorfor || 'The changed works go into the shop queue and are sent one at a time'}
+            onClick={sendAendrede}
+          >
+            Update all changed ({aendrede})
+          </button>
+          {sendAlle?.besked && <p className="shop-fremdrift ok" role="status">✓ {sendAlle.besked}</p>}
+          {sendAlle?.fejl && <p className="shop-fremdrift fejl" role="status">✕ {sendAlle.fejl}</p>}
         </section>
       )}
       <PrisSektion />

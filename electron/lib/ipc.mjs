@@ -1558,6 +1558,9 @@ export class AppSession {
     });
     handle('shop:status', () => this.shopStatus());
     handle('shop:koe', () => this.koeTilstand());
+    // Billed-id'erne paa de vaerker i shoppen, der er aendret siden de sidst
+    // blev sendt: Update all changed laegger dem i koeen.
+    handle('shop:aendrede', () => [...this._aendredeVaerker()]);
     handle('shop:koeTilfoej', ({ imageIds, kobl = null }) => this.koeTilfoej(imageIds, { kobl }));
     handle('shop:koeFjern', ({ id }) => this.koeFjern(id));
     handle('shop:koeRyd', () => this.koeRyd());
