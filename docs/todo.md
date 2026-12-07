@@ -14,6 +14,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
   - Edit: Title-feltet vises også for en kandidat. Kandidatens filer i Candidate-mappen omdøbes på samme måde (navnet op til første bindestreg), så titel og filnavn også her er det samme.
 - **Påmindelse om titlen, når der trykkes Master** (Stef). Master åbner en lille dialog: "The work is called «X». Is the title right?" med titlen i et felt. Enter eller *Make master* laver masteren med den titel. Er titlen rettet i feltet, omdøbes værket først (som ellers), og så laves masteren, så den får det nye navn. *Cancel* gør ingenting. Flere valgte værker: dialogen viser titlerne i en liste og spørger én gang.
   Test: Master med en rettet titel giver en master med det nye navn i den omdøbte mappe; Cancel laver ingen master.
+- **Filmstribe i Edit** (Stef). Som i Sort: en stribe under både gitteret og den store visning med Edits billeder i samme rækkefølge som gitteret, det aktive billede markeret og holdt i midten. Klik vælger billedet; pilene går videre i striben, også i den store visning. Kandidater får deres gule markering, som i gitteret. Striben viser det, der står i Edit lige nu (mappe, serie og filtre gælder også her), så den ikke springer ud af fasen.
 
 ## Venter på en afklaring
 
