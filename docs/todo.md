@@ -4,7 +4,13 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+### Canvas edges: den eksporterede fil er svær at finde
+
+Stef: "Allium Sti... jeg kan ikke finde filen ...!?" (efter *Export canvas file* med ✓ og målene).
+
+- *Diagnose:* Filen gemmes i kanter-mappen, ikke i værkets mappe: `~/Claude/Projects/stefg.art/kanter/Allium Stipitatum/print/Allium Stipitatum 1x1 30x30cm canvas.tif`. Beskeden viser kun filnavnet. *Show in Finder* lige under (i værkpanelet) åbner værkets mappe med Original, Edits, Masters og Print files, og *Open folder* i panelet åbner værkets kanter-mappe, ikke `print/`. Ingen af dem viser filen.
+- *Løsning:* Efter eksporten står knappen *Show file* ved beskeden (`shell.showItemInFolder` på filen, ny IPC `kanter:visFil`), og beskeden siger hvor: "in canvas edges › Allium Stipitatum › print". Knappen er der også, når filen fandtes i forvejen.
+- *Test:* Smoke: efter eksporten er der en *Show file*-knap ved beskeden, og `kanter:visFil` kaldes med filens sti (stien tjekkes; Finder åbnes ikke i testen).
 
 ## Venter på en afklaring
 
