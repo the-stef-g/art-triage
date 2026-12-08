@@ -20,7 +20,7 @@ import {
   ClaudeKeywords, KeywordRunner, KEYWORD_MODELS, DEFAULT_KEYWORD_MODEL, THUMB_SIZE } from './keywords.mjs';
 import { UndoManager } from './undo.mjs';
 import { Works } from './works.mjs';
-import { CanvasKanter } from './canvasKanter.mjs';
+import { CanvasKanter, GAMMEL_MAPPE } from './canvasKanter.mjs';
 import { ClaudeWorkTexts, TEXT_IMAGE_SIZE } from './workTexts.mjs';
 import { ShopClient, ShopSync, DEFAULT_SHOP_URL, vaerkAftryk, opgraderAftryk, MAX_TAGS } from './shop.mjs';
 import { debounce, dataDirFor, openFdCount } from './util.mjs';
@@ -383,7 +383,9 @@ export class AppSession {
     this.thumbs.onFailedChange = debounce((failed) => this.broadcast('thumbs', { failed }), 300);
     this.searchIndex = new SearchIndex(this.catalog, MODEL_ID);
     this.works = new Works(this.catalog);
+    this._flytKanterMappe();
     this.kanter = new CanvasKanter({ catalog: this.catalog, works: this.works, indstillinger: this.settings.data.canvasKanter || {} });
+    this._kanterFlytIndhold();
     this._kanterWatch();
     this.undoMgr = new UndoManager(this.catalog, {
       trash: (abs) => shell.trashItem(abs),
@@ -525,6 +527,38 @@ export class AppSession {
   // Mappen med kanterne ligger uden for biblioteket (Claude i Cowork skal
   // kunne naa den), saa den har sin egen watcher: en udvidet fil, der
   // kommer tilbage, tjekkes af sig selv.
+  // 0.83.0: arbejdsmappen til canvas-kanter ligger i biblioteket (Canvas
+  // edges). Stod indstillingen paa den gamle standard, ryddes den, og
+  // indholdet flyttes én gang, naar kanterne er sat op.
+  _flytKanterMappe() {
+    this._kanterFlyt = null;
+    if (this.catalog.getMeta('kanterFlyttet')) return;
+    const nu = this.settings.data.canvasKanter || {};
+    if (nu.mappe && nu.mappe !== GAMMEL_MAPPE) {
+      this.catalog.setMeta('kanterFlyttet', '1');
+      return;
+    }
+    if (nu.mappe) {
+      const { mappe, ...rest } = nu; // eslint-disable-line no-unused-vars
+      this.settings.data.canvasKanter = rest;
+      this.settings.save();
+    }
+    this._kanterFlyt = GAMMEL_MAPPE;
+  }
+
+  _kanterFlytIndhold() {
+    const fra = this._kanterFlyt;
+    this._kanterFlyt = null;
+    if (!fra) return;
+    try {
+      const res = this.kanter.flytFra(fra);
+      this.log(`canvas edges: moved ${fra} to ${this.kanter.mappe} (${res.filer} moved, ${res.eksporter} exports to Print files, ${res.blev} left where they were)`);
+      this.catalog.setMeta('kanterFlyttet', '1');
+    } catch (err) {
+      this.log(`canvas edges: could not move ${fra}: ${err.message}`);
+    }
+  }
+
   _kanterWatch() {
     this._stopKanterWatch();
     if (!this.kanter) return;
@@ -1451,7 +1485,7 @@ export class AppSession {
     });
     handle('kanter:vaelgMappe', async () => {
       const res = await dialog.showOpenDialog(this.win, {
-        title: 'Choose the canvas edges folder (the one Claude in Cowork can reach)',
+        title: 'Choose the canvas edges folder (the one Claude can reach; Canvas edges in the library by default)',
         properties: ['openDirectory', 'createDirectory'],
       });
       if (res.canceled || !res.filePaths.length) return null;
@@ -1500,6 +1534,16 @@ export class AppSession {
       const navne = this.requireKanter().klarListe();
       clipboard.writeText(navne.join('\n'));
       return navne.length;
+    });
+    // Viser en eksporteret canvas-fil i Finder. Kun filer i et vaerks
+    // Print files, som eksporten laver dem.
+    handle('kanter:visFil', ({ fil }) => {
+      const kanter = this.requireKanter();
+      const sti = String(fil || '');
+      const tilladt = kanter.beskaeringer().some((b) => sti.startsWith(`${b.printFiles}/`) || sti.startsWith(`${b.printFiles}\\`));
+      if (!tilladt || !existsSync(sti)) throw new Error('The canvas file is not there any more');
+      shell.showItemInFolder(sti);
+      return true;
     });
     handle('kanter:aabn', async ({ imageId = null, format = null } = {}) => {
       const kanter = this.requireKanter();

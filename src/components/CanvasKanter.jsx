@@ -249,6 +249,7 @@ export function KantEksport({ st, onError }) {
       setBesked({
         ok: !advarsler.length,
         navn: res.fil.split(/[\\/]/).pop(),
+        fil: res.fil,
         tekst: `${res.cm.bredde} × ${res.cm.hoejde} cm${res.kantCm ? ` + ${String(res.kantCm).replace('.', ',')} cm edge` : ', no extra edge'}`
           + ` · ${res.bredde} × ${res.hoejde} px · ${res.dpi} DPI · ${Math.max(1, Math.round(res.bytes / 1e6))} MB`
           + (advarsler.length ? ` · ${advarsler.join(' · ')}` : ''),
@@ -272,16 +273,23 @@ export function KantEksport({ st, onError }) {
           disabled={busy || !valgt || (st.status === 'approved' && !st.canvasMaster)}
           onClick={eksporter}
           title={st.status === 'notNeeded'
-            ? "The crop at this size and 300 DPI, without extra edge, in the work's print folder under the canvas edges folder"
-            : "The front plus the edge on every side at this size and 300 DPI, in the work's print folder under the canvas edges folder"}
+            ? "The crop at this size and 300 DPI, without extra edge, saved in the work's Print files"
+            : "The front plus the edge on every side at this size and 300 DPI, saved in the work's Print files"}
         >
           {busy ? 'Exporting …' : 'Export canvas file'}
         </button>
       </div>
       {besked && (
         <p className={`shop-fremdrift ${besked.ok ? 'ok' : 'fejl'}`} role="status">
-          {besked.ok ? '✓' : '⚠︎'} {besked.navn}<br />{besked.tekst}
+          {besked.ok ? '✓' : '⚠︎'} {besked.navn} in Print files<br />{besked.tekst}
         </p>
+      )}
+      {besked?.fil && (
+        <div className="knapraekke">
+          <button className="lille" onClick={() => invoke('kanter:visFil', { fil: besked.fil }).catch(onError)}>
+            Show file
+          </button>
+        </div>
       )}
     </>
   );

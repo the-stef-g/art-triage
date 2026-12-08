@@ -12,7 +12,7 @@ const CHANNELS = new Set([
   'kw:top', 'kw:forFile', 'kw:add', 'kw:remove', 'kw:removeFromFiles', 'kw:serieOrd',
   'kw:status', 'kw:run', 'kw:stop', 'kw:setModel', 'kw:reanalyse', 'kw:analyseWork',
   'work:get', 'work:save', 'work:omdoebPlan', 'work:formaterFra', 'work:saetFormatFra', 'work:goerTilOriginal', 'work:navne', 'work:flytTil', 'work:egetVaerk', 'work:omdoeb', 'work:setCrop', 'work:writeTexts', 'work:pickVideo',
-  'shop:status', 'shop:koe', 'kanter:oversigt', 'kanter:mangler', 'kanter:vaerk', 'kanter:indstillinger', 'kanter:vaelgMappe', 'kanter:forbered', 'kanter:tjek', 'kanter:preview', 'kanter:godkend', 'kanter:afvis', 'kanter:eksporter', 'kanter:kopierKlar', 'kanter:aabn',
+  'shop:status', 'shop:koe', 'kanter:oversigt', 'kanter:mangler', 'kanter:vaerk', 'kanter:visFil', 'kanter:indstillinger', 'kanter:vaelgMappe', 'kanter:forbered', 'kanter:tjek', 'kanter:preview', 'kanter:godkend', 'kanter:afvis', 'kanter:eksporter', 'kanter:kopierKlar', 'kanter:aabn',
   'shop:aendrede', 'shop:koeTilfoej', 'shop:koeFjern', 'shop:koeRyd', 'shop:send', 'shop:publish', 'shop:remove', 'shop:updateAllPrints', 'shop:updateTexts', 'shop:smaaTags', 'shop:checkFormat',
   'thumbs:status', 'thumbs:retry',
   'search:status', 'app:counts', 'app:undo', 'app:redo',

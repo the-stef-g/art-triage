@@ -437,9 +437,12 @@ try {
   await page.locator('.kant-sektion-panel select').selectOption('30x30');
   await page.locator('.kant-sektion-panel button', { hasText: 'Export canvas file' }).click();
   await page.waitForSelector('.kant-sektion-panel .shop-fremdrift', { timeout: 30000 });
-  if (!existsSync(join(kantDir, 'print', 'blaa 1x1 30x30cm canvas.tif'))) {
-    throw new Error(`Canvas-filen blev ikke eksporteret: ${readdirSync(join(kantDir, 'print'))}`);
+  const pf = join(lib, 'Approved', 'blaa', 'Print files');
+  if (!existsSync(join(pf, 'blaa 1x1 30x30cm canvas.tif'))) {
+    throw new Error(`Canvas-filen blev ikke eksporteret til Print files: ${readdirSync(pf)}`);
   }
+  if (existsSync(join(kantDir, 'print'))) throw new Error('Der er stadig en print-mappe i Canvas edges');
+  await page.waitForSelector('.kant-sektion-panel button:has-text("Show file")', { timeout: 5000 });
   const maalTekst = await page.locator('.kant-sektion-panel .shop-fremdrift').textContent();
   if (!/30 × 30 cm \+ 4 cm edge · \d+ × \d+ px · \d+ DPI/.test(maalTekst)) throw new Error(`Maalene staar ikke efter eksporten: ${maalTekst}`);
   await page.screenshot({ path: join(projectRoot, 'smoke-kanter.png') });
@@ -459,7 +462,7 @@ try {
   await linje11.locator('select').selectOption('50x50');
   await linje11.locator('button', { hasText: 'Export canvas file' }).click();
   await linje11.locator('.shop-fremdrift').waitFor({ timeout: 30000 });
-  const udenKant = join(kantDir, 'print', 'blaa 1x1 50x50cm canvas.tif');
+  const udenKant = join(pf, 'blaa 1x1 50x50cm canvas.tif');
   if (!existsSync(udenKant)) throw new Error('Det grafiske vaerk blev ikke eksporteret');
   const um = await sharp(udenKant).metadata();
   if (um.width !== um.height) throw new Error(`Eksporten uden kant er ${um.width} x ${um.height}`);

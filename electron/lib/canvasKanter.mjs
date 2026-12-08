@@ -10,7 +10,7 @@
 // Kanterne laves én gang pr. beskaering, til den mindste canvas-stoerrelse i
 // formatet, hvor kanten fylder mest. Stoerre lærreder bruger en smallere del.
 import {
-  existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
+  cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
@@ -26,7 +26,12 @@ export const AFVIGELSE_GRAENSE = 10;
 // Prodigis graense for en fil.
 export const PRODIGI_MAKS_BYTES = 300 * 1000 * 1000;
 // ART_TRIAGE_KANTER: en anden standardmappe (tests).
-export const STANDARD_MAPPE = process.env.ART_TRIAGE_KANTER || join(homedir(), 'Claude', 'Projects', 'stefg.art', 'kanter');
+// Arbejdsmappen til Firefly ligger i biblioteket (og skannes ikke, se
+// IGNORED_DIRS). ART_TRIAGE_KANTER er til testene.
+export const MAPPENAVN = 'Canvas edges';
+export const standardMappe = (root) => process.env.ART_TRIAGE_KANTER || (root ? join(root, MAPPENAVN) : null);
+// Den gamle standard (foer 0.83.0), uden for biblioteket.
+export const GAMMEL_MAPPE = join(homedir(), 'Claude', 'Projects', 'stefg.art', 'kanter');
 
 export const STATUSSER = ['missing', 'ready', 'review', 'approved'];
 // notNeeded: vaerket er ikke et fotografi. Stef har selv lavet grafiske
@@ -359,7 +364,8 @@ export class CanvasKanter {
   }
 
   saet({ mappe, kantCm, margenCm } = {}) {
-    this.mappe = mappe || STANDARD_MAPPE;
+    this.mappe = mappe || standardMappe(this.catalog?.root) || GAMMEL_MAPPE;
+    this.egenMappe = Boolean(mappe);
     this.kantCm = Number(kantCm) > 0 ? Number(kantCm) : KANT_CM;
     this.margenCm = Number(margenCm) >= 0 ? Number(margenCm) : MARGEN_CM;
   }
@@ -416,6 +422,7 @@ export class CanvasKanter {
           crop: this.catalog.abs(f.rel_path), cropMtime: f.mtime, rotation: f.rotation || 0,
           gigaer: d.forstoerrelser.map((g) => this.catalog.abs(g.rel_path)),
           mappe, input: join(mappe, navne.input), expanded: join(mappe, navne.expanded),
+          printFiles: join(this.catalog.root, 'Approved', d.work, 'Print files'),
           canvasMaster: join(this.catalog.root, 'Approved', d.work, 'Print files', canvasMasterNavn(d.base, format)),
         });
       }
@@ -614,7 +621,7 @@ export class CanvasKanter {
     const b = this._find(imageId, format);
     const st = canvasStoerrelser(format).find((x) => x.bredde === stoerrelse.bredde && x.hoejde === stoerrelse.hoejde);
     if (!st) throw new Error(`${stoerrelse.bredde} × ${stoerrelse.hoejde} cm is not a canvas size in ${format}`);
-    const ud = join(b.mappe, 'print', eksportNavn(b.titel, format, st));
+    const ud = join(b.printFiles, eksportNavn(b.titel, format, st));
     if (!b.foto) {
       const pm = await this._printmaster(b);
       return { ...(await eksporterUdenKant({ printmaster: pm, stoerrelse: st, ud })), fil: ud };
@@ -631,6 +638,77 @@ export class CanvasKanter {
   // Navnene paa dem, der venter paa Claude, én pr. linje.
   klarListe() {
     return this.oversigt().liste.filter((x) => x.status === 'ready' && !x.fejl).map((x) => x.navn);
+  }
+
+  // Flytter den gamle arbejdsmappe (fra) ind i den nuvaerende. Mapper der
+  // findes begge steder, flettes fil for fil; en fil der findes begge
+  // steder, bliver i den gamle. Eksporterne i <Titel>/print/ hoerer til i
+  // vaerkets Print files og flyttes dertil, naar vaerket findes.
+  // Returnerer { filer, eksporter, blev }.
+  flytFra(fra) {
+    const ud = { filer: 0, eksporter: 0, blev: 0 };
+    if (!fra || !existsSync(fra) || fra === this.mappe) return ud;
+    const printFiles = new Map();
+    try {
+      for (const b of this.beskaeringer()) printFiles.set(b.titel, b.printFiles);
+    } catch { /* uden katalog: eksporterne bliver */ }
+    const flyt = (src, dst) => {
+      if (existsSync(dst)) return false;
+      mkdirSync(join(dst, '..'), { recursive: true });
+      try {
+        renameSync(src, dst);
+      } catch (err) {
+        if (err.code !== 'EXDEV') throw err;
+        cpSync(src, dst, { recursive: true, preserveTimestamps: true });
+        rmSync(src, { recursive: true, force: true });
+      }
+      return true;
+    };
+    const flet = (src, dst) => {
+      for (const d of readdirSync(src, { withFileTypes: true })) {
+        const a = join(src, d.name);
+        const b = join(dst, d.name);
+        if (d.isDirectory()) {
+          if (!existsSync(b)) {
+            flyt(a, b);
+            ud.filer += 1;
+          } else {
+            flet(a, b);
+          }
+        } else if (flyt(a, b)) {
+          ud.filer += 1;
+        } else {
+          ud.blev += 1;
+        }
+      }
+      try { rmdirSync(src); } catch { /* ikke tom */ }
+    };
+    for (const d of readdirSync(fra, { withFileTypes: true })) {
+      const src = join(fra, d.name);
+      if (d.isDirectory()) {
+        const print = join(src, 'print');
+        const pf = printFiles.get(d.name);
+        if (existsSync(print) && pf) {
+          for (const f of readdirSync(print)) {
+            if (flyt(join(print, f), join(pf, f))) ud.eksporter += 1;
+            else ud.blev += 1;
+          }
+          try { rmdirSync(print); } catch { /* ikke tom */ }
+        }
+        const dst = join(this.mappe, d.name);
+        if (!existsSync(dst)) {
+          if (existsSync(src)) { flyt(src, dst); ud.filer += 1; }
+        } else {
+          flet(src, dst);
+        }
+      } else if (flyt(src, join(this.mappe, d.name))) {
+        ud.filer += 1;
+      } else {
+        ud.blev += 1;
+      }
+    }
+    try { rmdirSync(fra); } catch { /* ikke tom */ }
+    return ud;
   }
 
   // Til tests og fejlsoegning: job.json for et vaerk.

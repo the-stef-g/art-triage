@@ -66,7 +66,8 @@ export async function mapGraense(liste, graense, fn) {
 
 // "Print files" er produktionsfilerne i et vaerks arbejdsmappe, ikke billeder
 // der skal sorteres.
-export const IGNORED_DIRS = new Set(['.art-triage', '.billedflow', 'node_modules', 'Print files']);
+// Canvas edges er arbejdsmappen til Firefly (canvasKanter.mjs).
+export const IGNORED_DIRS = new Set(['.art-triage', '.billedflow', 'node_modules', 'Print files', 'Canvas edges']);
 
 // Hvor katalogdata ligger ved siden af billederne.
 //

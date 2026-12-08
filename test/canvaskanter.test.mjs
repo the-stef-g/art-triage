@@ -1,7 +1,7 @@
 // Canvas-kanter (Stefs spec 1.0): kantbredden, statusserne, tjekket af den
 // udvidede fil, canvas-masteren og eksporten.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, utimesSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, utimesSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import sharp from 'sharp';
@@ -9,7 +9,7 @@ import { openDatabase } from '../electron/lib/db.mjs';
 import { Catalog } from '../electron/lib/catalog.mjs';
 import { Works } from '../electron/lib/works.mjs';
 import {
-  CanvasKanter, kantPx, mindsteCanvasCm, canvasStoerrelser, inputKant, formatX, filnavne, KANT_CM, eksporterCanvas, eksporterUdenKant,
+  CanvasKanter, kantPx, mindsteCanvasCm, canvasStoerrelser, inputKant, formatX, filnavne, KANT_CM, eksporterCanvas, eksporterUdenKant, MAPPENAVN,
 } from '../electron/lib/canvasKanter.mjs';
 import { naesteTilGodkendelse } from '../src/kantNav.js';
 import { PRISLISTE } from '../electron/lib/prisliste.mjs';
@@ -160,7 +160,7 @@ describe('fra input til canvas-master', () => {
 
     // Eksport: forsiden plus 4 cm pr. side ved 60 x 40 cm.
     const ex = await kanter.eksporter(st.imageId, '3:2', { bredde: 60, hoejde: 40 });
-    expect(ex.fil).toBe(join(mappe, 'Wet Red', 'print', 'Wet Red 3x2 60x40cm canvas.tif'));
+    expect(ex.fil).toBe(join(root, 'Approved', 'Wet Red', 'Print files', 'Wet Red 3x2 60x40cm canvas.tif'));
     const e = Math.round((200 / 40) * 4);
     expect(ex.kant).toBe(e);
     const em = await sharp(ex.fil).metadata();
@@ -309,7 +309,7 @@ describe('kun fotografier', () => {
     expect(kanter.klarListe()).toEqual([]);
     expect(() => kanter.afvis(id, '3:2')).toThrow(/not a photograph/);
     const ex = await kanter.eksporter(id, '3:2', { bredde: 60, hoejde: 40 });
-    expect(ex.fil).toBe(join(mappe, 'Wet Red', 'print', 'Wet Red 3x2 60x40cm canvas.tif'));
+    expect(ex.fil).toBe(join(root, 'Approved', 'Wet Red', 'Print files', 'Wet Red 3x2 60x40cm canvas.tif'));
     const m = await sharp(ex.fil).metadata();
     expect([m.width, m.height, m.depth, m.space]).toEqual([300, 200, 'uchar', 'srgb']);
     expect(ex.kant).toBe(0);
@@ -387,5 +387,56 @@ describe('eksporten i stoerrelsens oploesning', () => {
     await sharp({ create: { width: 1500, height: 1500, channels: 3, background: { r: 20, g: 90, b: 200 } } }).tiff().toFile(pm);
     const u2 = await eksporterUdenKant({ printmaster: { fil: pm, rotation: 0, bredde: 1500, hoejde: 1500 }, stoerrelse: { bredde: 30, hoejde: 30 }, ud: join(root, 'ud', 'g.tif'), dpi: 100 });
     expect([u2.bredde, u2.hoejde, u2.dpi, u2.lavOpl]).toEqual([Math.round((30 * 100) / 2.54), Math.round((30 * 100) / 2.54), 100, false]);
+  });
+});
+
+describe('arbejdsmappen i biblioteket', () => {
+  it('standarden er Canvas edges i biblioteket, og den skannes ikke', () => {
+    const k = new CanvasKanter({ catalog, works });
+    if (!process.env.ART_TRIAGE_KANTER) expect(k.mappe).toBe(join(root, MAPPENAVN));
+    // Et bibliotek uden mappestruktur skanner alt, men ikke Canvas edges.
+    const r2 = mkdtempSync(join(tmpdir(), 'sga-kanter-skan-'));
+    try {
+      mkdirSync(join(r2, MAPPENAVN, 'Wet Red'), { recursive: true });
+      writeFileSync(join(r2, MAPPENAVN, 'Wet Red', 'Wet Red 3x2 input.jpg'), 'x');
+      writeFileSync(join(r2, 'et billede.jpg'), 'x');
+      const c2 = new Catalog(db, r2);
+      c2.sync();
+      const stier = c2.listVersions({ visKasserede: true }).map((r) => r.rel_path);
+      expect(stier).toContain('et billede.jpg');
+      expect(stier.some((x) => x.startsWith(MAPPENAVN))).toBe(false);
+    } finally {
+      rmSync(r2, { recursive: true, force: true });
+    }
+  });
+
+  it('den gamle mappe flyttes ind: arbejdsfilerne til Canvas edges, eksporterne til Print files', async () => {
+    const gammel = join(root, 'gammel-kanter');
+    await kanter.forbered();
+    await udvid(kanter.oversigt().liste[0]);
+    await kanter.tjek();
+    // Hele den nuvaerende mappe er "den gamle", og en ny mappe tager over.
+    renameSync(mappe, gammel);
+    mkdirSync(join(gammel, 'Wet Red', 'print'), { recursive: true });
+    writeFileSync(join(gammel, 'Wet Red', 'print', 'Wet Red 3x2 60x40 canvas.tif'), 'gammel eksport');
+    mkdirSync(join(gammel, 'Wet Red', 'rejected'), { recursive: true });
+    writeFileSync(join(gammel, 'Wet Red', 'rejected', 'x.png'), 'r');
+    writeFileSync(join(gammel, 'Ukendt vaerk.txt'), 'u');
+    const ny = join(root, MAPPENAVN);
+    const k = new CanvasKanter({ catalog, works, indstillinger: { mappe: ny } });
+    // En fil der allerede ligger i den nye, bliver i den gamle.
+    mkdirSync(join(ny, 'Wet Red'), { recursive: true });
+    writeFileSync(join(ny, 'Wet Red', 'job.json'), '{}');
+    const res = k.flytFra(gammel);
+    expect(res.eksporter).toBe(1);
+    expect(res.blev).toBe(1);
+    expect(existsSync(join(root, 'Approved', 'Wet Red', 'Print files', 'Wet Red 3x2 60x40 canvas.tif'))).toBe(true);
+    expect(readdirSync(join(ny, 'Wet Red')).sort()).toEqual(['Wet Red 3x2 expanded.png', 'Wet Red 3x2 input.jpg', 'job.json', 'rejected']);
+    expect(existsSync(join(ny, 'Ukendt vaerk.txt'))).toBe(true);
+    expect(readdirSync(join(gammel, 'Wet Red'))).toEqual(['job.json']);
+    // Status foelger med: filerne har deres tider, saa den er stadig Needs review.
+    expect(k.oversigt().liste[0].status).toBe('review');
+    // Anden gang er der intet at flytte.
+    expect(k.flytFra(join(root, 'findes-ikke'))).toEqual({ filer: 0, eksporter: 0, blev: 0 });
   });
 });
