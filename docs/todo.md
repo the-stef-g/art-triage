@@ -4,13 +4,21 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-### Canvas edges: den eksporterede fil er svær at finde
+### Canvas edges: filerne samles i biblioteket, på engelsk
 
-Stef: "Allium Sti... jeg kan ikke finde filen ...!?" (efter *Export canvas file* med ✓ og målene).
+Stef: "Allium Sti... jeg kan ikke finde filen ...!?", og efter forklaringen: "ja, læg dem i Print files. Burde Kanter mappen ikke også ligge i Stef G Art mappen, i stedet at sprede det ud over det hele. Og husk, at det skal være på engelsk."
 
-- *Diagnose:* Filen gemmes i kanter-mappen, ikke i værkets mappe: `~/Claude/Projects/stefg.art/kanter/Allium Stipitatum/print/Allium Stipitatum 1x1 30x30cm canvas.tif`. Beskeden viser kun filnavnet. *Show in Finder* lige under (i værkpanelet) åbner værkets mappe med Original, Edits, Masters og Print files, og *Open folder* i panelet åbner værkets kanter-mappe, ikke `print/`. Ingen af dem viser filen.
-- *Løsning:* Efter eksporten står knappen *Show file* ved beskeden (`shell.showItemInFolder` på filen, ny IPC `kanter:visFil`), og beskeden siger hvor: "in canvas edges › Allium Stipitatum › print". Knappen er der også, når filen fandtes i forvejen.
-- *Test:* Smoke: efter eksporten er der en *Show file*-knap ved beskeden, og `kanter:visFil` kaldes med filens sti (stien tjekkes; Finder åbnes ikke i testen).
+- *Diagnose:*
+  - Eksporten gemmes i `~/Claude/Projects/stefg.art/kanter/<Titel>/print/` (specifikationens punkt 8), ikke i værkets `Print files`, hvor printfilen og canvas-masteren ligger. Beskeden viser kun filnavnet, og *Show in Finder* åbner værkets mappe.
+  - Arbejdsmappen til Firefly ligger uden for biblioteket (`STANDARD_MAPPE` i `canvasKanter.mjs`) og hedder `kanter`, på dansk.
+- *Løsning:*
+  1. *Export canvas file* gemmer i værkets `Print files`: `Approved/<værk>/Print files/<Titel> 1x1 30x30cm canvas.tif`. `print/`-undermappen bruges ikke mere. Beskeden får en *Show file*-knap (`shell.showItemInFolder`, ny IPC `kanter:visFil`).
+  2. Arbejdsmappen ligger i biblioteket og hedder **`Canvas edges`**: `<bibliotek>/Canvas edges/<Titel>/` med input, expanded, `job.json` og `rejected/`. `Canvas edges` kommer i `IGNORED_DIRS` (`util.mjs`), så den aldrig bliver skannet, heller ikke uden mappestruktur. Indstillingen *Folder* bliver, men standarden er bibliotekets mappe.
+  3. Flytning én gang (meta `kanterFlyttet`), når biblioteket åbnes: står indstillingen på den gamle standard eller er tom, flyttes indholdet af `~/Claude/Projects/stefg.art/kanter/` til `<bibliotek>/Canvas edges/` (mappe for mappe; en mappe der findes begge steder, flettes fil for fil, og en fil der findes begge steder, bliver i den gamle). Filer i `<Titel>/print/` flyttes til værkets `Print files`, når værket kan findes, ellers bliver de. Indstillingen ryddes, så standarden gælder. En mappe Stef selv har valgt, røres ikke. Bagefter står der i loggen, hvad der er flyttet.
+  4. Tekster: README og panelets tekster siger `Canvas edges`-mappen i biblioteket, og at Claude skal have adgang til den (den nye sti).
+- *Test:*
+  - Vitest: eksporten ligger i `Print files` med navnet med cm; standardmappen er `<bibliotek>/Canvas edges`; flytningen flytter input, expanded, job.json og rejected, lægger `print/`-filer i `Print files`, rører ikke en selvvalgt mappe, og kører kun én gang; `Canvas edges` skannes ikke (en jpg dér bliver ikke et billede).
+  - Smoke: eksport gemmer i `Print files`, *Show file*-knappen er der, og der er ingen `kanter`-mappe.
 
 ## Venter på en afklaring
 
