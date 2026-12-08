@@ -1672,7 +1672,12 @@ export class AppSession {
 
     // Vaerket: tekster og shop-felter pr. billede (docs/plan-shop.md).
     handle('work:get', ({ imageId }) => this._medShop(this.requireWorks().get(imageId)));
-    handle('work:save', ({ imageId, patch }) => this._medShop(this.requireWorks().save(imageId, patch)));
+    handle('work:save', ({ imageId, patch }) => {
+      const ud = this._medShop(this.requireWorks().save(imageId, patch));
+      // Kategorien afgoer, om vaerket faar canvas-kanter (kun fotografier).
+      if (patch && 'category' in patch) this.broadcast('kanter');
+      return ud;
+    });
     // Ny titel: hvad der vil blive omdoebt, og selve omdoebningen.
     // Crop: formater der er slaaet fra for et vaerk.
     handle('work:formaterFra', ({ imageId }) => this.requireWorks().formaterFra(imageId));

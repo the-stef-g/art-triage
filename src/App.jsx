@@ -122,6 +122,8 @@ export default function App() {
   activeRef.current = active;
   const columnsRef = useRef(4);
   const modalOpenRef = useRef(false);
+  // Canvas-kanternes taster i 4 Print; panelet saetter den.
+  const kantTasterRef = useRef(null);
   modalOpenRef.current = Boolean(modal) || Boolean(masterSpoerg);
   const showPreviewRef = useRef(false);
   showPreviewRef.current = showPreview;
@@ -513,6 +515,16 @@ export default function App() {
 
   // ---------- Handlinger ----------
 
+  // Vaelg én beskaering/version (fra Canvas edges): den bliver aktiv og
+  // den eneste markerede.
+  const vaelgVersion = (vid) => {
+    const i = rows.findIndex((r) => r.version_id === vid);
+    if (i < 0) return;
+    ankerRef.current = i;
+    setActive(vid);
+    setSelected([vid]);
+  };
+
   const act = {
     chooseLibrary: async () => {
       try {
@@ -780,6 +792,13 @@ export default function App() {
         return;
       }
       if (iFelt) return;
+      // 4 Print: A, R og pilene paa en beskaering hvis canvas-kanter skal
+      // godkendes (panelet afgoer det og svarer true, naar tasten er brugt).
+      if (filterRef.current.fase === 4 && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
+        && kantTasterRef.current?.(e.key)) {
+        e.preventDefault();
+        return;
+      }
       const rs = rowsRef.current;
       const sel = selectedRef.current;
       const idx = rs.findIndex((r) => r.version_id === activeRef.current);
@@ -891,8 +910,6 @@ export default function App() {
           if (fase === 3 && !e.metaKey && !e.ctrlKey && idx >= 0) skiftStakRef.current(rs[idx].image_id);
           break;
         // [ og ] er svaere at ramme paa et dansk tastatur, saa L og R gør det samme.
-        case '[': case 'l': if (!e.metaKey && !e.ctrlKey) act.rotate(-90); break;
-        case ']': case 'r': if (!e.metaKey && !e.ctrlKey) act.rotate(90); break;
         case ' ': e.preventDefault(); if (idx >= 0) setShowPreview((p) => !p); break;
         // Foerste Escape forlader multi-select og beholder det aktive
         // billede, saa pilene fortsaetter derfra. Anden Escape rydder.
@@ -991,13 +1008,7 @@ export default function App() {
               thumbRev={thumbRev}
               dataRev={dataRev}
               foer={(
-                <CanvasKanterSektion
-                  onVaelg={(vid) => {
-                    if (!rows.some((r) => r.version_id === vid)) return;
-                    setActive(vid);
-                    setSelected([vid]);
-                  }}
-                />
+                <CanvasKanterSektion onVaelg={vaelgVersion} />
               )}
             />
           ) : (
@@ -1087,6 +1098,8 @@ export default function App() {
           shopNode={produktLayout ? shopNode : null}
           cropNode={cropLayout ? cropNode : null}
           formatAntal={filter.fase === 4 ? FORMAT_ORDEN.map((f) => [f, rows.filter((r) => r.crop === f).length]) : null}
+          onVaelgVersion={vaelgVersion}
+          kantTasterRef={kantTasterRef}
           onVaelgFormat={(f) => {
             // Print: alle beskaeringer i formatet, saa de kan sendes til
             // Gigapixel paa én gang med samme indstilling.

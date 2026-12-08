@@ -28,9 +28,17 @@ export const PRODIGI_MAKS_BYTES = 300 * 1000 * 1000;
 export const STANDARD_MAPPE = process.env.ART_TRIAGE_KANTER || join(homedir(), 'Claude', 'Projects', 'stefg.art', 'kanter');
 
 export const STATUSSER = ['missing', 'ready', 'review', 'approved'];
+// notNeeded: vaerket er ikke et fotografi. Stef har selv lavet grafiske
+// vaerker med plads til ombukningen, saa de faar ingen AI-kant og taeller
+// ikke med i STATUSSER.
 export const STATUS_NAVN = {
-  missing: 'Missing', ready: 'Ready for AI', review: 'Needs review', approved: 'Approved',
+  missing: 'Missing', ready: 'Ready for AI', review: 'Needs review', approved: 'Approved', notNeeded: 'Not needed',
 };
+// Kun vaerker i denne kategori faar canvas-kanter.
+export const KANT_KATEGORI = 'Photography';
+// Mangler kanten hoejst saa meget ved eksport, fyldes resten ud med de
+// yderste pixels: det stykke ligger paa bagsiden af blindrammen.
+export const UDFYLD_MAKS_CM = 0.1;
 
 // "3:2" -> "3x2" (filnavne og listen til Claude), "3-2" (appens egne filer).
 export const formatX = (format) => String(format).replace(':', 'x');
@@ -60,11 +68,13 @@ export function mindsteCanvasCm(format, liste = PRISLISTE) {
 }
 
 // Kantens bredde i px pr. side: kort side i px x kant-cm / korteste side i
-// cm af lærredet. Uden lærred (et format uden canvas) er der ingen kant.
+// cm af lærredet, rundet op, saa kanten aldrig er for smal (341,33 bliver
+// 342). Uden lærred (et format uden canvas) er der ingen kant.
 export function kantPx(kortSidePx, stoerrelseCm, kantCm = KANT_CM) {
   if (!stoerrelseCm) return null;
   const kortCm = Math.min(stoerrelseCm.bredde, stoerrelseCm.hoejde);
-  return Math.round((kortSidePx * kantCm) / kortCm);
+  // En lille tolerance, saa et regnestykke der gaar op, ikke rundes et px op.
+  return Math.ceil((kortSidePx * kantCm) / kortCm - 1e-9);
 }
 
 export function inputKant(input, format, kantCm = KANT_CM, liste = PRISLISTE) {
@@ -236,20 +246,56 @@ export async function eksporterCanvas({
   const kortCm = Math.min(stoerrelse.bredde, stoerrelse.hoejde);
   const pxPrCm = Math.min(W, H) / kortCm;
   const e = Math.round(pxPrCm * (kantCm + margenCm));
-  if (e > Math.min(kantX, kantY)) {
+  // Mangler kanten hoejst 1 mm (afrunding), tages hele kanten, og resten
+  // fyldes ud ved at gentage de yderste pixels.
+  const tagX = Math.min(e, kantX);
+  const tagY = Math.min(e, kantY);
+  const udfyldX = e - tagX;
+  const udfyldY = e - tagY;
+  if (Math.max(udfyldX, udfyldY) > pxPrCm * UDFYLD_MAKS_CM + 1e-9) {
     throw new Error(`The edges are too narrow for ${stoerrelse.bredde} × ${stoerrelse.hoejde} cm`);
   }
   mkdirSync(join(ud, '..'), { recursive: true });
   const tmp = `${ud}.tmp`;
-  const info = await sharp(master, { limitInputPixels: false })
-    .extract({ left: kantX - e, top: kantY - e, width: W + 2 * e, height: H + 2 * e })
+  let pipe = sharp(master, { limitInputPixels: false })
+    .extract({ left: kantX - tagX, top: kantY - tagY, width: W + 2 * tagX, height: H + 2 * tagY });
+  if (udfyldX || udfyldY) {
+    pipe = sharp(await pipe.tiff({ compression: 'lzw' }).toBuffer(), { limitInputPixels: false })
+      .extend({ left: udfyldX, right: udfyldX, top: udfyldY, bottom: udfyldY, extendWith: 'copy' });
+  }
+  const info = await pipe
     .toColourspace('srgb')
     .withMetadata({ density: pxPrCm * 2.54 })
     .tiff({ compression: 'lzw', xres: pxPrCm * 10, yres: pxPrCm * 10, resolutionUnit: 'cm' })
     .toFile(tmp);
   renameSync(tmp, ud);
   const bytes = statSync(ud).size;
-  return { bredde: info.width, hoejde: info.height, kant: e, bytes, forStor: bytes > PRODIGI_MAKS_BYTES };
+  return {
+    bredde: info.width, hoejde: info.height, kant: e, udfyldt: Math.max(udfyldX, udfyldY), bytes, forStor: bytes > PRODIGI_MAKS_BYTES,
+  };
+}
+
+// Eksport uden ekstra kant (vaerker der ikke er fotografier): printmasteren
+// som den er, 8-bit sRGB TIFF, maerket med oploesningen ved stoerrelsen.
+// Prodigis image wrap bruger de yderste 4 cm som side.
+export async function eksporterUdenKant({ printmaster, stoerrelse, ud }) {
+  const sharp = await sharpMod();
+  const { bredde: W, hoejde: H } = printmaster;
+  const pxPrCm = Math.min(W, H) / Math.min(stoerrelse.bredde, stoerrelse.hoejde);
+  mkdirSync(join(ud, '..'), { recursive: true });
+  const tmp = `${ud}.tmp`;
+  try {
+    const info = await (await vist(sharp, printmaster.fil, printmaster.rotation)).removeAlpha()
+      .toColourspace('srgb')
+      .withMetadata({ density: pxPrCm * 2.54 })
+      .tiff({ compression: 'lzw', xres: pxPrCm * 10, yres: pxPrCm * 10, resolutionUnit: 'cm' })
+      .toFile(tmp);
+    renameSync(tmp, ud);
+    const bytes = statSync(ud).size;
+    return { bredde: info.width, hoejde: info.height, kant: 0, udfyldt: 0, bytes, forStor: bytes > PRODIGI_MAKS_BYTES };
+  } finally {
+    rmSync(tmp, { force: true });
+  }
 }
 
 // Flytter en fil til <mappe>/rejected/ med tidspunktet i navnet, saa
@@ -339,6 +385,7 @@ export class CanvasKanter {
         const navne = filnavne(titel, format);
         ud.push({
           imageId, titel, format, versionId, base: d.base, vaerkMappe: d.work,
+          foto: work.category === KANT_KATEGORI,
           crop: this.catalog.abs(f.rel_path), cropMtime: f.mtime, rotation: f.rotation || 0,
           gigaer: d.forstoerrelser.map((g) => this.catalog.abs(g.rel_path)),
           mappe, input: join(mappe, navne.input), expanded: join(mappe, navne.expanded),
@@ -351,6 +398,13 @@ export class CanvasKanter {
 
   // Status for én beskaering ud fra filerne og det gemte.
   _status(b) {
+    if (!b.foto) {
+      return {
+        imageId: b.imageId, titel: b.titel, format: b.format, versionId: b.versionId, status: 'notNeeded',
+        navn: `${b.titel} ${formatX(b.format)}`, fejl: null, afvigelse: null, flyttet: false, kant: null, input: null,
+        mindste: mindsteCanvasCm(b.format), stoerrelser: canvasStoerrelser(b.format), canvasMaster: null,
+      };
+    }
     const r = this._row(b.imageId, b.format);
     const harInput = existsSync(b.input) && r?.input_b && (r.crop_mtime ?? 0) >= b.cropMtime;
     let status = 'missing';
@@ -378,13 +432,13 @@ export class CanvasKanter {
   oversigt() {
     const liste = this.beskaeringer().map((b) => this._status(b));
     const antal = Object.fromEntries(STATUSSER.map((s) => [s, 0]));
-    for (const x of liste) antal[x.status] += 1;
+    for (const x of liste) if (x.status in antal) antal[x.status] += 1;
     return { mappe: this.mappe, kantCm: this.kantCm, margenCm: this.margenCm, antal, liste };
   }
 
   // Formaterne paa et vaerk, hvis kanter ikke er godkendt.
   mangler(imageId) {
-    return this.beskaeringer(imageId)
+    return this.beskaeringer(imageId).filter((b) => b.foto)
       .map((b) => this._status(b)).filter((s) => s.status !== 'approved').map((s) => s.format);
   }
 
@@ -396,7 +450,7 @@ export class CanvasKanter {
 
   // job.json for et vaerk: det Claude i Cowork laeser.
   _skrivJob(titel, alle) {
-    const mine = alle.filter((b) => b.titel === titel);
+    const mine = alle.filter((b) => b.titel === titel && b.foto);
     if (!mine.length) return;
     const job = {
       title: titel,
@@ -428,7 +482,7 @@ export class CanvasKanter {
     let lavet = 0;
     const roerte = new Set();
     for (const b of alle) {
-      if (kunImageId != null && b.imageId !== kunImageId) continue;
+      if (!b.foto || (kunImageId != null && b.imageId !== kunImageId)) continue;
       const r = this._row(b.imageId, b.format);
       const foraeldet = r?.crop_mtime != null && r.crop_mtime < b.cropMtime;
       if (existsSync(b.input) && r?.input_b && !foraeldet) {
@@ -459,6 +513,7 @@ export class CanvasKanter {
     let tjekket = 0;
     const roerte = new Set();
     for (const b of alle) {
+      if (!b.foto) continue;
       const r = this._row(b.imageId, b.format);
       const exp = mtimeAf(b.expanded);
       if (exp == null || !r?.input_b || !existsSync(b.input) || r.tjek_mtime === exp) continue;
@@ -482,17 +537,22 @@ export class CanvasKanter {
     return forhaandsvisning({ fil: b.expanded, input: { bredde: r.input_b, hoejde: r.input_h }, kant: r.kant_px });
   }
 
+  async _printmaster(b) {
+    const pm = await vaelgPrintmaster([
+      { fil: b.crop, rotation: b.rotation },
+      ...b.gigaer.map((fil) => ({ fil, rotation: 0 })),
+    ]);
+    if (!pm) throw new Error('The print master could not be read');
+    return pm;
+  }
+
   // Approve: canvas-masteren laves, og status bliver Approved.
   async godkend(imageId, format) {
     const b = this._find(imageId, format);
     const s = this._status(b);
     if (s.status !== 'review') throw new Error('Only canvas edges that need review can be approved');
     const r = this._row(imageId, format);
-    const pm = await vaelgPrintmaster([
-      { fil: b.crop, rotation: b.rotation },
-      ...b.gigaer.map((fil) => ({ fil, rotation: 0 })),
-    ]);
-    if (!pm) throw new Error('The print master could not be read');
+    const pm = await this._printmaster(b);
     mkdirSync(join(b.canvasMaster, '..'), { recursive: true });
     const res = await lavCanvasMaster({
       expanded: b.expanded, input: { bredde: r.input_b, hoejde: r.input_h }, kant: r.kant_px, printmaster: pm, ud: b.canvasMaster,
@@ -508,6 +568,7 @@ export class CanvasKanter {
   // tilbage til Ready for AI.
   afvis(imageId, format) {
     const b = this._find(imageId, format);
+    if (!b.foto) throw new Error('This work is not a photograph, so it has no canvas edges');
     tilRejected(b.expanded, b.mappe);
     tilRejected(b.canvasMaster, b.mappe);
     this._gem(imageId, format, {
@@ -519,11 +580,15 @@ export class CanvasKanter {
 
   async eksporter(imageId, format, stoerrelse) {
     const b = this._find(imageId, format);
-    const r = this._row(imageId, format);
-    if (r?.status !== 'approved' || !existsSync(b.canvasMaster)) throw new Error('Approve the canvas edges first');
     const st = canvasStoerrelser(format).find((x) => x.bredde === stoerrelse.bredde && x.hoejde === stoerrelse.hoejde);
     if (!st) throw new Error(`${stoerrelse.bredde} × ${stoerrelse.hoejde} cm is not a canvas size in ${format}`);
     const ud = join(b.mappe, 'print', eksportNavn(b.titel, format, st));
+    if (!b.foto) {
+      const pm = await this._printmaster(b);
+      return { ...(await eksporterUdenKant({ printmaster: pm, stoerrelse: st, ud })), fil: ud };
+    }
+    const r = this._row(imageId, format);
+    if (r?.status !== 'approved' || !existsSync(b.canvasMaster)) throw new Error('Approve the canvas edges first');
     const res = await eksporterCanvas({
       master: b.canvasMaster, kantX: r.master_kant_x, kantY: r.master_kant_y, stoerrelse: st,
       kantCm: this.kantCm, margenCm: this.margenCm, ud,

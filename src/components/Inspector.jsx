@@ -12,7 +12,7 @@ import { CanvasKantPanel } from './CanvasKanter';
 // lige havde skrevet foerst dukkede op hvis man gik væk og tilbage igen.
 export default function Inspector({
   row, fase = 1, selectedCount, valgteVaerker = [], activeKeyword, editors, statusNavne = [], series, act, dataRev, tekstRev = 0, hasKey, shop, onShop, onError,
-  shopNode = null, cropNode = null, formatAntal = null, onVaelgFormat = null,
+  shopNode = null, cropNode = null, formatAntal = null, onVaelgFormat = null, onVaelgVersion = null, kantTasterRef = null,
 }) {
   const [versions, setVersions] = useState([]);
   const [keywords, setKeywords] = useState([]);
@@ -180,16 +180,13 @@ export default function Inspector({
         <img src={thumbUrl(row.file_id, row.mtime, fase === 1 ? 2048 : 512, row.rotation)} alt={fileName(row.rel_path)} />
       </div>
       )}
-      {/* Drejningen hoerer til Sort og Edit. L og R virker stadig overalt. */}
-      {fase <= 2 && (
+      {/* Manuel drejning er fjernet (0.81.0). Et billede der allerede er
+          drejet, beholder det, og Reset kan fjerne det. */}
+      {fase <= 2 && row.rotation ? (
       <div className="knapraekke drej">
-        <button className="lille" onClick={() => act.rotate(-90)} title="Rotate left (shortcut L)">⟲ Left</button>
-        <button className="lille" onClick={() => act.rotate(90)} title="Rotate right (shortcut R)">⟳ Right</button>
-        {row.rotation ? (
-          <button className="lille" onClick={() => act.rotate(0)} title="Back to the automatic rotation">Reset</button>
-        ) : null}
+        <button className="lille" onClick={() => act.rotate(0)} title="Remove the rotation saved on this image and go back to the automatic one">Reset rotation</button>
       </div>
-      )}
+      ) : null}
       <h3 title={row.rel_path}>{fileName(row.rel_path)}</h3>
       <p className="detaljer">
         {formatBytes(row.size)} · Last edit {formatDate(row.mtime)}
@@ -557,7 +554,7 @@ export default function Inspector({
               </button>
             )}
           </div>
-          {row.crop && row.crop !== 'free' && !row.giga && <CanvasKantPanel row={row} onError={onError} />}
+          {row.crop && row.crop !== 'free' && !row.giga && <CanvasKantPanel row={row} onError={onError} onVaelgVersion={onVaelgVersion} tasterRef={kantTasterRef} />}
         </>
       )}
 

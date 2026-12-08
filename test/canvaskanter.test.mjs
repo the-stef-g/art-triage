@@ -9,8 +9,9 @@ import { openDatabase } from '../electron/lib/db.mjs';
 import { Catalog } from '../electron/lib/catalog.mjs';
 import { Works } from '../electron/lib/works.mjs';
 import {
-  CanvasKanter, kantPx, mindsteCanvasCm, canvasStoerrelser, inputKant, formatX, filnavne, KANT_CM,
+  CanvasKanter, kantPx, mindsteCanvasCm, canvasStoerrelser, inputKant, formatX, filnavne, KANT_CM, eksporterCanvas,
 } from '../electron/lib/canvasKanter.mjs';
+import { naesteTilGodkendelse } from '../src/kantNav.js';
 import { PRISLISTE } from '../electron/lib/prisliste.mjs';
 
 let root;
@@ -68,6 +69,8 @@ beforeEach(async () => {
   await p3Tiff(join(root, 'Approved', 'Wet Red', 'Masters', 'Wet Red 3-2.tif'), 300, 200);
   catalog.sync();
   kanter = new CanvasKanter({ catalog, works, indstillinger: { mappe } });
+  // Kun fotografier faar kanter.
+  works.save(kanter.oversigt().liste[0].imageId, { category: 'Photography' });
 });
 
 afterEach(() => {
@@ -89,6 +92,11 @@ describe('kantbredden', () => {
       expect(mindsteCanvasCm(f)).toEqual(vendt ? { bredde: h, hoejde: b } : { bredde: b, hoejde: h });
       expect(canvasStoerrelser(f)[0]).toEqual(mindsteCanvasCm(f));
     }
+    // Rundes op, saa kanten aldrig er for smal: 2560 x 4 / 30 = 341,33.
+    expect(kantPx(2560, { bredde: 30, hoejde: 30 }, 4)).toBe(342);
+    expect(inputKant({ bredde: 2560, hoejde: 2560 }, '1:1')).toBe(342);
+    // Et regnestykke der gaar op, rundes ikke et px op.
+    expect(kantPx(1500, { bredde: 30, hoejde: 30 }, 4)).toBe(200);
     expect(formatX('3:2')).toBe('3x2');
     expect(filnavne('Wet Red', '3:2')).toEqual({ input: 'Wet Red 3x2 input.jpg', expanded: 'Wet Red 3x2 expanded.png' });
   });
@@ -234,5 +242,117 @@ describe('kontrollen af den udvidede fil', () => {
     works.saetFormatFra(id, '3:2', false);
     works.save(id, { category: 'Paintings' });
     expect(kanter.oversigt().liste).toEqual([]);
+  });
+});
+
+describe('eksport med en kant der mangler lidt', () => {
+  // En master paa 3000 x 3000 px forside (30 x 30 cm: 100 px/cm, kant 400 px).
+  async function master(kant) {
+    const fil = join(root, `master-${kant}.tif`);
+    const W = 3000 + 2 * kant;
+    const raw = Buffer.alloc(W * W * 3);
+    for (let y = 0; y < W; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 3;
+        raw[i] = x % 256; raw[i + 1] = y % 256; raw[i + 2] = 90;
+      }
+    }
+    await sharp(raw, { raw: { width: W, height: W, channels: 3 } }).tiff({ compression: 'lzw' }).toFile(fil);
+    return fil;
+  }
+
+  it('hoejst 1 mm fyldes ud med de yderste pixels, mere giver fejlen', async () => {
+    const ud = join(root, 'ud', 'x.tif');
+    const fil = await master(395);
+    const res = await eksporterCanvas({ master: fil, kantX: 395, kantY: 395, stoerrelse: { bredde: 30, hoejde: 30 }, ud });
+    expect([res.bredde, res.hoejde, res.kant, res.udfyldt]).toEqual([3800, 3800, 400, 5]);
+    const px = await sharp(ud).removeAlpha().raw().toBuffer();
+    const p = (x, y) => [...px.subarray((y * 3800 + x) * 3, (y * 3800 + x) * 3 + 3)];
+    // De udfyldte 5 px er kopier af den yderste kolonne og raekke fra masteren.
+    for (const x of [0, 2, 4]) expect(p(x, 1000)).toEqual(p(5, 1000));
+    for (const y of [3795, 3799]) expect(p(1000, y)).toEqual(p(1000, 3794));
+    // Inde i masteren er det masterens egne pixels: kolonne 5 er masterens 0.
+    expect(p(5, 1000)[0]).toBe(0);
+    expect(p(6, 1000)[0]).toBe(1);
+
+    const smal = await master(389);
+    await expect(eksporterCanvas({ master: smal, kantX: 389, kantY: 389, stoerrelse: { bredde: 30, hoejde: 30 }, ud }))
+      .rejects.toThrow(/too narrow for 30 × 30 cm/);
+  });
+
+  it('en gemt kant (341 fra foer afrundingen op) bruges stadig', async () => {
+    await kanter.forbered();
+    const st = kanter.oversigt().liste[0];
+    kanter._gem(st.imageId, st.format, { kant_px: 227 });
+    expect(kanter.oversigt().liste[0].kant).toBe(227);
+    await udvid({ ...st, kant: 227 });
+    await kanter.tjek();
+    const nu = kanter.oversigt().liste[0];
+    expect(nu.status).toBe('review');
+    expect(nu.fejl).toBeNull();
+  });
+});
+
+describe('kun fotografier', () => {
+  it('andre kategorier er Not needed, taelles ikke og faar ingen filer, og eksporten er uden kant', async () => {
+    const id = kanter.oversigt().liste[0].imageId;
+    works.save(id, { category: 'Graphic Design' });
+    const st = kanter.oversigt().liste[0];
+    expect(st.status).toBe('notNeeded');
+    expect(kanter.oversigt().antal).toEqual({ missing: 0, ready: 0, review: 0, approved: 0 });
+    expect(await kanter.forbered()).toBe(0);
+    expect(existsSync(join(mappe, 'Wet Red'))).toBe(false);
+    expect(kanter.mangler(id)).toEqual([]);
+    expect(kanter.klarListe()).toEqual([]);
+    expect(() => kanter.afvis(id, '3:2')).toThrow(/not a photograph/);
+    const ex = await kanter.eksporter(id, '3:2', { bredde: 60, hoejde: 40 });
+    expect(ex.fil).toBe(join(mappe, 'Wet Red', 'print', 'Wet Red 3x2 60x40 canvas.tif'));
+    const m = await sharp(ex.fil).metadata();
+    expect([m.width, m.height, m.depth, m.space]).toEqual([300, 200, 'uchar', 'srgb']);
+    expect(ex.kant).toBe(0);
+    // Uden kategori er det heller ikke et fotografi.
+    works.save(id, { category: '' });
+    expect(kanter.oversigt().liste[0].status).toBe('notNeeded');
+    // Bliver det et fotografi, er det som de andre.
+    works.save(id, { category: 'Photography' });
+    expect(kanter.oversigt().liste[0].status).toBe('missing');
+    expect(await kanter.forbered()).toBe(1);
+    expect(kanter.mangler(id)).toEqual(['3:2']);
+  });
+
+  it('filer der allerede ligger i mappen, roeres ikke, naar vaerket ikke er et fotografi', async () => {
+    const id = kanter.oversigt().liste[0].imageId;
+    await kanter.forbered();
+    await udvid(kanter.oversigt().liste[0]);
+    works.save(id, { category: 'Graphic Design' });
+    const foer = readdirSync(join(mappe, 'Wet Red')).sort();
+    expect(await kanter.tjek()).toBe(0);
+    expect(await kanter.forbered()).toBe(0);
+    expect(readdirSync(join(mappe, 'Wet Red')).sort()).toEqual(foer);
+  });
+});
+
+describe('naeste til godkendelse', () => {
+  const L = [
+    { imageId: 1, format: '3:2', status: 'review', versionId: 'a' },
+    { imageId: 2, format: '3:2', status: 'approved', versionId: 'b' },
+    { imageId: 3, format: '1:1', status: 'review', versionId: 'c' },
+    { imageId: 4, format: '2:3', status: 'review', versionId: 'd' },
+  ];
+  const k = (i, f) => ({ imageId: i, format: f });
+  it('frem og tilbage, rundt ved enderne, og uden den aktuelle efter Approve', () => {
+    expect(naesteTilGodkendelse(L, k(1, '3:2'), 1).versionId).toBe('c');
+    expect(naesteTilGodkendelse(L, k(4, '2:3'), 1).versionId).toBe('a');
+    expect(naesteTilGodkendelse(L, k(1, '3:2'), -1).versionId).toBe('d');
+    expect(naesteTilGodkendelse(L, k(3, '1:1'), -1).versionId).toBe('a');
+    // Fra en der ikke er til godkendelse: den naeste efter dens plads.
+    expect(naesteTilGodkendelse(L, k(2, '3:2'), 1).versionId).toBe('c');
+    expect(naesteTilGodkendelse(L, k(2, '3:2'), -1).versionId).toBe('a');
+    // Den sidste til godkendelse: ingen andre.
+    const en = [{ imageId: 1, format: '3:2', status: 'review', versionId: 'a' }];
+    expect(naesteTilGodkendelse(en, k(1, '3:2'), 1, true)).toBeNull();
+    expect(naesteTilGodkendelse([], k(1, '3:2'), 1)).toBeNull();
+    // Ikke i listen overhovedet: den foerste.
+    expect(naesteTilGodkendelse(L, k(9, '1:1'), 1).versionId).toBe('a');
   });
 });

@@ -1058,14 +1058,26 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 .kant-front {
   position: absolute; border: 1px dashed #fff; outline: 1px dashed rgba(0, 0, 0, 0.6); outline-offset: 1px; pointer-events: none;
 }
-.laerred-scene { perspective: 700px; display: flex; justify-content: center; align-items: flex-end; padding: 10px 0; }
+.laerred-scene {
+  /* En lys, neutral flade, ogsaa i moerkt tema, saa en moerk kant kan ses. */
+  perspective: 900px; display: flex; justify-content: center; align-items: flex-end;
+  width: 100%; max-width: 360px; box-sizing: border-box; padding: 24px;
+  background: #e8e4dc; border-radius: 4px;
+}
 .laerred {
   position: relative; transform-style: preserve-3d; transform: rotateY(-28deg) rotateX(-14deg);
 }
 .laerred-front, .laerred-side, .laerred-top { position: absolute; background-repeat: no-repeat; }
 .laerred-front { left: 0; top: 0; box-shadow: var(--skygge); }
-.laerred-side { top: 0; transform-origin: left center; transform: rotateY(90deg); filter: brightness(0.75); }
-.laerred-top { left: 0; transform-origin: bottom center; transform: rotateX(90deg); filter: brightness(0.9); }
+.laerred-side { top: 0; transform-origin: left center; transform: rotateY(90deg); filter: brightness(0.88); }
+.laerred-top { left: 0; transform-origin: bottom center; transform: rotateX(90deg); filter: brightness(0.94); }
+/* En tynd lys streg langs hjoernekanterne, hvor forsiden moeder siden og toppen. */
+.laerred-side::after, .laerred-top::after { content: ''; position: absolute; background: rgba(255, 255, 255, 0.35); }
+.laerred-side::after { left: 0; top: 0; bottom: 0; width: 1px; }
+.laerred-top::after { left: 0; right: 0; bottom: 0; height: 1px; }
+.kant-status-notNeeded { color: var(--tekst-svag); }
+.kant-genveje { font-size: 11px; }
+.kant-faerdig { color: var(--godkendt); font-size: 12px; margin: 4px 0; }
 .kant-eksport select { max-width: 160px; }
 /* I 4 Print staar Canvas edges over listen, da Print ikke har sidebjaelke. */
 .print-liste > .canvas-kanter {

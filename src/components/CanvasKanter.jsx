@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { invoke, onEvent } from '../api';
+import { naesteTilGodkendelse } from '../kantNav';
 
 // Canvas-kanter (electron/lib/canvasKanter.mjs): listen i sidebjaelken i
 // 4 Print, og panelet for den valgte beskaering i inspektoeren.
 
 const STATUS_NAVN = {
-  missing: 'Missing', ready: 'Ready for AI', review: 'Needs review', approved: 'Approved',
+  missing: 'Missing', ready: 'Ready for AI', review: 'Needs review', approved: 'Approved', notNeeded: 'Not needed',
 };
+// Den synlige side af lærredet; de sidste 0,2 cm af kanten gaar om bag
+// paa blindrammen.
+const SIDE_CM = 3.8;
 const RAEKKEFOELGE = ['review', 'ready', 'missing', 'approved'];
 const fejlTekst = (err) => String(err?.message || err).replace(/^Error: (Error invoking remote method '[^']+': )?(Error: )?/, '');
 
@@ -59,8 +63,8 @@ export function CanvasKanterSektion({ onVaelg }) {
     <section className="canvas-kanter">
       <h3>Canvas edges</h3>
       <p className="tom">
-        Each crop is expanded by {data.kantCm} cm on every side for the canvas wrap, by Firefly outside the app.
-        The front stays the original.
+        Each photograph&apos;s crop is expanded by {data.kantCm} cm on every side for the canvas wrap, by Firefly outside the app.
+        The front stays the original. Other works need no edges.
       </p>
       <ul className="kant-antal">
         {grupper.map(([s, l]) => (
@@ -83,7 +87,9 @@ export function CanvasKanterSektion({ onVaelg }) {
               </button>
             </li>
           ))}
-          {!(grupper.find(([s]) => s === aaben)?.[1] || []).length && <li className="tom">None</li>}
+          {!(grupper.find(([s]) => s === aaben)?.[1] || []).length && (
+            <li className="tom">{aaben === 'review' ? 'All canvas edges reviewed' : 'None'}</li>
+          )}
         </ul>
       )}
       <div className="knapraekke">
@@ -143,22 +149,48 @@ export function CanvasKanterSektion({ onVaelg }) {
 }
 
 // En enkel 3D-visning af lærredet: forsiden, hoejre side og toppen, set
-// skraat. Siderne er filens kanter.
-function Laerred({ vis }) {
-  const B = 220;
-  const H = B / vis.forhold;
+// skraat, paa en lys flade, saa en moerk kant kan ses. Siderne er de
+// inderste 3,8 cm af filens kanter, i forhold til forsiden ved den mindste
+// stoerrelse. Bredden foelger billedet over den.
+function Laerred({ vis, mindste }) {
+  const ref = useRef(null);
+  const [bredde, setBredde] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const maal = () => setBredde(el.clientWidth);
+    maal();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(maal);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const fx = vis.front.x / 100;
   const fy = vis.front.y / 100;
-  // Forsiden i den udvidede fil, i procent af hele filen.
-  const front = { w: B * (1 - 2 * fx), h: H * (1 - 2 * fy) };
-  const dybde = Math.max(8, front.w * (fx / (1 - 2 * fx)));
+  // Forsidens forhold og dybden i forhold til forsidens korte side.
+  const frontForhold = (vis.forhold * (1 - 2 * fx)) / (1 - 2 * fy);
+  const kortCm = mindste ? Math.min(mindste.bredde, mindste.hoejde) : 30;
+  const dybdeAfKort = SIDE_CM / kortCm;
+  const luft = 24;
+  const plads = Math.max(120, (bredde || 300) - 2 * luft);
+  // Forsiden plus siden skal kunne vaere i bredden; et hoejt format holdes
+  // nede i hoejden.
+  const kortAfBredde = Math.min(1, 1 / frontForhold);
+  let fw = plads / (1 + dybdeAfKort * kortAfBredde);
+  const maksH = 420;
+  if (fw / frontForhold > maksH) fw = maksH * frontForhold;
+  const front = { w: fw, h: fw / frontForhold };
+  const dybde = Math.max(4, Math.min(front.w, front.h) * dybdeAfKort);
+  // Hele den udvidede fil i samme maalestok som forsiden.
+  const B = front.w / (1 - 2 * fx);
+  const H = front.h / (1 - 2 * fy);
   const bg = (x, y) => ({
     backgroundImage: `url(${vis.url})`,
     backgroundSize: `${B}px ${H}px`,
     backgroundPosition: `${-x}px ${-y}px`,
   });
   return (
-    <div className="laerred-scene" style={{ height: front.h + dybde + 30 }}>
+    <div className="laerred-scene" ref={ref} style={{ height: front.h + dybde + 2 * luft }}>
       <div className="laerred" style={{ width: front.w, height: front.h }}>
         <div className="laerred-front" style={{ width: front.w, height: front.h, ...bg(B * fx, H * fy) }} />
         <div
@@ -175,7 +207,7 @@ function Laerred({ vis }) {
 }
 
 // Panelet i 4 Print for den valgte beskaering.
-export function CanvasKantPanel({ row, onError }) {
+export function CanvasKantPanel({ row, onError, onVaelgVersion = null, tasterRef = null }) {
   const data = useKanter();
   const [vis, setVis] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -193,6 +225,44 @@ export function CanvasKantPanel({ row, onError }) {
     return () => { live = false; };
   }, [row.image_id, row.crop, visNoegle]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setBesked(null); setStoerrelse(''); }, [row.image_id, row.crop]);
+  // Godkend eller afvis, og gaa videre til den naeste i Needs review.
+  const noegle = { imageId: row.image_id, format: row.crop };
+  const gaaTil = (x) => { if (x) onVaelgVersion?.(x.versionId); };
+  const handling = async (kanal, videre) => {
+    if (!st || busy) return;
+    const naeste = videre ? naesteTilGodkendelse(data?.liste, noegle, 1, true) : null;
+    setBusy(true);
+    try {
+      await invoke(kanal, { imageId: st.imageId, format: st.format });
+      gaaTil(naeste);
+    } catch (err) {
+      onError?.(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Tasterne i 4 Print (App kalder dem): A og R kun paa en beskaering der
+  // skal godkendes, pilene i Needs review-listen. true = brugt.
+  const tasterNu = (taste) => {
+    if (!st || st.status !== 'review' || busy) return false;
+    const k = taste.length === 1 ? taste.toLowerCase() : taste;
+    if (k === 'a') { handling('kanter:godkend', true); return true; }
+    if (k === 'r') { handling('kanter:afvis', true); return true; }
+    if (k === 'ArrowDown' || k === 'ArrowUp') {
+      const x = naesteTilGodkendelse(data?.liste, noegle, k === 'ArrowDown' ? 1 : -1);
+      if (x) gaaTil(x);
+      return true;
+    }
+    return false;
+  };
+  const tasterNuRef = useRef(tasterNu);
+  tasterNuRef.current = tasterNu;
+  useEffect(() => {
+    if (!tasterRef) return undefined;
+    const fn = (taste) => tasterNuRef.current(taste);
+    tasterRef.current = fn;
+    return () => { if (tasterRef.current === fn) tasterRef.current = null; };
+  }, [tasterRef]);
   if (!data) return null;
   if (!st) {
     return (
@@ -213,6 +283,47 @@ export function CanvasKantPanel({ row, onError }) {
     }
   };
   const valgt = stoerrelse ? st.stoerrelser.find((x) => `${x.bredde}x${x.hoejde}` === stoerrelse) : null;
+  const ingenFlere = !data.antal.review && st.status !== 'review' && st.status !== 'notNeeded';
+  const eksport = (
+    <>
+      <div className="knapraekke kant-eksport">
+        <select value={stoerrelse} onChange={(e) => setStoerrelse(e.target.value)}>
+          <option value="">Size …</option>
+          {st.stoerrelser.map((x) => (
+            <option key={`${x.bredde}x${x.hoejde}`} value={`${x.bredde}x${x.hoejde}`}>{x.bredde} × {x.hoejde} cm</option>
+          ))}
+        </select>
+        <button
+          disabled={busy || !valgt || (st.status === 'approved' && !st.canvasMaster)}
+          onClick={() => goer(async () => {
+            setBesked(null);
+            const res = await invoke('kanter:eksporter', { imageId: st.imageId, format: st.format, stoerrelse: valgt });
+            setBesked({
+              ok: !res.forStor,
+              tekst: `${res.fil.split(/[\\/]/).pop()} · ${res.bredde} × ${res.hoejde} px · ${Math.round(res.bytes / 1e6)} MB`
+                + (res.forStor ? ' · over Prodigi\'s 300 MB' : ''),
+            });
+          })}
+          title={st.status === 'notNeeded'
+            ? "The crop at this size, without extra edge, in the work's print folder under the canvas edges folder"
+            : "The front plus the edge on every side at this size, in the work's print folder under the canvas edges folder"}
+        >
+          Export canvas file
+        </button>
+      </div>
+      {besked && <p className={`shop-fremdrift ${besked.ok ? 'ok' : 'fejl'}`} role="status">{besked.ok ? '✓' : '⚠︎'} {besked.tekst}</p>}
+    </>
+  );
+  if (st.status === 'notNeeded') {
+    return (
+      <div className="kant-panel">
+        <h4>Canvas edges</h4>
+        <p className="kant-status kant-status-notNeeded">Not needed</p>
+        <p className="tom">The work is not a photograph, so Prodigi&apos;s image wrap uses the outer {data.kantCm} cm as the sides.</p>
+        {eksport}
+      </div>
+    );
+  }
   return (
     <div className="kant-panel">
       <h4>Canvas edges</h4>
@@ -237,25 +348,42 @@ export function CanvasKantPanel({ row, onError }) {
             <img src={vis.url} alt={`${st.navn} expanded`} />
             <div className="kant-front" style={{ left: `${vis.front.x}%`, right: `${vis.front.x}%`, top: `${vis.front.y}%`, bottom: `${vis.front.y}%` }} />
           </div>
-          <Laerred vis={vis} />
+          <Laerred vis={vis} mindste={st.mindste} />
         </div>
       )}
       <div className="knapraekke">
         {st.status === 'review' && (
-          <button
-            className="primaer"
-            disabled={busy}
-            onClick={() => goer(() => invoke('kanter:godkend', { imageId: st.imageId, format: st.format }))}
-            title="Make the canvas master: the edges scaled up, with the print master on top as the front"
-          >
-            {busy ? 'Making the canvas master …' : 'Approve'}
-          </button>
+          <>
+            <button
+              className="primaer"
+              disabled={busy}
+              onClick={() => handling('kanter:godkend', true)}
+              title="Approve and go to the next to review (A)"
+            >
+              {busy ? 'Making the canvas master …' : 'Approve & next'}
+            </button>
+            <button
+              disabled={busy}
+              onClick={() => handling('kanter:godkend', false)}
+              title="Make the canvas master: the edges scaled up, with the print master on top as the front"
+            >
+              Approve
+            </button>
+            <button
+              className="fare"
+              disabled={busy}
+              onClick={() => handling('kanter:afvis', true)}
+              title="Reject and go to the next to review (R)"
+            >
+              Reject & next
+            </button>
+          </>
         )}
         {(st.status === 'review' || st.status === 'approved') && (
           <button
             className="fare"
             disabled={busy}
-            onClick={() => goer(() => invoke('kanter:afvis', { imageId: st.imageId, format: st.format }))}
+            onClick={() => handling('kanter:afvis', false)}
             title="Move the expanded file to rejected/ and make it Ready for AI again"
           >
             Reject
@@ -265,33 +393,14 @@ export function CanvasKantPanel({ row, onError }) {
           Open folder
         </button>
       </div>
+      {st.status === 'review' && (
+        <p className="tom kant-genveje">A approve &amp; next · R reject &amp; next · ↑ ↓ previous / next to review</p>
+      )}
+      {ingenFlere && <p className="kant-faerdig">✓ All canvas edges reviewed</p>}
       {st.status === 'approved' && (
         <>
           <p className="tom">{st.canvasMaster ? `${st.canvasMaster.split(/[\\/]/).pop()} in Print files. Only for print, never sent to the shop.` : 'The canvas master is missing.'}</p>
-          <div className="knapraekke kant-eksport">
-            <select value={stoerrelse} onChange={(e) => setStoerrelse(e.target.value)}>
-              <option value="">Size …</option>
-              {st.stoerrelser.map((x) => (
-                <option key={`${x.bredde}x${x.hoejde}`} value={`${x.bredde}x${x.hoejde}`}>{x.bredde} × {x.hoejde} cm</option>
-              ))}
-            </select>
-            <button
-              disabled={busy || !valgt || !st.canvasMaster}
-              onClick={() => goer(async () => {
-                setBesked(null);
-                const res = await invoke('kanter:eksporter', { imageId: st.imageId, format: st.format, stoerrelse: valgt });
-                setBesked({
-                  ok: !res.forStor,
-                  tekst: `${res.fil.split(/[\\/]/).pop()} · ${res.bredde} × ${res.hoejde} px · ${Math.round(res.bytes / 1e6)} MB`
-                    + (res.forStor ? ' · over Prodigi\'s 300 MB' : ''),
-                });
-              })}
-              title="The front plus the edge on every side at this size, in the work's print folder under the canvas edges folder"
-            >
-              Export canvas file
-            </button>
-          </div>
-          {besked && <p className={`shop-fremdrift ${besked.ok ? 'ok' : 'fejl'}`} role="status">{besked.ok ? '✓' : '⚠︎'} {besked.tekst}</p>}
+          {eksport}
         </>
       )}
     </div>
