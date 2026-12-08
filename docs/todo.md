@@ -4,7 +4,32 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+### Canvas edges: tydeligere 3D-visning og hurtigere godkendelse
+
+Stef: 3D-visningen kan ikke ses på værker med mørk baggrund, og godkendelsen skal gå hurtigere med "& next"-knapper og tastatur.
+
+**1. 3D-visningen (`Laerred` i `src/components/CanvasKanter.jsx`, `.laerred-*` i `styles.css`)**
+- *Diagnose:* Scenen har appens mørke baggrund. Siden er `brightness(0.75)` og toppen `0.9`, så en sort kant går i ét med baggrunden. Visningen er låst til 220 px. Dybden er hele den udvidede kant (4 cm), mens den synlige side kun er 3,8 cm; de sidste 0,2 cm går om bag på blindrammen.
+- *Løsning:*
+  - `.laerred-scene` får en lys, neutral flade (`#e8e4dc`) med luft omkring (ca. 24 px), også i mørkt tema.
+  - En 1 px streg i `rgba(255,255,255,.35)` langs de to hjørnekanter, hvor forsiden møder siden og toppen (en `::after` på side og top, langs den kant der rører forsiden).
+  - Siden bliver `brightness(0.88)` og toppen `0.94`: stadig tydeligt mørkere, men detaljerne bliver.
+  - Bredden følger panelet (forsidens bredde = billedet over den, målt med en `ResizeObserver`), ikke 220 px.
+  - Dybde i px = forsidens bredde i px × 3,8 / forsidens bredde i cm ved den mindste canvas-størrelse. `kanter:preview` sender den mindste størrelse i cm med. Siden og toppen viser kun de inderste 3,8 cm af kanten.
+- *Test:* Smoke-screenshot af et værk med sort baggrund (Allium Stipitatum i Stefs bibliotek; i smoke en kunstig sort flade med en lys plet) og et lyst værk: siderne kan ses mod fladen, stregen er der, og dybden er 3,8/bredde-cm af forsiden (fx 3,8/30 af bredden ved 30 × 45 cm).
+
+**2. Hurtigere godkendelse (`CanvasKantPanel`, `CanvasKanterSektion`, `App.jsx`, `Inspector.jsx`)**
+- *Diagnose:* Efter *Approve* eller *Reject* skal man tilbage til listen øverst i 4 Print og klikke på den næste. Panelet kan ikke selv skifte værk; det kan kun App (`setActive`/`setSelected`, som `onVaelg` gør i sektionen). I 4 Print gør A i dag ingenting, R drejer billedet, og pil op/ned flytter i Print-listen.
+- *Løsning:*
+  - Knapperne *Approve & next* og *Reject & next* ved siden af *Approve* og *Reject*. De godkender/afviser og vælger den næste beskæring med status *Needs review*, i listens rækkefølge efter den aktuelle (rundt til starten). Inspector får en `onVaelgVersion` fra App, den samme som sektionens `onVaelg`.
+  - Genveje i 4 Print, når den aktive beskæring er i *Needs review* og fokus ikke er i et felt: **A** = Approve & next, **R** = Reject & next (i stedet for at dreje, kun i det tilfælde), **pil op/ned** = forrige/næste i *Needs review*-listen uden at ændre status. Står den aktive beskæring ikke i *Needs review*, virker tasterne som i dag. Lægges i App's tastaturhåndtering, ikke i panelet, så de ikke bliver dobbelt.
+  - Tooltips: "Approve and go to the next (A)", "Reject and go to the next (R)", og "↑ ↓ previous / next to review" i panelet.
+  - Når der ikke er flere i *Needs review*, står der "All canvas edges reviewed" i panelet (og i sektionen ved tallet).
+- *Test:*
+  - Vitest: funktionen der finder næste/forrige i review-listen (midt i, sidste → første, den aktuelle er lige forsvundet fra listen, tom liste).
+  - Smoke: to expanded-filer i *Needs review*; tryk A, den første er Approved, og den anden er aktiv; tryk R på den, den er tilbage i *Ready for AI*, og panelet viser "All canvas edges reviewed". Pil ned skifter uden at ændre status. R i et tekstfelt gør ingenting.
+
+**README:** kort om den lyse flade, 3,8 cm-dybden, *& next* og genvejene A, R, ↑ ↓.
 
 ## Venter på en afklaring
 
