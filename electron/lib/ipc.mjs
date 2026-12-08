@@ -1432,6 +1432,7 @@ export class AppSession {
     // Canvas-kanter (canvasKanter.mjs).
     handle('kanter:oversigt', () => this.requireKanter().oversigt());
     handle('kanter:mangler', ({ imageId }) => (this.kanter ? this.kanter.mangler(imageId) : []));
+    handle('kanter:vaerk', ({ imageId }) => (this.kanter ? this.kanter.vaerk(imageId) : []));
     handle('kanter:indstillinger', ({ patch = null } = {}) => {
       const nu = { ...(this.settings.data.canvasKanter || {}) };
       if (patch) {

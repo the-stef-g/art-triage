@@ -15,6 +15,7 @@ import {
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { PRISLISTE } from './prisliste.mjs';
+import { PRINT_DPI } from './printfil.mjs';
 
 export const KANT_CM = 4;
 export const MARGEN_CM = 0;
@@ -91,7 +92,7 @@ export function canvasMasterNavn(base, format) {
 }
 
 export function eksportNavn(titel, format, st) {
-  return `${titel} ${formatX(format)} ${st.bredde}x${st.hoejde} canvas.tif`;
+  return `${titel} ${formatX(format)} ${st.bredde}x${st.hoejde}cm canvas.tif`;
 }
 
 async function sharpMod() {
@@ -232,12 +233,28 @@ export async function lavCanvasMaster({ expanded, input, kant, printmaster, ud }
   return { bredde: CW, hoejde: CH, kantX, kantY, bit16 };
 }
 
+// Skalering til en stoerrelse: masteren er lavet til den stoerste
+// stoerrelse, saa en mindre stoerrelse skaleres ned til dpi (som
+// printfilerne). Der skaleres aldrig op; er masteren for lille, siger
+// lavOpl det.
+function skala(pxPrCm, dpi) {
+  const maal = dpi / 2.54;
+  const f = Math.min(1, maal / pxPrCm);
+  return { f, dpi: pxPrCm * f * 2.54, lavOpl: pxPrCm < maal - 1e-6 };
+}
+
+const tiffUd = (pipe, dpi) => pipe
+  .toColourspace('srgb')
+  .withMetadata({ density: dpi })
+  // sharp tager xres i px pr. mm (det skrives i cm i filen).
+  .tiff({ compression: 'lzw', xres: dpi / 25.4, yres: dpi / 25.4, resolutionUnit: 'cm' });
+
 // Canvas-filen til en ordre: forsiden plus kant og margen pr. side ved den
-// valgte stoerrelse, skaaret ud af canvas-masteren. Kanten i px er
-// forsidens korte side x kant-cm / stoerrelsens korte side i cm. Filen er
-// 8-bit sRGB TIFF, maerket med oploesningen ved den stoerrelse.
+// valgte stoerrelse, skaaret ud af canvas-masteren og skaleret ned til
+// dpi. Kanten i px er forsidens korte side x kant-cm / stoerrelsens korte
+// side i cm. Filen er 8-bit sRGB TIFF, maerket med oploesningen.
 export async function eksporterCanvas({
-  master, kantX, kantY, stoerrelse, kantCm = KANT_CM, margenCm = MARGEN_CM, ud,
+  master, kantX, kantY, stoerrelse, kantCm = KANT_CM, margenCm = MARGEN_CM, ud, dpi = PRINT_DPI,
 }) {
   const sharp = await sharpMod();
   const m = await sharp(master, { limitInputPixels: false }).metadata();
@@ -255,44 +272,54 @@ export async function eksporterCanvas({
   if (Math.max(udfyldX, udfyldY) > pxPrCm * UDFYLD_MAKS_CM + 1e-9) {
     throw new Error(`The edges are too narrow for ${stoerrelse.bredde} × ${stoerrelse.hoejde} cm`);
   }
-  mkdirSync(join(ud, '..'), { recursive: true });
-  const tmp = `${ud}.tmp`;
-  let pipe = sharp(master, { limitInputPixels: false })
-    .extract({ left: kantX - tagX, top: kantY - tagY, width: W + 2 * tagX, height: H + 2 * tagY });
-  if (udfyldX || udfyldY) {
-    pipe = sharp(await pipe.tiff({ compression: 'lzw' }).toBuffer(), { limitInputPixels: false })
-      .extend({ left: udfyldX, right: udfyldX, top: udfyldY, bottom: udfyldY, extendWith: 'copy' });
-  }
-  const info = await pipe
-    .toColourspace('srgb')
-    .withMetadata({ density: pxPrCm * 2.54 })
-    .tiff({ compression: 'lzw', xres: pxPrCm * 10, yres: pxPrCm * 10, resolutionUnit: 'cm' })
-    .toFile(tmp);
-  renameSync(tmp, ud);
-  const bytes = statSync(ud).size;
-  return {
-    bredde: info.width, hoejde: info.height, kant: e, udfyldt: Math.max(udfyldX, udfyldY), bytes, forStor: bytes > PRODIGI_MAKS_BYTES,
-  };
-}
-
-// Eksport uden ekstra kant (vaerker der ikke er fotografier): printmasteren
-// som den er, 8-bit sRGB TIFF, maerket med oploesningen ved stoerrelsen.
-// Prodigis image wrap bruger de yderste 4 cm som side.
-export async function eksporterUdenKant({ printmaster, stoerrelse, ud }) {
-  const sharp = await sharpMod();
-  const { bredde: W, hoejde: H } = printmaster;
-  const pxPrCm = Math.min(W, H) / Math.min(stoerrelse.bredde, stoerrelse.hoejde);
+  const sk = skala(pxPrCm, dpi);
+  // Udfyldningen er i den nedskalerede maalestok, saa hele filen er
+  // (stoerrelse + 2 x kant) ved dpi.
+  const ex = { x: Math.round(udfyldX * sk.f), y: Math.round(udfyldY * sk.f) };
+  const regW = W + 2 * tagX;
+  const regH = H + 2 * tagY;
+  const helW = Math.round((W + 2 * e) * sk.f);
+  const helH = Math.round((H + 2 * e) * sk.f);
   mkdirSync(join(ud, '..'), { recursive: true });
   const tmp = `${ud}.tmp`;
   try {
-    const info = await (await vist(sharp, printmaster.fil, printmaster.rotation)).removeAlpha()
-      .toColourspace('srgb')
-      .withMetadata({ density: pxPrCm * 2.54 })
-      .tiff({ compression: 'lzw', xres: pxPrCm * 10, yres: pxPrCm * 10, resolutionUnit: 'cm' })
-      .toFile(tmp);
+    let pipe = sharp(master, { limitInputPixels: false })
+      .extract({ left: kantX - tagX, top: kantY - tagY, width: regW, height: regH });
+    if (sk.f < 1) pipe = pipe.resize(helW - 2 * ex.x, helH - 2 * ex.y, { fit: 'fill', kernel: 'lanczos3' });
+    if (ex.x || ex.y) pipe = pipe.extend({ left: ex.x, right: ex.x, top: ex.y, bottom: ex.y, extendWith: 'copy' });
+    const info = await tiffUd(pipe, sk.dpi).toFile(tmp);
     renameSync(tmp, ud);
     const bytes = statSync(ud).size;
-    return { bredde: info.width, hoejde: info.height, kant: 0, udfyldt: 0, bytes, forStor: bytes > PRODIGI_MAKS_BYTES };
+    return {
+      bredde: info.width, hoejde: info.height, kant: e, udfyldt: Math.max(udfyldX, udfyldY),
+      dpi: Math.round(sk.dpi), lavOpl: sk.lavOpl, cm: { ...stoerrelse }, kantCm: kantCm + margenCm,
+      bytes, forStor: bytes > PRODIGI_MAKS_BYTES,
+    };
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+// Eksport uden ekstra kant (vaerker der ikke er fotografier): printmasteren
+// ved stoerrelsen, skaleret ned til dpi, 8-bit sRGB TIFF. Prodigis image
+// wrap bruger de yderste 4 cm som side.
+export async function eksporterUdenKant({ printmaster, stoerrelse, ud, dpi = PRINT_DPI }) {
+  const sharp = await sharpMod();
+  const { bredde: W, hoejde: H } = printmaster;
+  const pxPrCm = Math.min(W, H) / Math.min(stoerrelse.bredde, stoerrelse.hoejde);
+  const sk = skala(pxPrCm, dpi);
+  mkdirSync(join(ud, '..'), { recursive: true });
+  const tmp = `${ud}.tmp`;
+  try {
+    let pipe = (await vist(sharp, printmaster.fil, printmaster.rotation)).removeAlpha();
+    if (sk.f < 1) pipe = pipe.resize(Math.round(W * sk.f), Math.round(H * sk.f), { fit: 'fill', kernel: 'lanczos3' });
+    const info = await tiffUd(pipe, sk.dpi).toFile(tmp);
+    renameSync(tmp, ud);
+    const bytes = statSync(ud).size;
+    return {
+      bredde: info.width, hoejde: info.height, kant: 0, udfyldt: 0, dpi: Math.round(sk.dpi), lavOpl: sk.lavOpl,
+      cm: { ...stoerrelse }, kantCm: 0, bytes, forStor: bytes > PRODIGI_MAKS_BYTES,
+    };
   } finally {
     rmSync(tmp, { force: true });
   }
@@ -434,6 +461,11 @@ export class CanvasKanter {
     const antal = Object.fromEntries(STATUSSER.map((s) => [s, 0]));
     for (const x of liste) if (x.status in antal) antal[x.status] += 1;
     return { mappe: this.mappe, kantCm: this.kantCm, margenCm: this.margenCm, antal, liste };
+  }
+
+  // Status for hver beskaering paa et vaerk (Canvas file i Product og Shop).
+  vaerk(imageId) {
+    return this.beskaeringer(imageId).map((b) => this._status(b));
   }
 
   // Formaterne paa et vaerk, hvis kanter ikke er godkendt.

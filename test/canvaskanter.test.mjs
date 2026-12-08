@@ -9,7 +9,7 @@ import { openDatabase } from '../electron/lib/db.mjs';
 import { Catalog } from '../electron/lib/catalog.mjs';
 import { Works } from '../electron/lib/works.mjs';
 import {
-  CanvasKanter, kantPx, mindsteCanvasCm, canvasStoerrelser, inputKant, formatX, filnavne, KANT_CM, eksporterCanvas,
+  CanvasKanter, kantPx, mindsteCanvasCm, canvasStoerrelser, inputKant, formatX, filnavne, KANT_CM, eksporterCanvas, eksporterUdenKant,
 } from '../electron/lib/canvasKanter.mjs';
 import { naesteTilGodkendelse } from '../src/kantNav.js';
 import { PRISLISTE } from '../electron/lib/prisliste.mjs';
@@ -160,7 +160,7 @@ describe('fra input til canvas-master', () => {
 
     // Eksport: forsiden plus 4 cm pr. side ved 60 x 40 cm.
     const ex = await kanter.eksporter(st.imageId, '3:2', { bredde: 60, hoejde: 40 });
-    expect(ex.fil).toBe(join(mappe, 'Wet Red', 'print', 'Wet Red 3x2 60x40 canvas.tif'));
+    expect(ex.fil).toBe(join(mappe, 'Wet Red', 'print', 'Wet Red 3x2 60x40cm canvas.tif'));
     const e = Math.round((200 / 40) * 4);
     expect(ex.kant).toBe(e);
     const em = await sharp(ex.fil).metadata();
@@ -266,6 +266,9 @@ describe('eksport med en kant der mangler lidt', () => {
     const fil = await master(395);
     const res = await eksporterCanvas({ master: fil, kantX: 395, kantY: 395, stoerrelse: { bredde: 30, hoejde: 30 }, ud });
     expect([res.bredde, res.hoejde, res.kant, res.udfyldt]).toEqual([3800, 3800, 400, 5]);
+    // 100 px/cm er under 300 DPI: ikke skaleret op, men sagt.
+    expect(res.lavOpl).toBe(true);
+    expect(res.dpi).toBe(254);
     const px = await sharp(ud).removeAlpha().raw().toBuffer();
     const p = (x, y) => [...px.subarray((y * 3800 + x) * 3, (y * 3800 + x) * 3 + 3)];
     // De udfyldte 5 px er kopier af den yderste kolonne og raekke fra masteren.
@@ -306,7 +309,7 @@ describe('kun fotografier', () => {
     expect(kanter.klarListe()).toEqual([]);
     expect(() => kanter.afvis(id, '3:2')).toThrow(/not a photograph/);
     const ex = await kanter.eksporter(id, '3:2', { bredde: 60, hoejde: 40 });
-    expect(ex.fil).toBe(join(mappe, 'Wet Red', 'print', 'Wet Red 3x2 60x40 canvas.tif'));
+    expect(ex.fil).toBe(join(mappe, 'Wet Red', 'print', 'Wet Red 3x2 60x40cm canvas.tif'));
     const m = await sharp(ex.fil).metadata();
     expect([m.width, m.height, m.depth, m.space]).toEqual([300, 200, 'uchar', 'srgb']);
     expect(ex.kant).toBe(0);
@@ -354,5 +357,35 @@ describe('naeste til godkendelse', () => {
     expect(naesteTilGodkendelse([], k(1, '3:2'), 1)).toBeNull();
     // Ikke i listen overhovedet: den foerste.
     expect(naesteTilGodkendelse(L, k(9, '1:1'), 1).versionId).toBe('a');
+  });
+});
+
+describe('eksporten i stoerrelsens oploesning', () => {
+  it('en master til en stoerre stoerrelse skaleres ned til dpi, og navnet har cm', async () => {
+    // Forside 1500 px til 30 x 30 cm = 50 px/cm; ved 100 DPI (39,37 px/cm)
+    // skaleres den ned, saa hele filen er (30 + 8) cm ved 100 DPI.
+    const fil = join(root, 'stor.tif');
+    await sharp({ create: { width: 1900, height: 1900, channels: 3, background: { r: 200, g: 40, b: 40 } } })
+      .composite([{ input: { create: { width: 1500, height: 1500, channels: 3, background: { r: 20, g: 90, b: 200 } } }, left: 200, top: 200 }])
+      .tiff().toFile(fil);
+    const ud = join(root, 'ud', 'Wet Red 1x1 30x30cm canvas.tif');
+    const res = await eksporterCanvas({ master: fil, kantX: 200, kantY: 200, stoerrelse: { bredde: 30, hoejde: 30 }, ud, dpi: 100 });
+    const hel = Math.round((38 * 100) / 2.54);
+    expect([res.bredde, res.hoejde]).toEqual([hel, hel]);
+    expect([res.dpi, res.lavOpl, res.kantCm]).toEqual([100, false, 4]);
+    expect(res.cm).toEqual({ bredde: 30, hoejde: 30 });
+    const m = await sharp(ud).metadata();
+    expect(Math.round(m.density)).toBe(100);
+    // Kanten er stadig kanten: en pixel 1 cm inde fra siden er roed, midten blaa.
+    const px = await sharp(ud).removeAlpha().raw().toBuffer();
+    const p = (x, y) => [...px.subarray((y * hel + x) * 3, (y * hel + x) * 3 + 3)];
+    expect(p(39, Math.round(hel / 2))[0]).toBeGreaterThan(150);
+    expect(p(Math.round(hel / 2), Math.round(hel / 2))[2]).toBeGreaterThan(150);
+
+    // Uden kant (et grafisk vaerk): forsiden ved 100 DPI.
+    const pm = join(root, 'pm.tif');
+    await sharp({ create: { width: 1500, height: 1500, channels: 3, background: { r: 20, g: 90, b: 200 } } }).tiff().toFile(pm);
+    const u2 = await eksporterUdenKant({ printmaster: { fil: pm, rotation: 0, bredde: 1500, hoejde: 1500 }, stoerrelse: { bredde: 30, hoejde: 30 }, ud: join(root, 'ud', 'g.tif'), dpi: 100 });
+    expect([u2.bredde, u2.hoejde, u2.dpi, u2.lavOpl]).toEqual([Math.round((30 * 100) / 2.54), Math.round((30 * 100) / 2.54), 100, false]);
   });
 });

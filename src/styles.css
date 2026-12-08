@@ -1089,3 +1089,12 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 }
 .print-liste > .canvas-kanter .tom { font-size: 12px; color: var(--tekst-svag); margin: 0 0 6px; }
 .print-liste > .canvas-kanter .kant-indstil { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 8px; }
+
+/* Canvas edges' eget panel (vaerker der ikke staar i Print-listen). */
+.kant-sektion-panel {
+  border-top: 1px solid var(--kant); margin-top: 10px; padding-top: 10px; max-width: 420px;
+}
+.kant-sektion-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.kant-liste .link.aktiv { font-weight: 600; text-decoration: underline; }
+.canvas-fil { margin: 8px 0; }
+.canvas-fil-linje { margin-bottom: 6px; }

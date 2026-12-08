@@ -12,7 +12,7 @@ import { CanvasKantPanel } from './CanvasKanter';
 // lige havde skrevet foerst dukkede op hvis man gik væk og tilbage igen.
 export default function Inspector({
   row, fase = 1, selectedCount, valgteVaerker = [], activeKeyword, editors, statusNavne = [], series, act, dataRev, tekstRev = 0, hasKey, shop, onShop, onError,
-  shopNode = null, cropNode = null, formatAntal = null, onVaelgFormat = null, onVaelgVersion = null, kantTasterRef = null,
+  shopNode = null, cropNode = null, formatAntal = null, onVaelgFormat = null, onGaaTilKant = null, kantTasterRef = null,
 }) {
   const [versions, setVersions] = useState([]);
   const [keywords, setKeywords] = useState([]);
@@ -554,7 +554,7 @@ export default function Inspector({
               </button>
             )}
           </div>
-          {row.crop && row.crop !== 'free' && !row.giga && <CanvasKantPanel row={row} onError={onError} onVaelgVersion={onVaelgVersion} tasterRef={kantTasterRef} />}
+          {row.crop && row.crop !== 'free' && !row.giga && <CanvasKantPanel row={row} onError={onError} onGaaTil={onGaaTilKant} tasterRef={kantTasterRef} />}
         </>
       )}
 

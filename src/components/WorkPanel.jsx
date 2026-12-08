@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { invoke } from '../api';
+import { invoke, onEvent } from '../api';
 import { useKoe, koeTilfoej } from '../koe';
 import ShopKoe from './ShopKoe';
+import { CanvasFil } from './CanvasKanter';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -27,6 +28,17 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
   const [warnings, setWarnings] = useState([]);
   // Printformater, hvis canvas-kanter ikke er godkendt. Blokerer intet.
   const [kantMangler, setKantMangler] = useState([]);
+  // Kanterne aendres andre steder (godkendt i Print, kategorien skiftet).
+  useEffect(() => {
+    let live = true;
+    const af = onEvent((evt) => {
+      if (evt.type !== 'kanter') return;
+      invoke('kanter:mangler', { imageId: row.image_id })
+        .then((l) => { if (live) setKantMangler(Array.isArray(l) ? l : []); })
+        .catch(() => {});
+    });
+    return () => { live = false; af?.(); };
+  }, [row.image_id]);
   // Vaerket i koeen til shoppen: venter, sendes, sendt, sprunget over
   // eller fejl. Det seneste, hvis det har vaeret der flere gange.
   const koe = useKoe();
@@ -448,6 +460,7 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
           ⚠︎ Canvas edges missing for {kantMangler.join(', ')}
         </p>
       )}
+      <CanvasFil imageId={row.image_id} onError={onError} />
       {work.wooProductId && (
         <p className={work.shopAendret ? 'shop-status aendret' : 'shop-status'}>
           {work.shopAendret

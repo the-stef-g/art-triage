@@ -38,7 +38,12 @@ export function useKantCm() {
   return cm;
 }
 
-export function CanvasKanterSektion({ onVaelg }) {
+// valgt er beskaeringen der vises i sektionens eget panel (et vaerk der
+// ikke staar i Print-listen, fx i Product eller Shop); onVaelg faar et
+// element fra listen.
+export function CanvasKanterSektion({
+  onVaelg, valgt = null, onLuk = null, onError = null, tasterRef = null,
+}) {
   const data = useKanter();
   const [besked, setBesked] = useState(null);
   const [aaben, setAaben] = useState('review');
@@ -82,7 +87,11 @@ export function CanvasKanterSektion({ onVaelg }) {
         <ul className="kant-liste">
           {(grupper.find(([s]) => s === aaben)?.[1] || []).map((x) => (
             <li key={`${x.imageId}-${x.format}`}>
-              <button className="link" onClick={() => onVaelg?.(x.versionId)} title={x.fejl || ''}>
+              <button
+                className={`link ${valgt && valgt.imageId === x.imageId && valgt.format === x.format ? 'aktiv' : ''}`}
+                onClick={() => onVaelg?.(x)}
+                title={x.fejl || ''}
+              >
                 {x.navn}{x.fejl ? ' ⚠︎' : ''}{x.flyttet ? ' · moved' : ''}
               </button>
             </li>
@@ -124,6 +133,21 @@ export function CanvasKanterSektion({ onVaelg }) {
         </button>
       </div>
       {besked && <p className={`shop-fremdrift ${besked.ok ? 'ok' : 'fejl'}`} role="status">{besked.ok ? '✓' : '✕'} {besked.tekst}</p>}
+      {valgt && (
+        <div className="kant-sektion-panel">
+          <div className="kant-sektion-top">
+            <strong>{data.liste.find((x) => x.imageId === valgt.imageId && x.format === valgt.format)?.navn || ''}</strong>
+            <button className="lille" onClick={() => onLuk?.()} title="Close">×</button>
+          </div>
+          <CanvasKantPanel
+            imageId={valgt.imageId}
+            format={valgt.format}
+            onError={onError}
+            onGaaTil={onVaelg}
+            tasterRef={tasterRef}
+          />
+        </div>
+      )}
       <div className="kant-indstil">
       <label className="kant-mappe">
         Folder
@@ -206,14 +230,75 @@ function Laerred({ vis, mindste }) {
   );
 }
 
-// Panelet i 4 Print for den valgte beskaering.
-export function CanvasKantPanel({ row, onError, onVaelgVersion = null, tasterRef = null }) {
+// Eksporten til én stoerrelse: valget og knappen, og bagefter maalene.
+export function KantEksport({ st, onError }) {
+  const [stoerrelse, setStoerrelse] = useState('');
+  const [besked, setBesked] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setBesked(null); setStoerrelse(''); }, [st.imageId, st.format]);
+  const valgt = stoerrelse ? st.stoerrelser.find((x) => `${x.bredde}x${x.hoejde}` === stoerrelse) : null;
+  const eksporter = async () => {
+    setBusy(true);
+    setBesked(null);
+    try {
+      const res = await invoke('kanter:eksporter', { imageId: st.imageId, format: st.format, stoerrelse: valgt });
+      const advarsler = [
+        res.lavOpl ? `only ${res.dpi} DPI, under 300` : null,
+        res.forStor ? 'over Prodigi\'s 300 MB' : null,
+      ].filter(Boolean);
+      setBesked({
+        ok: !advarsler.length,
+        navn: res.fil.split(/[\\/]/).pop(),
+        tekst: `${res.cm.bredde} × ${res.cm.hoejde} cm${res.kantCm ? ` + ${String(res.kantCm).replace('.', ',')} cm edge` : ', no extra edge'}`
+          + ` · ${res.bredde} × ${res.hoejde} px · ${res.dpi} DPI · ${Math.max(1, Math.round(res.bytes / 1e6))} MB`
+          + (advarsler.length ? ` · ${advarsler.join(' · ')}` : ''),
+      });
+    } catch (err) {
+      onError?.(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className="knapraekke kant-eksport">
+        <select value={stoerrelse} onChange={(e) => setStoerrelse(e.target.value)}>
+          <option value="">Size …</option>
+          {st.stoerrelser.map((x) => (
+            <option key={`${x.bredde}x${x.hoejde}`} value={`${x.bredde}x${x.hoejde}`}>{x.bredde} × {x.hoejde} cm</option>
+          ))}
+        </select>
+        <button
+          disabled={busy || !valgt || (st.status === 'approved' && !st.canvasMaster)}
+          onClick={eksporter}
+          title={st.status === 'notNeeded'
+            ? "The crop at this size and 300 DPI, without extra edge, in the work's print folder under the canvas edges folder"
+            : "The front plus the edge on every side at this size and 300 DPI, in the work's print folder under the canvas edges folder"}
+        >
+          {busy ? 'Exporting …' : 'Export canvas file'}
+        </button>
+      </div>
+      {besked && (
+        <p className={`shop-fremdrift ${besked.ok ? 'ok' : 'fejl'}`} role="status">
+          {besked.ok ? '✓' : '⚠︎'} {besked.navn}<br />{besked.tekst}
+        </p>
+      )}
+    </>
+  );
+}
+
+// Panelet for én beskaering: i inspektoeren i 4 Print (row) og i Canvas
+// edges selv (imageId og format), saa vaerker i Product og Shop kan
+// godkendes. onGaaTil faar den naeste i Needs review.
+export function CanvasKantPanel({
+  row = null, imageId = null, format = null, onError, onGaaTil = null, tasterRef = null,
+}) {
   const data = useKanter();
   const [vis, setVis] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [stoerrelse, setStoerrelse] = useState('');
-  const [besked, setBesked] = useState(null);
-  const st = data?.liste.find((x) => x.imageId === row.image_id && x.format === row.crop) || null;
+  const iid = imageId ?? row?.image_id;
+  const fmt = format ?? row?.crop;
+  const st = data?.liste.find((x) => x.imageId === iid && x.format === fmt) || null;
   const visNoegle = st ? `${st.status}|${st.afvigelse}|${st.kant}` : null;
   useEffect(() => {
     setVis(null);
@@ -223,11 +308,10 @@ export function CanvasKantPanel({ row, onError, onVaelgVersion = null, tasterRef
       .then((v) => { if (live) setVis(v); })
       .catch(() => {});
     return () => { live = false; };
-  }, [row.image_id, row.crop, visNoegle]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setBesked(null); setStoerrelse(''); }, [row.image_id, row.crop]);
+  }, [iid, fmt, visNoegle]); // eslint-disable-line react-hooks/exhaustive-deps
   // Godkend eller afvis, og gaa videre til den naeste i Needs review.
-  const noegle = { imageId: row.image_id, format: row.crop };
-  const gaaTil = (x) => { if (x) onVaelgVersion?.(x.versionId); };
+  const noegle = { imageId: iid, format: fmt };
+  const gaaTil = (x) => { if (x) onGaaTil?.(x); };
   const handling = async (kanal, videre) => {
     if (!st || busy) return;
     const naeste = videre ? naesteTilGodkendelse(data?.liste, noegle, 1, true) : null;
@@ -272,48 +356,8 @@ export function CanvasKantPanel({ row, onError, onVaelgVersion = null, tasterRef
       </>
     );
   }
-  const goer = async (fn) => {
-    setBusy(true);
-    try {
-      await fn();
-    } catch (err) {
-      onError?.(err);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const valgt = stoerrelse ? st.stoerrelser.find((x) => `${x.bredde}x${x.hoejde}` === stoerrelse) : null;
   const ingenFlere = !data.antal.review && st.status !== 'review' && st.status !== 'notNeeded';
-  const eksport = (
-    <>
-      <div className="knapraekke kant-eksport">
-        <select value={stoerrelse} onChange={(e) => setStoerrelse(e.target.value)}>
-          <option value="">Size …</option>
-          {st.stoerrelser.map((x) => (
-            <option key={`${x.bredde}x${x.hoejde}`} value={`${x.bredde}x${x.hoejde}`}>{x.bredde} × {x.hoejde} cm</option>
-          ))}
-        </select>
-        <button
-          disabled={busy || !valgt || (st.status === 'approved' && !st.canvasMaster)}
-          onClick={() => goer(async () => {
-            setBesked(null);
-            const res = await invoke('kanter:eksporter', { imageId: st.imageId, format: st.format, stoerrelse: valgt });
-            setBesked({
-              ok: !res.forStor,
-              tekst: `${res.fil.split(/[\\/]/).pop()} · ${res.bredde} × ${res.hoejde} px · ${Math.round(res.bytes / 1e6)} MB`
-                + (res.forStor ? ' · over Prodigi\'s 300 MB' : ''),
-            });
-          })}
-          title={st.status === 'notNeeded'
-            ? "The crop at this size, without extra edge, in the work's print folder under the canvas edges folder"
-            : "The front plus the edge on every side at this size, in the work's print folder under the canvas edges folder"}
-        >
-          Export canvas file
-        </button>
-      </div>
-      {besked && <p className={`shop-fremdrift ${besked.ok ? 'ok' : 'fejl'}`} role="status">{besked.ok ? '✓' : '⚠︎'} {besked.tekst}</p>}
-    </>
-  );
+  const eksport = <KantEksport st={st} onError={onError} />;
   if (st.status === 'notNeeded') {
     return (
       <div className="kant-panel">
@@ -403,6 +447,36 @@ export function CanvasKantPanel({ row, onError, onVaelgVersion = null, tasterRef
           {eksport}
         </>
       )}
+    </div>
+  );
+}
+
+// Canvas file i Product og Shop: hver beskaering paa vaerket med dens
+// status, og eksporten for de godkendte og dem der ikke har brug for kant.
+export function CanvasFil({ imageId, onError }) {
+  const [liste, setListe] = useState(null);
+  useEffect(() => {
+    let live = true;
+    const hent = () => invoke('kanter:vaerk', { imageId })
+      .then((l) => { if (live) setListe(Array.isArray(l) ? l : []); })
+      .catch(() => {});
+    hent();
+    const af = onEvent((evt) => { if (evt.type === 'kanter' || evt.type === 'changed') hent(); });
+    return () => { live = false; af?.(); };
+  }, [imageId]);
+  if (!liste?.length) return null;
+  return (
+    <div className="canvas-fil">
+      <h4>Canvas file</h4>
+      {liste.map((st) => (
+        <div key={st.format} className="canvas-fil-linje">
+          <p className={`kant-status kant-status-${st.status}`}>
+            {st.format} · {STATUS_NAVN[st.status]}
+            {st.status !== 'approved' && st.status !== 'notNeeded' ? ' (approve the edges under 4 Print first)' : ''}
+          </p>
+          {(st.status === 'approved' || st.status === 'notNeeded') && <KantEksport st={st} onError={onError} />}
+        </div>
+      ))}
     </div>
   );
 }

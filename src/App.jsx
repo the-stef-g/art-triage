@@ -124,6 +124,9 @@ export default function App() {
   const modalOpenRef = useRef(false);
   // Canvas-kanternes taster i 4 Print; panelet saetter den.
   const kantTasterRef = useRef(null);
+  const [kantValgt, setKantValgt] = useState(null);
+  // Klikker man en linje i Print-listen, lukker Canvas edges' eget panel.
+  useEffect(() => { setKantValgt(null); }, [active, filter.fase]);
   modalOpenRef.current = Boolean(modal) || Boolean(masterSpoerg);
   const showPreviewRef = useRef(false);
   showPreviewRef.current = showPreview;
@@ -515,14 +518,20 @@ export default function App() {
 
   // ---------- Handlinger ----------
 
-  // Vaelg én beskaering/version (fra Canvas edges): den bliver aktiv og
-  // den eneste markerede.
-  const vaelgVersion = (vid) => {
-    const i = rows.findIndex((r) => r.version_id === vid);
-    if (i < 0) return;
+  // Vaelg en beskaering fra Canvas edges. Staar den i Print-listen, bliver
+  // den aktiv og den eneste markerede; ellers (vaerket er i Product eller
+  // Shop) vises den i Canvas edges' eget panel.
+  const vaelgKant = (x) => {
+    if (!x) return;
+    const i = rows.findIndex((r) => r.version_id === x.versionId);
+    if (i < 0) {
+      setKantValgt({ imageId: x.imageId, format: x.format });
+      return;
+    }
+    setKantValgt(null);
     ankerRef.current = i;
-    setActive(vid);
-    setSelected([vid]);
+    setActive(x.versionId);
+    setSelected([x.versionId]);
   };
 
   const act = {
@@ -1008,7 +1017,13 @@ export default function App() {
               thumbRev={thumbRev}
               dataRev={dataRev}
               foer={(
-                <CanvasKanterSektion onVaelg={vaelgVersion} />
+                <CanvasKanterSektion
+                  onVaelg={vaelgKant}
+                  valgt={kantValgt}
+                  onLuk={() => setKantValgt(null)}
+                  onError={visFejl}
+                  tasterRef={kantValgt ? kantTasterRef : null}
+                />
               )}
             />
           ) : (
@@ -1098,8 +1113,8 @@ export default function App() {
           shopNode={produktLayout ? shopNode : null}
           cropNode={cropLayout ? cropNode : null}
           formatAntal={filter.fase === 4 ? FORMAT_ORDEN.map((f) => [f, rows.filter((r) => r.crop === f).length]) : null}
-          onVaelgVersion={vaelgVersion}
-          kantTasterRef={kantTasterRef}
+          onGaaTilKant={vaelgKant}
+          kantTasterRef={kantValgt ? null : kantTasterRef}
           onVaelgFormat={(f) => {
             // Print: alle beskaeringer i formatet, saa de kan sendes til
             // Gigapixel paa én gang med samme indstilling.

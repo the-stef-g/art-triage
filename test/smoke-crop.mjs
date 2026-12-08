@@ -418,32 +418,56 @@ try {
   await page.waitForSelector('.canvas-kanter button:has-text("Ready for AI 1")', { timeout: 10000 });
   if (existsSync(join(kantDir, 'blaa 2x3 expanded.png'))) throw new Error('R flyttede ikke filen til rejected/');
 
-  // Eksport af 1:1 ved 30 x 30 cm (den kant der foer var et par px for smal).
+  // Vaerket er publiceret i shoppen (som Desert Canyon 04): 1:1 har sin
+  // printfil og staar ikke i Print-listen, men kan vaelges i Canvas edges,
+  // som viser den i sit eget panel.
+  const { DatabaseSync } = await import('node:sqlite');
+  const sqlite = new DatabaseSync(join(lib, '.art-triage', 'katalog.sqlite'));
+  sqlite.prepare("UPDATE works SET woo_status='publish' WHERE image_id=?").run(blaaId);
+  sqlite.close();
+  // Listen hentes igen ved et faseskift.
+  await page.locator('.fase', { hasText: 'Crop' }).click();
+  await page.locator('.fase', { hasText: 'Print' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.print-linje:not(.hoved)').length === 1, null, { timeout: 20000 });
   await page.locator('.canvas-kanter button', { hasText: 'Approved 1' }).click();
   await page.locator('.canvas-kanter .kant-liste button', { hasText: 'blaa 1x1' }).click();
-  await page.waitForSelector('.kant-panel .kant-status-approved', { timeout: 30000 });
-  await page.locator('.kant-panel select').selectOption('30x30');
-  await page.locator('.kant-panel button', { hasText: 'Export canvas file' }).click();
-  await page.waitForSelector('.kant-panel .shop-fremdrift', { timeout: 30000 });
-  if (!existsSync(join(kantDir, 'print', 'blaa 1x1 30x30 canvas.tif'))) {
-    throw new Error(`Canvas-filen blev ikke eksporteret: ${await page.locator('.statusbar').textContent()}`);
+  await page.waitForSelector('.kant-sektion-panel .kant-status-approved', { timeout: 30000 });
+  // Eksport af 1:1 ved 30 x 30 cm (den kant der foer var et par px for smal),
+  // med maalene i navnet og i panelet.
+  await page.locator('.kant-sektion-panel select').selectOption('30x30');
+  await page.locator('.kant-sektion-panel button', { hasText: 'Export canvas file' }).click();
+  await page.waitForSelector('.kant-sektion-panel .shop-fremdrift', { timeout: 30000 });
+  if (!existsSync(join(kantDir, 'print', 'blaa 1x1 30x30cm canvas.tif'))) {
+    throw new Error(`Canvas-filen blev ikke eksporteret: ${readdirSync(join(kantDir, 'print'))}`);
   }
+  const maalTekst = await page.locator('.kant-sektion-panel .shop-fremdrift').textContent();
+  if (!/30 × 30 cm \+ 4 cm edge · \d+ × \d+ px · \d+ DPI/.test(maalTekst)) throw new Error(`Maalene staar ikke efter eksporten: ${maalTekst}`);
   await page.screenshot({ path: join(projectRoot, 'smoke-kanter.png') });
+
+  // I 6 Shop: Canvas file i vaerkpanelet med hvert format og eksporten.
+  await page.locator('.fase', { hasText: 'Shop' }).click();
+  await page.waitForSelector('.tile', { timeout: 20000 });
+  await page.locator('.tile').first().click();
+  await page.waitForSelector('.canvas-fil .kant-status-approved', { timeout: 20000 });
+  await page.waitForSelector('.canvas-fil .kant-status-ready', { timeout: 20000 });
 
   // Et grafisk vaerk: Not needed, ikke talt med, og eksporten er uden kant.
   await page.evaluate((id) => window.artTriage.invoke('work:save', { imageId: id, patch: { category: 'Graphic Design' } }), blaaId);
-  await page.waitForSelector('.kant-panel .kant-status-notNeeded', { timeout: 10000 });
-  await page.waitForSelector('.canvas-kanter button:has-text("Approved 0")', { timeout: 10000 });
-  await page.locator('.kant-panel select').selectOption('50x50');
-  await page.locator('.kant-panel button', { hasText: 'Export canvas file' }).click();
-  const udenKant = join(kantDir, 'print', 'blaa 1x1 50x50 canvas.tif');
-  const tu = Date.now() + 30_000;
-  while (!existsSync(udenKant) && Date.now() < tu) await page.waitForTimeout(250);
+  await page.waitForFunction(() => document.querySelectorAll('.canvas-fil .kant-status-notNeeded').length === 2, null, { timeout: 10000 });
+  await page.waitForFunction(() => !document.querySelector('.kant-advarsel'), null, { timeout: 10000 });
+  const linje11 = page.locator('.canvas-fil-linje', { hasText: '1:1' });
+  await linje11.locator('select').selectOption('50x50');
+  await linje11.locator('button', { hasText: 'Export canvas file' }).click();
+  await linje11.locator('.shop-fremdrift').waitFor({ timeout: 30000 });
+  const udenKant = join(kantDir, 'print', 'blaa 1x1 50x50cm canvas.tif');
   if (!existsSync(udenKant)) throw new Error('Det grafiske vaerk blev ikke eksporteret');
   const um = await sharp(udenKant).metadata();
   if (um.width !== um.height) throw new Error(`Eksporten uden kant er ${um.width} x ${um.height}`);
   if (!existsSync(canvasMaster)) throw new Error('Canvas-masteren blev roert, da vaerket blev grafisk');
+  await page.locator('.canvas-fil').scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(projectRoot, 'smoke-kanter-grafisk.png') });
+  await page.locator('.fase', { hasText: 'Print' }).click();
+  await page.waitForSelector('.canvas-kanter button:has-text("Approved 0")', { timeout: 10000 });
 
   // Gemmer Gigapixel en stoerre fil oven i -giga-filen, laver appen selv
   // printfilen, naar filen har ligget stille et ojeblik.
