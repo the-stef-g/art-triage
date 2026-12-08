@@ -37,6 +37,35 @@ Stef: 3D-visningen kan ikke ses på værker med mørk baggrund, og godkendelsen 
 
 **README:** kort om den lyse flade, 3,8 cm-dybden, *& next* og genvejene A, R, ↑ ↓. Fjern omtalen af manuel drejning, hvis den står der.
 
+### Canvas edges: kanten rundes op, og kun fotografier får kanter
+
+**1. "The edges are too narrow" ved små afrundinger (`electron/lib/canvasKanter.mjs`)**
+- *Diagnose:* `kantPx` runder med `Math.round`. For 1:1 med input 2560 px og mindste lærred 30 × 30 cm er kanten 2560 × 4 / 30 = 341,33, og den bliver 341. Canvas-masteren skalerer det op, og `eksporterCanvas` regner den krævede kant ud fra forsiden (`pxPrCm × 4 cm`). Den bliver et par px større end kanten i masteren, og så kastes "The edges are too narrow for 30 × 30 cm".
+- *Løsning:*
+  - `kantPx` runder op (`Math.ceil`). Det gælder kun nye input: kataloget har `kant_px` for hvert input, og tjek, forhåndsvisning og canvas-master bruger den gemte værdi. Eksisterende expanded-filer bliver derfor ikke lavet om og bliver ikke underkendt.
+  - `eksporterCanvas`: mangler kanten højst 1 mm (`pxPrCm × 0,1` px) på en side, tages hele den kant, der er, og resten fyldes ud ved at gentage de yderste pixels (sharp `extend` med `extendWith: 'copy'`). Mangler der mere, kommer fejlen som i dag. Det yderste stykke ligger på bagsiden af blindrammen.
+- *Test (vitest):*
+  - `kantPx(2560, {30,30})` er 342.
+  - Eksport af en master med 341/2560-kant til 30 × 30 lykkes, filen har den fulde størrelse, og de udfyldte pixels er kopier af den yderste række.
+  - En kant der mangler mere end 1 mm, giver stadig fejlen.
+  - En række med `kant_px` 341 tjekkes stadig mod 341.
+
+**2. Canvas-kanter kun for fotografier (`canvasKanter.mjs`, `ipc.mjs`, `CanvasKanter.jsx`, `WorkPanel.jsx`)**
+- *Diagnose:* `beskaeringer()` tager alle godkendte værker med prints, uanset kategori. Grafiske værker har Stef selv lavet med plads til ombukningen.
+- *Løsning:*
+  - Ny status `notNeeded` ("Not needed") for beskæringer, hvis værk ikke har kategorien *Photography*. Et værk uden kategori er også *Not needed*, indtil det får en.
+  - *Not needed* tælles ikke med og står ikke i listerne øverst i 4 Print.
+  - *Prepare canvas edges*, `job.json`, *Copy ready list* og den automatiske tjek af mappen springer dem over. Deres filer i `kanter`-mappen og en eventuel canvas-master i `Print files` røres ikke.
+  - `mangler()` giver intet for dem, så *Send to shop*-panelet kun advarer for fotografier.
+  - Panelet i 4 Print viser "Not needed: the work is not a photograph, so Prodigi's image wrap uses the outer 4 cm". *Export canvas file* laver beskæringen i den valgte størrelse uden ekstra kant ud fra printmasteren (8-bit sRGB TIFF, LZW, opløsning efter størrelsen, advarsel over 300 MB), i `kanter/<Titel>/print/` med samme navn som i dag.
+  - Skifter et værk kategori til *Photography*, får det status som andre fotografier (*Missing*, til det er forberedt).
+- *Test:*
+  - Vitest: et værk i Graphic Design er *Not needed*, tælles ikke, får intet input eller `job.json` ved *Prepare*, og eksporten har præcis forsidens størrelse. Skift til Photography giver *Missing*. `mangler()` er tom for det grafiske værk.
+  - Smoke: et grafisk værk viser *Not needed* og kan eksporteres. Et fotografi 1:1 ved 30 × 30 kan eksporteres.
+  - Hos Stef: Allium Stipitatum 1:1 ved 30 × 30 og Desert Canyon 04 som *Not needed*.
+
+**README:** afrundingen og 1 mm-udfyldningen, og at kun fotografier får kanter.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
