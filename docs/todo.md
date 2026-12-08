@@ -22,12 +22,13 @@ Stef: 3D-visningen kan ikke ses på værker med mørk baggrund, og godkendelsen 
 - *Diagnose:* Efter *Approve* eller *Reject* skal man tilbage til listen øverst i 4 Print og klikke på den næste. Panelet kan ikke selv skifte værk; det kan kun App (`setActive`/`setSelected`, som `onVaelg` gør i sektionen). I 4 Print gør A i dag ingenting, R drejer billedet, og pil op/ned flytter i Print-listen.
 - *Løsning:*
   - Knapperne *Approve & next* og *Reject & next* ved siden af *Approve* og *Reject*. De godkender/afviser og vælger den næste beskæring med status *Needs review*, i listens rækkefølge efter den aktuelle (rundt til starten). Inspector får en `onVaelgVersion` fra App, den samme som sektionens `onVaelg`.
-  - Genveje i 4 Print, når den aktive beskæring er i *Needs review* og fokus ikke er i et felt: **A** = Approve & next, **R** = Reject & next (i stedet for at dreje, kun i det tilfælde), **pil op/ned** = forrige/næste i *Needs review*-listen uden at ændre status. Står den aktive beskæring ikke i *Needs review*, virker tasterne som i dag. Lægges i App's tastaturhåndtering, ikke i panelet, så de ikke bliver dobbelt.
+  - Genveje i 4 Print, når den aktive beskæring er i *Needs review* og fokus ikke er i et felt: **A** = Approve & next, **R** = Reject & next, **pil op/ned** = forrige/næste i *Needs review*-listen uden at ændre status. Står den aktive beskæring ikke i *Needs review*, virker A og pilene som i dag, og R gør ingenting.
+  - R drejer ikke længere billedet nogen steder (Stef har aldrig brugt den). *[* og *]* (og *L*) drejer stadig. Lægges i App's tastaturhåndtering, ikke i panelet, så de ikke bliver dobbelt.
   - Tooltips: "Approve and go to the next (A)", "Reject and go to the next (R)", og "↑ ↓ previous / next to review" i panelet.
   - Når der ikke er flere i *Needs review*, står der "All canvas edges reviewed" i panelet (og i sektionen ved tallet).
 - *Test:*
   - Vitest: funktionen der finder næste/forrige i review-listen (midt i, sidste → første, den aktuelle er lige forsvundet fra listen, tom liste).
-  - Smoke: to expanded-filer i *Needs review*; tryk A, den første er Approved, og den anden er aktiv; tryk R på den, den er tilbage i *Ready for AI*, og panelet viser "All canvas edges reviewed". Pil ned skifter uden at ændre status. R i et tekstfelt gør ingenting.
+  - Smoke: to expanded-filer i *Needs review*; tryk A, den første er Approved, og den anden er aktiv; tryk R på den, den er tilbage i *Ready for AI*, og panelet viser "All canvas edges reviewed". Pil ned skifter uden at ændre status. R i et tekstfelt gør ingenting, og R i 1 Triage drejer ikke billedet.
 
 **README:** kort om den lyse flade, 3,8 cm-dybden, *& next* og genvejene A, R, ↑ ↓.
 
