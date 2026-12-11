@@ -4,7 +4,20 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+### Rapporten fra Update print prices in shop skal vise de uændrede pr. materiale (Stef, 11. december 2026)
+
+**Diagnose.** Stef har tjekket shoppen udefra via Store API. Der er 4292 varianter og ingen dubletter: Canvas Black 1088, Canvas White 1088, Canvas None 1088 og papir 1028. Rapporten fra 0.84.0 sagde "Changed 2116 … 2176 already had the right price" og "White frame 1058, Black frame 1058 changed". De tal passer:
+- 1088 − 1058 = 30 varianter med sort ramme og 30 med hvid ramme havde allerede den nye pris, da der blev trykket. Det er formentlig værker, der var sendt til shoppen med 0.84.0, for afsendelsen sætter listens priser.
+- Uændrede: 1088 (canvas uden ramme) + 1028 (papir) + 60 (med ramme) = 2176.
+
+Tallene er altså ikke byttet om. Men rapporten viste kun de ændrede pr. materiale og ikke de uændrede, og min egen forklaring om "60 for mange" var forkert. Det gjorde den nem at misforstå.
+
+**Løsning.** Kun tekst og optælling i rapporten. Ingen ændring i, hvad knappen gør, og shoppen røres ikke.
+- En linje pr. materiale med både ændrede og uændrede, fx "Canvas, Black frame: 1058 changed, 30 already right (1088)".
+- Totalen sidst, fx "4292 variants on 69 products: 2116 changed, 2176 already right".
+- Samme opdeling i loggen.
+
+**Test.** Vitest: en attrap-shop med blandede varianter, hvor optællingen pr. materiale for changed og already right skal give totalerne. Stef: ingen ny kørsel mod shoppen er nødvendig.
 
 ## Venter på en afklaring
 
