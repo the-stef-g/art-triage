@@ -73,3 +73,18 @@ export function variantAttributter(varianter) {
     { name: 'Size', options: unik('stoerrelse') },
   ];
 }
+
+// Prisen for en variant ud fra dens fire attributter, som de staar i
+// shoppen (Format, Material, Frame, Size). null hvis listen ikke kender
+// kombinationen; saa roeres varianten ikke. Stoerrelsen sammenlignes uden
+// mellemrum og med x for ×, saa "40 × 60 cm" og "40x60cm" er det samme.
+const normStr = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '').replace(/×/g, 'x');
+export function prisOpslag(liste = PRISLISTE) {
+  const alle = printVarianter(Object.keys(FORMAT_NAVN), 'X', liste);
+  const kort = new Map(alle.map((v) => [
+    [v.format, v.materiale, v.ramme, v.stoerrelse].map(normStr).join('|'), v,
+  ]));
+  return ({ format, materiale, ramme, stoerrelse }) => kort.get(
+    [format, materiale, ramme, stoerrelse].map(normStr).join('|'),
+  ) || null;
+}

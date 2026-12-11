@@ -312,6 +312,7 @@ export default function Sidebar({
 function PrisSektion() {
   const [liste, setListe] = useState(null);
   const [status, setStatus] = useState(null);
+  const [prisRes, setPrisRes] = useState(null);
   useEffect(() => { invoke('print:prisliste').then(setListe).catch(() => {}); }, []);
   useEffect(() => onEvent((evt) => {
     if (evt.type === 'shopFremdrift') setStatus((s) => (s?.igang ? { igang: true, tekst: evt.tekst } : s));
@@ -321,6 +322,25 @@ function PrisSektion() {
     try {
       const res = await invoke('shop:updateAllPrints');
       setStatus({ igang: false, ok: true, tekst: `Updated ${res.antal} print product${res.antal === 1 ? '' : 's'} to price list ${res.version}` });
+    } catch (err) {
+      setStatus({ igang: false, ok: false, tekst: `Not updated: ${String(err?.message || err).replace(/^Error: /, '')}` });
+    }
+  };
+  // Kun priserne: regular_price paa varianterne, der ikke allerede har listens pris.
+  const priser = async () => {
+    setStatus({ igang: true, tekst: 'Starting' });
+    setPrisRes(null);
+    try {
+      const res = await invoke('shop:updatePrintPrices');
+      const fl = (n, ord) => `${n} ${ord}${n === 1 ? '' : 's'}`;
+      setStatus({
+        igang: false,
+        ok: true,
+        tekst: res.aendredeVarianter
+          ? `Changed ${fl(res.aendredeVarianter, 'variant')} on ${fl(res.aendredeProdukter, 'product')} to price list ${res.version}. ${res.rigtige} already had the right price.`
+          : `All ${res.rigtige} variants already had the prices of price list ${res.version}.`,
+      });
+      setPrisRes(res);
     } catch (err) {
       setStatus({ igang: false, ok: false, tekst: `Not updated: ${String(err?.message || err).replace(/^Error: /, '')}` });
     }
@@ -344,10 +364,18 @@ function PrisSektion() {
     <section>
       <h3>Prices</h3>
       <p className="tom">
-        Price list {liste?.version ?? '…'}{liste?.dato ? ` (${liste.dato})` : ''}. Update all prints puts its
-        prices and variants on every print product in the shop. Texts and pictures are left alone.
+        Price list {liste?.version ?? '…'}{liste?.dato ? ` (${liste.dato})` : ''}. Update print prices in shop
+        changes only the price of the variants that differ from the list, on every print product in the shop.
+        Update all prints also puts the list's variants on the products the app knows. Texts and pictures are left alone.
       </p>
       <div className="knapraekke">
+        <button
+          disabled={status?.igang}
+          onClick={priser}
+          title="Set the price of every print variant in the shop to the price list. Only the price is changed, and only where it differs."
+        >
+          Update print prices in shop
+        </button>
         <button disabled={status?.igang} onClick={opdater}>Update all prints</button>
         <button
           disabled={status?.igang}
@@ -361,6 +389,21 @@ function PrisSektion() {
         <p className={`shop-fremdrift ${status.igang ? 'igang' : status.ok ? 'ok' : 'fejl'}`} role="status">
           {status.igang ? `${status.tekst} …` : `${status.ok ? '✓' : '✕'} ${status.tekst}`}
         </p>
+      )}
+      {prisRes && !status?.igang && (
+        <div className="pris-rapport">
+          {Object.entries(prisRes.prMateriale).map(([navn, n]) => <p key={navn}>{navn}: {n} changed</p>)}
+          {prisRes.ukendte > 0 && <p>{prisRes.ukendte} variant{prisRes.ukendte === 1 ? '' : 's'} not in the price list, left alone</p>}
+          {prisRes.eksempler.map((e) => (
+            <div key={e.productId}>
+              <strong>{e.produkt}</strong>
+              <ul>
+                {e.aendringer.slice(0, 4).map((x) => <li key={x.variant}>{x.variant}: {x.foer || '–'} → {x.efter} kr</li>)}
+                {e.aendringer.length > 4 && <li>and {e.aendringer.length - 4} more</li>}
+              </ul>
+            </div>
+          ))}
+        </div>
       )}
     </section>
   );

@@ -1777,6 +1777,15 @@ export class AppSession {
       this.broadcast('changed');
       return res;
     });
+    // Update print prices in shop: kun priserne paa varianterne.
+    handle('shop:updatePrintPrices', async () => {
+      const res = await this._shopCall((shop) => shop.opdaterPrintpriser());
+      this.log(`shop: print prices ${res.version}: ${res.aendredeVarianter} variant(s) on ${res.aendredeProdukter} of ${res.produkter} product(s) changed, ${res.rigtige} already right, ${res.ukendte} not in the price list`);
+      for (const e of res.eksempler) {
+        this.log(`shop:   ${e.produkt} (${e.productId}): ${e.aendringer.map((x) => `${x.variant} ${x.foer} -> ${x.efter}`).join('; ')}`);
+      }
+      return res;
+    });
     handle('shop:updateTexts', () => this._shopCall((shop) => shop.opdaterTekster()));
     // Lowercase all tags: shoppens tags med store bogstaver bliver smaa.
     handle('shop:smaaTags', async () => {

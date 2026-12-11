@@ -466,6 +466,9 @@ try {
   // Product kommer foerst, naar Crop og Print er faerdige: uden beskaeringer
   // er vaerket der ikke. Slaas alle fem formater fra, er det faerdigt.
   await page.locator('.fase', { hasText: 'Product' }).click();
+  // Prisknappen staar i venstre kolonne i Product, med prislistens dato.
+  await page.getByRole('button', { name: 'Update print prices in shop' }).waitFor({ timeout: 10000 });
+  if (!(await page.getByText('Price list 3.1 (2026-12-11)').count())) throw new Error('Prislisten 3.1 (2026-12-11) vises ikke');
   await page.waitForTimeout(500);
   if (await page.locator('.tile').count() !== 0) throw new Error('Vaerket stod i Product foer Crop og Print var faerdige');
   await page.evaluate(async () => {

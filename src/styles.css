@@ -1098,3 +1098,6 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 .kant-liste .link.aktiv { font-weight: 600; text-decoration: underline; }
 .canvas-fil { margin: 8px 0; }
 .canvas-fil-linje { margin-bottom: 6px; }
+.pris-rapport { font-size: 12px; margin: 4px 0 8px; }
+.pris-rapport p { margin: 2px 0; }
+.pris-rapport ul { margin: 2px 0 6px; padding-left: 16px; }

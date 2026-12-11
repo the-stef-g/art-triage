@@ -15,7 +15,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { extOf, RASTER_EXTS } from './util.mjs';
 import { CROP_FORMATS } from './works.mjs';
-import { PRISLISTE, printVarianter, variantAttributter } from './prisliste.mjs';
+import { PRISLISTE, printVarianter, variantAttributter, prisOpslag } from './prisliste.mjs';
 import { betingelser, privatlivspolitik, KASSE_TEKST, MAIL_TEKST, TEKST_DATO } from './shoptekster.mjs';
 
 const run = promisify(execFile);
@@ -1009,6 +1009,61 @@ export class ShopSync {
       antal += 1;
     }
     return { antal, version: PRISLISTE.version };
+  }
+
+  // Update print prices in shop: kun regular_price paa varianterne af alle
+  // variable produkter i shoppen (ogsaa kladder og produkter appen ikke
+  // kender), efter prislisten. En variant findes i listen ud fra sine fire
+  // attributter; kender listen den ikke, eller har den allerede prisen,
+  // roeres den ikke. Intet andet felt sendes. Et hold paa 100 pr. kald.
+  async opdaterPrintpriser() {
+    const pris = prisOpslag();
+    const attr = (v, navn) => (v.attributes || []).find((a) => String(a.name || '').replace(/^pa_/i, '').toLowerCase() === navn)?.option;
+    const produkter = [];
+    for (let side = 1; ; side += 1) {
+      this.status(`Reading the products (page ${side})`);
+      const svar = await this.client.wc('GET', `/products?type=variable&status=any&per_page=100&page=${side}`);
+      const liste = Array.isArray(svar) ? svar : [];
+      produkter.push(...liste);
+      if (liste.length < 100) break;
+    }
+    const res = {
+      version: PRISLISTE.version, dato: PRISLISTE.date, produkter: produkter.length,
+      aendredeProdukter: 0, aendredeVarianter: 0, rigtige: 0, ukendte: 0, prMateriale: {}, eksempler: [],
+    };
+    for (const [i, p] of produkter.entries()) {
+      this.status(`Checking ${p.name} (${i + 1} of ${produkter.length})`);
+      const varianter = [];
+      for (let side = 1; ; side += 1) {
+        const svar = await this.client.wc('GET', `/products/${p.id}/variations?per_page=100&page=${side}`);
+        const liste = Array.isArray(svar) ? svar : [];
+        varianter.push(...liste);
+        if (liste.length < 100) break;
+      }
+      const ret = [];
+      const detaljer = [];
+      for (const v of varianter) {
+        const fund = pris({
+          format: attr(v, 'format'), materiale: attr(v, 'material'), ramme: attr(v, 'frame'), stoerrelse: attr(v, 'size'),
+        });
+        if (!fund) { res.ukendte += 1; continue; }
+        const ny = String(fund.pris);
+        if (String(v.regular_price ?? '') === ny) { res.rigtige += 1; continue; }
+        ret.push({ id: v.id, regular_price: ny });
+        const navn = fund.materiale + (fund.ramme === 'None' ? '' : `, ${fund.ramme} frame`);
+        res.prMateriale[navn] = (res.prMateriale[navn] || 0) + 1;
+        detaljer.push({ variant: `${fund.format.split(' ').pop()} ${fund.stoerrelse} ${navn}`, foer: v.regular_price || '', efter: ny });
+      }
+      if (!ret.length) continue;
+      this.status(`Updating ${ret.length} price${ret.length === 1 ? '' : 's'} on ${p.name}`);
+      for (let j = 0; j < ret.length; j += 100) {
+        await this.client.wc('POST', `/products/${p.id}/variations/batch`, { update: ret.slice(j, j + 100) });
+      }
+      res.aendredeProdukter += 1;
+      res.aendredeVarianter += ret.length;
+      if (res.eksempler.length < 3) res.eksempler.push({ produkt: p.name, productId: p.id, aendringer: detaljer });
+    }
+    return res;
   }
 
   // Seriens andre produkter linker til hele serien, undtagen sig selv.

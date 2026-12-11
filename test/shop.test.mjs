@@ -82,6 +82,10 @@ function attrapShop(opts = {}) {
     if (init.method === 'POST' && sti === '/wc/v3/products/tags') {
       return svar(201, { id: 700 + kald.filter((k) => k.method === 'POST' && k.sti === '/wc/v3/products/tags').length, name: JSON.parse(init.body).name });
     }
+    if (init.method === 'GET' && sti.startsWith('/wc/v3/products?type=variable')) {
+      const side = Number(new URLSearchParams(u.search).get('page') || 1);
+      return svar(200, side === 1 ? (opts.variable || []) : []);
+    }
     if (init.method === 'GET' && sti.startsWith('/wc/v3/products?search=')) {
       const q = new URLSearchParams(u.search).get('search').toLowerCase();
       return svar(200, (opts.produkter || []).filter((p) => p.name.toLowerCase().includes(q)));
@@ -560,7 +564,7 @@ describe('send til shop', () => {
     expect(opdateret.stock_status).toBe('instock');
     expect(opdateret.meta_data.find((m) => m.key === 'prodigi_sku').value).toBe('GLOBAL-CAN-16X24');
     const sort = alle.create.find((v) => v.sku === 'DC04-2X3-CANVAS-BLACK-100X150');
-    expect(sort.regular_price).toBe('6600');
+    expect(sort.regular_price).toBe('6900');
     expect(sort.attributes).toEqual([
       { name: 'Format', option: 'Portrait 2:3' }, { name: 'Material', option: 'Canvas' },
       { name: 'Frame', option: 'Black' }, { name: 'Size', option: '100 × 150 cm' },
@@ -597,6 +601,44 @@ describe('send til shop', () => {
     expect(kald.some((k) => sti(k) === 'POST /wp/v2/media')).toBe(false);
     const put = JSON.parse(kald.find((k) => sti(k) === 'PUT /wc/v3/products/500').body);
     expect(Object.keys(put)).toEqual(['attributes']);
+  });
+
+  it('Update print prices in shop: kun regular_price, kun hvor prisen er forkert', async () => {
+    const v = (id, format, mat, ramme, size, pris, ekstra = {}) => ({
+      id, regular_price: pris, sku: `S${id}`, stock_status: 'instock',
+      attributes: [{ name: 'Format', option: format }, { name: 'Material', option: mat }, { name: 'Frame', option: ramme }, { name: 'Size', option: size }],
+      ...ekstra,
+    });
+    const varianter = {
+      20: [
+        v(1, 'Portrait 2:3', 'Canvas', 'Black', '40 × 60 cm', '2500'), // 3.0 -> 2600
+        v(2, 'Portrait 2:3', 'Canvas', 'White', '100 × 150 cm', '6600'), // -> 6900
+        v(3, 'Portrait 2:3', 'Canvas', 'None', '40 × 60 cm', '1900'), // uaendret
+        v(4, 'Portrait 2:3', 'Fine art paper', 'None', '40 × 60 cm', '750'), // uaendret
+        v(5, 'Landscape 3:2', 'Canvas', 'Black', '45 × 30 cm', '2100'), // vendt -> 2200
+        v(6, 'Portrait 2:3', 'Framed paper', 'Black', '40 × 60 cm', '999'), // ukendt
+      ],
+      21: [v(7, 'Square 1:1', 'Canvas', 'White', '120 × 120 cm', '6600')], // allerede rigtig
+      22: [v(8, 'Tall 1:2', 'Canvas', 'Black', '60x120cm', '4000'), v(9, 'Wide 2:1', 'Canvas', 'White', '80 × 40 cm', '2700')],
+    };
+    const { kald, fetchImpl } = attrapShop({
+      variable: [{ id: 20, name: 'Desert Canyon 04' }, { id: 21, name: 'Sand 1' }, { id: 22, name: 'Roofs 2' }],
+      varianter,
+    });
+    const res = await (await sync(fetchImpl)).opdaterPrintpriser();
+    expect(res).toMatchObject({ produkter: 3, aendredeProdukter: 2, aendredeVarianter: 5, rigtige: 3, ukendte: 1 });
+    expect(res.prMateriale).toEqual({ 'Canvas, Black frame': 3, 'Canvas, White frame': 2 });
+    const batch = kald.filter((k) => k.method === 'POST' && k.sti.endsWith('/variations/batch'));
+    expect(batch.map((k) => k.sti)).toEqual(['/wc/v3/products/20/variations/batch', '/wc/v3/products/22/variations/batch']);
+    expect(JSON.parse(batch[0].body)).toEqual({
+      update: [{ id: 1, regular_price: '2600' }, { id: 2, regular_price: '6900' }, { id: 5, regular_price: '2200' }],
+    });
+    expect(JSON.parse(batch[1].body)).toEqual({ update: [{ id: 8, regular_price: '4200' }, { id: 9, regular_price: '2800' }] });
+    // Ingen andre skrivninger: ingen PUT paa produkter, ingen billeder.
+    expect(kald.filter((k) => k.method !== 'GET' && !k.sti.endsWith('/variations/batch'))).toEqual([]);
+    expect(res.eksempler[0]).toMatchObject({ produkt: 'Desert Canyon 04', productId: 20 });
+    expect(res.eksempler[0].aendringer[0]).toEqual({ variant: '2:3 40 × 60 cm Canvas, Black frame', foer: '2500', efter: '2600' });
+    expect(kald.find((k) => k.sti.startsWith('/wc/v3/products?type=variable')).sti).toContain('status=any');
   });
 
   it('nægter at sende et vaerk der ikke er klart, uden at kalde nettet', async () => {
