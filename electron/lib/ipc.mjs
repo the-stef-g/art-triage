@@ -1786,6 +1786,27 @@ export class AppSession {
       }
       return res;
     });
+    // Check print variants: laeser kun. Make all prints identical retter dem.
+    const logTjek = (t) => {
+      this.log(`shop: print variants: ${t.ens} of ${t.produkter} product(s) match price list ${t.version}`);
+      for (const r of t.afvigende) {
+        this.log(`shop:   ${r.navn} (${r.productId}${r.kendt ? '' : ', not in the app'}): missing ${r.mangler.length}, extra ${r.overskud.length}, wrong ${r.forkert.length}`
+          + `${r.mangler.length ? ` | missing: ${r.mangler.join('; ')}` : ''}${r.overskud.length ? ` | extra: ${r.overskud.join('; ')}` : ''}${r.forkert.length ? ` | wrong: ${r.forkert.join('; ')}` : ''}`);
+      }
+    };
+    handle('shop:checkPrintVariants', async () => {
+      const res = await this._shopCall((shop) => shop.tjekPrintvarianter());
+      logTjek(res);
+      return res;
+    });
+    handle('shop:makePrintsIdentical', async ({ productIds } = {}) => {
+      this._requireFormat();
+      const res = await this._shopCall((shop) => shop.goerPrintEns((productIds || []).map(Number)));
+      this.log(`shop: made ${res.rettet} print product(s) identical to the price list`);
+      logTjek(res.tjek);
+      this.broadcast('changed');
+      return res;
+    });
     handle('shop:updateTexts', () => this._shopCall((shop) => shop.opdaterTekster()));
     // Lowercase all tags: shoppens tags med store bogstaver bliver smaa.
     handle('shop:smaaTags', async () => {

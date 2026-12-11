@@ -13,7 +13,7 @@ const CHANNELS = new Set([
   'kw:status', 'kw:run', 'kw:stop', 'kw:setModel', 'kw:reanalyse', 'kw:analyseWork',
   'work:get', 'work:save', 'work:omdoebPlan', 'work:formaterFra', 'work:saetFormatFra', 'work:goerTilOriginal', 'work:navne', 'work:flytTil', 'work:egetVaerk', 'work:omdoeb', 'work:setCrop', 'work:writeTexts', 'work:pickVideo',
   'shop:status', 'shop:koe', 'kanter:oversigt', 'kanter:mangler', 'kanter:vaerk', 'kanter:visFil', 'kanter:indstillinger', 'kanter:vaelgMappe', 'kanter:forbered', 'kanter:tjek', 'kanter:preview', 'kanter:godkend', 'kanter:afvis', 'kanter:eksporter', 'kanter:kopierKlar', 'kanter:aabn',
-  'shop:aendrede', 'shop:koeTilfoej', 'shop:koeFjern', 'shop:koeRyd', 'shop:send', 'shop:publish', 'shop:remove', 'shop:updateAllPrints', 'shop:updatePrintPrices', 'shop:updateTexts', 'shop:smaaTags', 'shop:checkFormat',
+  'shop:aendrede', 'shop:koeTilfoej', 'shop:koeFjern', 'shop:koeRyd', 'shop:send', 'shop:publish', 'shop:remove', 'shop:updateAllPrints', 'shop:updatePrintPrices', 'shop:checkPrintVariants', 'shop:makePrintsIdentical', 'shop:updateTexts', 'shop:smaaTags', 'shop:checkFormat',
   'thumbs:status', 'thumbs:retry',
   'search:status', 'app:counts', 'app:undo', 'app:redo',
   'app:info', 'app:setHfToken', 'app:setClaudeKey', 'app:setWooKey', 'app:setWpKey',

@@ -14,6 +14,7 @@ import {
   ShopClient, ShopSync, MediaSync, ShopError, parseWooKey, parseWpLogin, vaerkSku, vaerkAftryk, opgraderAftryk,
   buildProduct, acptMeta, cropMetaKey, ACPT_FIELDS, compareFormat, mergeAttributes, httpsUpload,
 } from '../electron/lib/shop.mjs';
+import { printVarianter } from '../electron/lib/prisliste.mjs';
 
 let root;
 let db;
@@ -106,7 +107,7 @@ function attrapShop(opts = {}) {
     if (init.method === 'GET' && /^\/wc\/v3\/products\/\d+$/.test(sti)) {
       const pid = Number(sti.split('/').pop());
       if (opts.slettetProdukter?.includes(pid)) return svar(404, { message: 'Invalid ID' });
-      return svar(200, { id: pid, attributes: opts.attributter || [] });
+      return svar(200, { id: pid, attributes: opts.attributter || [], sku: opts.variable?.find((x) => x.id === pid)?.sku });
     }
     if (init.method === 'POST' && sti === '/wc/v3/products') {
       const sku = JSON.parse(init.body).sku;
@@ -639,6 +640,70 @@ describe('send til shop', () => {
     expect(res.eksempler[0]).toMatchObject({ produkt: 'Desert Canyon 04', productId: 20 });
     expect(res.eksempler[0].aendringer[0]).toEqual({ variant: '2:3 40 × 60 cm Canvas, Black frame', foer: '2500', efter: '2600' });
     expect(kald.find((k) => k.sti.startsWith('/wc/v3/products?type=variable')).sti).toContain('status=any');
+  });
+
+  it('Check print variants og Make all prints identical', async () => {
+    // Fire vaerker appen kender, alle 2:3, og et produkt appen ikke kender.
+    const vaerk = (navn, pid) => {
+      const { id, vid } = klartVaerk(`${navn}.png`);
+      works.setCrop(id, catalog.createVirtualCopy(vid), '2:3');
+      works.setWooProductId(id, pid);
+      return vaerkSku(works.get(id));
+    };
+    const skuer = { 30: vaerk('Alpha One 1', 30), 31: vaerk('Bravo Two 2', 31), 32: vaerk('Charlie Three 3', 32), 33: vaerk('Delta Four 4', 33) };
+    skuer[34] = 'EF5';
+    let naeste = 1000;
+    const somIShop = (sku, format = '2:3') => printVarianter([format], sku).map((v) => ({
+      id: naeste++, sku: v.sku, regular_price: String(v.pris),
+      attributes: [{ name: 'Format', option: v.format }, { name: 'Material', option: v.materiale }, { name: 'Frame', option: v.ramme }, { name: 'Size', option: v.stoerrelse }],
+      meta_data: [{ key: 'prodigi_sku', value: v.prodigi }],
+    }));
+    const varianter = {
+      30: somIShop(skuer[30]), // i orden
+      31: somIShop(skuer[31]).filter((v) => v.attributes[2].option === 'None'), // mangler canvas med ramme
+      32: [...somIShop(skuer[32]), { id: 2999, sku: 'X', regular_price: '900', attributes: [{ name: 'Format', option: 'Portrait 2:3' }, { name: 'Material', option: 'Framed paper' }, { name: 'Frame', option: 'Black' }, { name: 'Size', option: '40 × 60 cm' }] }],
+      33: somIShop(skuer[33]).map((v, i) => (i === 0 ? { ...v, sku: 'FORKERT' } : v)), // forkert SKU paa én
+      34: somIShop('EF5', '1:1').filter((v) => v.attributes[1].option !== 'Fine art paper'), // ukendt, mangler papir
+    };
+    const { kald, fetchImpl } = attrapShop({
+      variable: Object.keys(skuer).map((pid) => ({ id: Number(pid), name: `P${pid}`, sku: skuer[pid] })),
+      varianter,
+    });
+    const shop = await sync(fetchImpl);
+    const t = await shop.tjekPrintvarianter();
+    expect(t).toMatchObject({ produkter: 5, ens: 1, kanRettes: 3 });
+    const r = Object.fromEntries(t.afvigende.map((x) => [x.productId, x]));
+    expect(Object.keys(r).map(Number)).toEqual([31, 32, 33, 34]);
+    expect(r[31].mangler).toHaveLength(12);
+    expect(r[31].mangler[0]).toMatch(/Canvas, (Black|White) frame/);
+    expect(r[32].overskud).toEqual(['2:3 40 × 60 cm Framed paper, Black frame']);
+    expect(r[33].forkert).toHaveLength(1);
+    expect(r[33].forkert[0]).toMatch(/SKU FORKERT/);
+    expect(r[34]).toMatchObject({ kendt: false, formater: ['1:1'] });
+    expect(r[34].mangler).toHaveLength(4);
+    // Tjekket skriver intet.
+    expect(kald.filter((k) => k.method !== 'GET')).toEqual([]);
+
+    kald.length = 0;
+    const res = await shop.goerPrintEns([31, 32, 33, 34]);
+    expect(res.rettet).toBe(3);
+    const skrevet = kald.filter((k) => k.method !== 'GET');
+    expect([...new Set(skrevet.map((k) => k.sti.split('/')[4]))].sort()).toEqual(['31', '32', '33']);
+    const batch = (pid) => {
+      const b = skrevet.filter((k) => k.sti === `/wc/v3/products/${pid}/variations/batch`).map((k) => JSON.parse(k.body));
+      return { create: b.flatMap((x) => x.create), update: b.flatMap((x) => x.update), delete: b.flatMap((x) => x.delete) };
+    };
+    expect(batch(31).create).toHaveLength(12);
+    expect(batch(31).delete).toEqual([]);
+    expect(batch(32).delete).toEqual([2999]);
+    // Den forkerte SKU rettes paa samme variant, den slettes ikke.
+    const b33 = batch(33);
+    expect(b33.delete).toEqual([]);
+    expect(b33.create).toEqual([]);
+    expect(b33.update.find((v) => v.id === varianter[33][0].id).sku).toBe(printVarianter(['2:3'], skuer[33])[0].sku);
+    // Bagefter tjekkes igen.
+    expect(kald.filter((k) => k.sti.startsWith('/wc/v3/products?type=variable')).length).toBe(1);
+    expect(res.tjek.produkter).toBe(5);
   });
 
   it('nægter at sende et vaerk der ikke er klart, uden at kalde nettet', async () => {

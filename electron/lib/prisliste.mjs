@@ -79,12 +79,21 @@ export function variantAttributter(varianter) {
 // kombinationen; saa roeres varianten ikke. Stoerrelsen sammenlignes uden
 // mellemrum og med x for ×, saa "40 × 60 cm" og "40x60cm" er det samme.
 const normStr = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '').replace(/×/g, 'x');
+export const variantNoegle = ({ format, materiale, ramme, stoerrelse }) => [format, materiale, ramme, stoerrelse].map(normStr).join('|');
 export function prisOpslag(liste = PRISLISTE) {
   const alle = printVarianter(Object.keys(FORMAT_NAVN), 'X', liste);
-  const kort = new Map(alle.map((v) => [
-    [v.format, v.materiale, v.ramme, v.stoerrelse].map(normStr).join('|'), v,
-  ]));
-  return ({ format, materiale, ramme, stoerrelse }) => kort.get(
-    [format, materiale, ramme, stoerrelse].map(normStr).join('|'),
-  ) || null;
+  const kort = new Map(alle.map((v) => [variantNoegle(v), v]));
+  return (x) => kort.get(variantNoegle(x)) || null;
+}
+
+// Formatet (1:1, 3:2 ...) ud fra navnet i shoppen (Square 1:1 ...).
+export function formatFraNavn(navn) {
+  const n = normStr(navn);
+  return Object.keys(FORMAT_NAVN).find((f) => normStr(FORMAT_NAVN[f]) === n) || null;
+}
+
+// En variant i shoppen, som de fire felter appen bruger.
+export function shopVariantFelter(v) {
+  const attr = (navn) => (v.attributes || []).find((a) => String(a.name || '').replace(/^pa_/i, '').toLowerCase() === navn)?.option;
+  return { format: attr('format'), materiale: attr('material'), ramme: attr('frame'), stoerrelse: attr('size') };
 }

@@ -313,6 +313,7 @@ function PrisSektion() {
   const [liste, setListe] = useState(null);
   const [status, setStatus] = useState(null);
   const [prisRes, setPrisRes] = useState(null);
+  const [tjekRes, setTjekRes] = useState(null);
   useEffect(() => { invoke('print:prisliste').then(setListe).catch(() => {}); }, []);
   useEffect(() => onEvent((evt) => {
     if (evt.type === 'shopFremdrift') setStatus((s) => (s?.igang ? { igang: true, tekst: evt.tekst } : s));
@@ -330,6 +331,7 @@ function PrisSektion() {
   const priser = async () => {
     setStatus({ igang: true, tekst: 'Starting' });
     setPrisRes(null);
+    setTjekRes(null);
     try {
       const res = await invoke('shop:updatePrintPrices');
       const fl = (n, ord) => `${n} ${ord}${n === 1 ? '' : 's'}`;
@@ -343,6 +345,34 @@ function PrisSektion() {
       setPrisRes(res);
     } catch (err) {
       setStatus({ igang: false, ok: false, tekst: `Not updated: ${String(err?.message || err).replace(/^Error: /, '')}` });
+    }
+  };
+  // Check print variants laeser kun; Make all prints identical retter de
+  // afvigende produkter, appen kender, og tjekker igen.
+  const tjekTekst = (t) => (t.afvigende.length
+    ? `${t.ens} of ${t.produkter} print products match price list ${t.version}. ${t.afvigende.length} differ${t.kanRettes < t.afvigende.length ? `, ${t.afvigende.length - t.kanRettes} of them not in the app` : ''}.`
+    : `All ${t.produkter} print products match price list ${t.version}.`);
+  const tjek = async () => {
+    setStatus({ igang: true, tekst: 'Starting' });
+    setPrisRes(null);
+    setTjekRes(null);
+    try {
+      const res = await invoke('shop:checkPrintVariants');
+      setStatus({ igang: false, ok: true, tekst: tjekTekst(res) });
+      setTjekRes(res);
+    } catch (err) {
+      setStatus({ igang: false, ok: false, tekst: `Not checked: ${String(err?.message || err).replace(/^Error: /, '')}` });
+    }
+  };
+  const goerEns = async () => {
+    const ids = tjekRes.afvigende.filter((r) => r.kendt).map((r) => r.productId);
+    setStatus({ igang: true, tekst: 'Starting' });
+    try {
+      const res = await invoke('shop:makePrintsIdentical', { productIds: ids });
+      setStatus({ igang: false, ok: true, tekst: `Made ${res.rettet} product${res.rettet === 1 ? '' : 's'} identical. ${tjekTekst(res.tjek)}` });
+      setTjekRes(res.tjek);
+    } catch (err) {
+      setStatus({ igang: false, ok: false, tekst: `Not done: ${String(err?.message || err).replace(/^Error: /, '')}` });
     }
   };
   // Tags med store bogstaver fra foer soegeordene blev smaa.
@@ -366,7 +396,7 @@ function PrisSektion() {
       <p className="tom">
         Price list {liste?.version ?? '…'}{liste?.dato ? ` (${liste.dato})` : ''}. Update print prices in shop
         changes only the price of the variants that differ from the list, on every print product in the shop.
-        Update all prints also puts the list's variants on the products the app knows. Texts and pictures are left alone.
+        Check print variants shows the products whose variants differ from the list. Update all prints puts the list's variants on the products the app knows. Texts and pictures are left alone.
       </p>
       <div className="knapraekke">
         <button
@@ -375,6 +405,13 @@ function PrisSektion() {
           title="Set the price of every print variant in the shop to the price list. Only the price is changed, and only where it differs."
         >
           Update print prices in shop
+        </button>
+        <button
+          disabled={status?.igang}
+          onClick={tjek}
+          title="Compare every print product in the shop with the price list. Nothing is changed."
+        >
+          Check print variants
         </button>
         <button disabled={status?.igang} onClick={opdater}>Update all prints</button>
         <button
@@ -389,6 +426,30 @@ function PrisSektion() {
         <p className={`shop-fremdrift ${status.igang ? 'igang' : status.ok ? 'ok' : 'fejl'}`} role="status">
           {status.igang ? `${status.tekst} …` : `${status.ok ? '✓' : '✕'} ${status.tekst}`}
         </p>
+      )}
+      {tjekRes && !status?.igang && tjekRes.afvigende.length > 0 && (
+        <div className="pris-rapport">
+          {tjekRes.kanRettes > 0 && (
+            <div className="knapraekke">
+              <button
+                onClick={goerEns}
+                title="Give the products that differ, and that the app knows, exactly the variants of the price list. Texts, pictures and stock are left alone."
+              >
+                Make all prints identical
+              </button>
+            </div>
+          )}
+          {tjekRes.afvigende.map((r) => (
+            <div key={r.productId}>
+              <strong>{r.navn}</strong>{!r.kendt && ' (not in the app: send it from the app once)'}
+              <ul>
+                {r.mangler.length > 0 && <li title={r.mangler.join('\n')}>Missing {r.mangler.length}: {r.mangler.slice(0, 3).join('; ')}{r.mangler.length > 3 ? ' …' : ''}</li>}
+                {r.overskud.length > 0 && <li title={r.overskud.join('\n')}>Extra {r.overskud.length}: {r.overskud.slice(0, 3).join('; ')}{r.overskud.length > 3 ? ' …' : ''}</li>}
+                {r.forkert.length > 0 && <li title={r.forkert.join('\n')}>Wrong {r.forkert.length}: {r.forkert.slice(0, 2).join('; ')}{r.forkert.length > 2 ? ' …' : ''}</li>}
+              </ul>
+            </div>
+          ))}
+        </div>
       )}
       {prisRes && !status?.igang && (
         <div className="pris-rapport">

@@ -15,7 +15,9 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { extOf, RASTER_EXTS } from './util.mjs';
 import { CROP_FORMATS } from './works.mjs';
-import { PRISLISTE, printVarianter, variantAttributter, prisOpslag } from './prisliste.mjs';
+import {
+  PRISLISTE, printVarianter, variantAttributter, prisOpslag, variantNoegle, formatFraNavn, shopVariantFelter,
+} from './prisliste.mjs';
 import { betingelser, privatlivspolitik, KASSE_TEKST, MAIL_TEKST, TEKST_DATO } from './shoptekster.mjs';
 
 const run = promisify(execFile);
@@ -900,14 +902,15 @@ export class ShopSync {
   // oprettes, de der findes (samme SKU) faar pris og felter, og resten
   // slettes (fx Framed paper fra den gamle CSV). Alt i hold paa 100.
   async _synkVarianter(productId, varianter) {
-    const findes = [];
-    for (let side = 1; ; side += 1) {
-      const svar = await this.client.wc('GET', `/products/${productId}/variations?per_page=100&page=${side}`);
-      const liste = Array.isArray(svar) ? svar : [];
-      findes.push(...liste);
-      if (liste.length < 100) break;
+    const findes = await this._varianter(productId);
+    const efterSku = new Map(findes.filter((v) => v.sku).map((v) => [v.sku, v]));
+    // En variant med forkert eller ingen SKU findes paa sine attributter, saa
+    // den rettes i stedet for at blive slettet og oprettet paa ny.
+    const efterAttr = new Map();
+    for (const v of findes) {
+      const k = variantNoegle(shopVariantFelter(v));
+      if (!efterAttr.has(k)) efterAttr.set(k, v);
     }
-    const efterSku = new Map(findes.map((v) => [v.sku, v]));
     const felter = (v) => ({
       sku: v.sku,
       regular_price: String(v.pris),
@@ -932,7 +935,12 @@ export class ShopSync {
     const update = [];
     const beholdt = new Set();
     for (const v of varianter) {
-      const gammel = efterSku.get(v.sku);
+      let gammel = efterSku.get(v.sku);
+      if (gammel && beholdt.has(gammel.id)) gammel = null;
+      if (!gammel) {
+        const kandidat = efterAttr.get(variantNoegle(v));
+        if (kandidat && !beholdt.has(kandidat.id) && !varianter.some((x) => x.sku === kandidat.sku)) gammel = kandidat;
+      }
       if (gammel) {
         beholdt.add(gammel.id);
         update.push({ id: gammel.id, ...felter(v) });
@@ -996,19 +1004,114 @@ export class ShopSync {
   async opdaterAlleVarianter() {
     let antal = 0;
     for (const { imageId, productId } of this.works.medProdukt()) {
-      const work = this.works.get(imageId);
-      const formater = (work.crops || []).map((c) => c.format);
-      if (work.unique || !formater.length) continue;
-      const produkt = await this._existing(productId);
-      if (!produkt) continue;
-      this.status(`Updating ${work.effective.title}`);
-      await this.client.wc('PUT', `/products/${productId}`, {
-        attributes: mergeAttributes(produkt.attributes || [], work, printVarianter(formater, 'X')),
-      });
-      await this._synkVarianter(productId, printVarianter(formater, produkt.sku || vaerkSku(work)));
-      antal += 1;
+      if (await this._vaerkVarianter(imageId, productId)) antal += 1;
     }
     return { antal, version: PRISLISTE.version };
+  }
+
+  // Varianterne paa et vaerks produkt, efter prislisten. false hvis vaerket
+  // ikke har printvarianter, eller produktet ikke findes i shoppen.
+  async _vaerkVarianter(imageId, productId) {
+    const work = this.works.get(imageId);
+    const formater = (work.crops || []).map((c) => c.format);
+    if (work.unique || !formater.length) return false;
+    const produkt = await this._existing(productId);
+    if (!produkt) return false;
+    this.status(`Updating ${work.effective.title}`);
+    await this.client.wc('PUT', `/products/${productId}`, {
+      attributes: mergeAttributes(produkt.attributes || [], work, printVarianter(formater, 'X')),
+    });
+    await this._synkVarianter(productId, printVarianter(formater, produkt.sku || vaerkSku(work)));
+    return true;
+  }
+
+  async _variableProdukter() {
+    const ud = [];
+    for (let side = 1; ; side += 1) {
+      this.status(`Reading the products (page ${side})`);
+      const svar = await this.client.wc('GET', `/products?type=variable&status=any&per_page=100&page=${side}`);
+      const liste = Array.isArray(svar) ? svar : [];
+      ud.push(...liste);
+      if (liste.length < 100) break;
+    }
+    return ud;
+  }
+
+  async _varianter(productId) {
+    const ud = [];
+    for (let side = 1; ; side += 1) {
+      const svar = await this.client.wc('GET', `/products/${productId}/variations?per_page=100&page=${side}`);
+      const liste = Array.isArray(svar) ? svar : [];
+      ud.push(...liste);
+      if (liste.length < 100) break;
+    }
+    return ud;
+  }
+
+  // Check print variants: sammenligner hvert variabelt produkt i shoppen med
+  // prislisten for vaerkets formater. Laeser kun. Formaterne er vaerkets
+  // beskaeringer, naar appen kender produktet, ellers produktets egne
+  // Format-vaerdier. En variant der mangler, er i overskud (ogsaa en dublet),
+  // eller har forkert pris, SKU eller Prodigi-kode, kommer med i rapporten.
+  async tjekPrintvarianter() {
+    const kendte = new Map(this.works.medProdukt().map((x) => [x.productId, x.imageId]));
+    const produkter = await this._variableProdukter();
+    const label = (v) => `${String(v.format || '?').split(' ').pop()} ${v.stoerrelse || '?'} ${v.materiale || '?'}${v.ramme && v.ramme !== 'None' ? `, ${v.ramme} frame` : ''}`;
+    const rapport = [];
+    for (const [i, p] of produkter.entries()) {
+      this.status(`Checking ${p.name} (${i + 1} of ${produkter.length})`);
+      const imageId = kendte.get(p.id) ?? null;
+      const work = imageId != null ? this.works.get(imageId) : null;
+      const findes = await this._varianter(p.id);
+      const felter = findes.map((v) => ({ v, f: shopVariantFelter(v) }));
+      let formater = work && !work.unique ? (work.crops || []).map((c) => c.format) : [];
+      if (!formater.length) formater = [...new Set(felter.map(({ f }) => formatFraNavn(f.format)).filter(Boolean))];
+      const sku = p.sku || (work ? vaerkSku(work) : null);
+      const forventet = printVarianter(formater, sku || 'X');
+      const efterNoegle = new Map(forventet.map((v) => [variantNoegle(v), v]));
+      const set = new Set();
+      const mangler = [];
+      const overskud = [];
+      const forkert = [];
+      for (const { v, f } of felter) {
+        const k = variantNoegle(f);
+        const rigtig = efterNoegle.get(k);
+        if (!rigtig || set.has(k)) { overskud.push(label(f)); continue; }
+        set.add(k);
+        const fejl = [];
+        if (String(v.regular_price ?? '') !== String(rigtig.pris)) fejl.push(`price ${v.regular_price || '–'} (${rigtig.pris})`);
+        if (sku && v.sku !== rigtig.sku) fejl.push(`SKU ${v.sku || '–'} (${rigtig.sku})`);
+        const prodigi = (v.meta_data || []).find((m) => m.key === 'prodigi_sku')?.value;
+        if (prodigi !== rigtig.prodigi) fejl.push(`Prodigi ${prodigi || '–'} (${rigtig.prodigi})`);
+        if (fejl.length) forkert.push(`${label(rigtig)}: ${fejl.join(', ')}`);
+      }
+      for (const [k, v] of efterNoegle) if (!set.has(k)) mangler.push(label(v));
+      rapport.push({
+        productId: p.id, navn: p.name, kendt: work != null && !work.unique && (work.crops || []).length > 0,
+        formater, varianter: findes.length, mangler, overskud, forkert,
+        ok: !mangler.length && !overskud.length && !forkert.length,
+      });
+    }
+    const afvigende = rapport.filter((r) => !r.ok);
+    return {
+      version: PRISLISTE.version, produkter: rapport.length, ens: rapport.length - afvigende.length,
+      afvigende, kanRettes: afvigende.filter((r) => r.kendt).length,
+    };
+  }
+
+  // Make all prints identical: Update all prints' synkronisering paa de
+  // produkter, tjekket fandt afvigelser paa, og som appen kender. Bagefter
+  // tjekkes der igen.
+  async goerPrintEns(productIds) {
+    const kendte = new Map(this.works.medProdukt().map((x) => [x.productId, x.imageId]));
+    let rettet = 0;
+    for (const pid of productIds) {
+      const imageId = kendte.get(pid);
+      if (imageId == null) continue;
+      if (await this._vaerkVarianter(imageId, pid)) rettet += 1;
+    }
+    const tjek = await this.tjekPrintvarianter();
+    return { rettet, tjek };
   }
 
   // Update print prices in shop: kun regular_price paa varianterne af alle
@@ -1018,34 +1121,18 @@ export class ShopSync {
   // roeres den ikke. Intet andet felt sendes. Et hold paa 100 pr. kald.
   async opdaterPrintpriser() {
     const pris = prisOpslag();
-    const attr = (v, navn) => (v.attributes || []).find((a) => String(a.name || '').replace(/^pa_/i, '').toLowerCase() === navn)?.option;
-    const produkter = [];
-    for (let side = 1; ; side += 1) {
-      this.status(`Reading the products (page ${side})`);
-      const svar = await this.client.wc('GET', `/products?type=variable&status=any&per_page=100&page=${side}`);
-      const liste = Array.isArray(svar) ? svar : [];
-      produkter.push(...liste);
-      if (liste.length < 100) break;
-    }
+    const produkter = await this._variableProdukter();
     const res = {
       version: PRISLISTE.version, dato: PRISLISTE.date, produkter: produkter.length,
       aendredeProdukter: 0, aendredeVarianter: 0, rigtige: 0, ukendte: 0, prMateriale: {}, eksempler: [],
     };
     for (const [i, p] of produkter.entries()) {
       this.status(`Checking ${p.name} (${i + 1} of ${produkter.length})`);
-      const varianter = [];
-      for (let side = 1; ; side += 1) {
-        const svar = await this.client.wc('GET', `/products/${p.id}/variations?per_page=100&page=${side}`);
-        const liste = Array.isArray(svar) ? svar : [];
-        varianter.push(...liste);
-        if (liste.length < 100) break;
-      }
+      const varianter = await this._varianter(p.id);
       const ret = [];
       const detaljer = [];
       for (const v of varianter) {
-        const fund = pris({
-          format: attr(v, 'format'), materiale: attr(v, 'material'), ramme: attr(v, 'frame'), stoerrelse: attr(v, 'size'),
-        });
+        const fund = pris(shopVariantFelter(v));
         if (!fund) { res.ukendte += 1; continue; }
         const ny = String(fund.pris);
         if (String(v.regular_price ?? '') === ny) { res.rigtige += 1; continue; }
