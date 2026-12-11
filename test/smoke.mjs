@@ -469,7 +469,9 @@ try {
   // Prisknappen staar i venstre kolonne i Product, med prislistens dato.
   await page.getByRole('button', { name: 'Update print prices in shop' }).waitFor({ timeout: 10000 });
   await page.getByRole('button', { name: 'Check print variants' }).waitFor({ timeout: 10000 });
-  if (!(await page.getByText('Price list 3.1 (2026-12-11)').count())) throw new Error('Prislisten 3.1 (2026-12-11) vises ikke');
+  // Prislisten hentes efter knappen er tegnet, saa der ventes paa teksten.
+  await page.getByText('Price list 3.1 (2026-12-11)').waitFor({ timeout: 10000 })
+    .catch(() => { throw new Error('Prislisten 3.1 (2026-12-11) vises ikke'); });
   await page.waitForTimeout(500);
   if (await page.locator('.tile').count() !== 0) throw new Error('Vaerket stod i Product foer Crop og Print var faerdige');
   await page.evaluate(async () => {
