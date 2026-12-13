@@ -901,8 +901,10 @@ export class ShopSync {
   // Varianterne i shoppen, saa de svarer til prislisten: de manglende
   // oprettes, de der findes (samme SKU) faar pris og felter, og resten
   // slettes (fx Framed paper fra den gamle CSV). Alt i hold paa 100.
+  // En variant med status private er slaaet fra med vilje (fx 120 x 120,
+  // der udgik med prisliste 3.2) og roeres ikke: gamle ordrer peger paa den.
   async _synkVarianter(productId, varianter) {
-    const findes = await this._varianter(productId);
+    const findes = (await this._varianter(productId)).filter((v) => v.status !== 'private');
     const efterSku = new Map(findes.filter((v) => v.sku).map((v) => [v.sku, v]));
     // En variant med forkert eller ingen SKU findes paa sine attributter, saa
     // den rettes i stedet for at blive slettet og oprettet paa ny.
@@ -1062,7 +1064,8 @@ export class ShopSync {
       this.status(`Checking ${p.name} (${i + 1} of ${produkter.length})`);
       const imageId = kendte.get(p.id) ?? null;
       const work = imageId != null ? this.works.get(imageId) : null;
-      const findes = await this._varianter(p.id);
+      // Varianter der er slaaet fra (private), taeller ikke med.
+      const findes = (await this._varianter(p.id)).filter((v) => v.status !== 'private');
       const felter = findes.map((v) => ({ v, f: shopVariantFelter(v) }));
       let formater = work && !work.unique ? (work.crops || []).map((c) => c.format) : [];
       if (!formater.length) formater = [...new Set(felter.map(({ f }) => formatFraNavn(f.format)).filter(Boolean))];
