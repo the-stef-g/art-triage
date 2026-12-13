@@ -546,7 +546,8 @@ describe('send til shop', () => {
     works.setCrop(id, catalog.createVirtualCopy(vid), '2:3');
     // Produkt 500 findes med en gammel variant der er i listen, og én der ikke er.
     works.setWooProductId(id, 500);
-    const gamle = [{ id: 9001, sku: 'DC04-2X3-CANVAS-NO-40X60' }, { id: 9002, sku: 'DC04-2X3-FRAMEDPAPER-BLACK-40X60' }];
+    // 9003 er slaaet fra (private, som 120 x 120 efter prisliste 3.2) og roeres ikke.
+    const gamle = [{ id: 9001, sku: 'DC04-2X3-CANVAS-NO-40X60' }, { id: 9002, sku: 'DC04-2X3-FRAMEDPAPER-BLACK-40X60' }, { id: 9003, sku: 'DC04-1X1-CANVAS-NO-120X120', status: 'private' }];
     const { kald, fetchImpl } = attrapShop({ varianter: { 500: gamle } });
     // Fake-produktet har ingen SKU, saa appen bruger sin egen (DC04).
     await (await sync(fetchImpl)).send(id);
@@ -559,13 +560,14 @@ describe('send til shop', () => {
     // 2:3 har 6 stoerrelser: papir, canvas og canvas med sort og hvid ramme.
     expect(alle.create.length + alle.update.length).toBe(24);
     expect(alle.delete).toEqual([9002]);
+    expect(alle.update.some((v) => v.id === 9003)).toBe(false);
     const opdateret = alle.update.find((v) => v.id === 9001);
     expect(opdateret.regular_price).toBe('1900');
     expect(opdateret.manage_stock).toBe(false);
     expect(opdateret.stock_status).toBe('instock');
     expect(opdateret.meta_data.find((m) => m.key === 'prodigi_sku').value).toBe('GLOBAL-CAN-16X24');
     const sort = alle.create.find((v) => v.sku === 'DC04-2X3-CANVAS-BLACK-100X150');
-    expect(sort.regular_price).toBe('6900');
+    expect(sort.regular_price).toBe('7000');
     expect(sort.attributes).toEqual([
       { name: 'Format', option: 'Portrait 2:3' }, { name: 'Material', option: 'Canvas' },
       { name: 'Frame', option: 'Black' }, { name: 'Size', option: '100 × 150 cm' },
@@ -582,8 +584,10 @@ describe('send til shop', () => {
     expect(res.antal).toBe(1);
     const batch = kald.filter((k) => sti(k) === 'POST /wc/v3/products/500/variations/batch').flatMap((k) => JSON.parse(k.body).create);
     expect(batch.some((v) => v.attributes[3].option === '45 × 30 cm' && v.attributes[0].option === 'Landscape 3:2')).toBe(true);
-    const stor = batch.filter((v) => v.attributes[3].option === '120 × 120 cm');
-    expect(stor).toHaveLength(3); // ikke paa papir
+    // 120 x 120 udgik med prisliste 3.2.
+    expect(batch.some((v) => v.attributes[3].option === '120 × 120 cm')).toBe(false);
+    const stor = batch.filter((v) => v.attributes[3].option === '100 × 100 cm' && v.attributes[1].option === 'Canvas');
+    expect(stor).toHaveLength(3); // canvas uden ramme, sort og hvid; papir saelges overalt
     const meta = (v, k) => v.meta_data.find((m) => m.key === k).value;
     for (const v of stor) {
       expect(meta(v, 'ship_only_to').split(',')).toEqual(expect.arrayContaining(['DK', 'DE', 'GB', 'CH', 'NO']));
@@ -613,28 +617,31 @@ describe('send til shop', () => {
     const varianter = {
       20: [
         v(1, 'Portrait 2:3', 'Canvas', 'Black', '40 × 60 cm', '2500'), // 3.0 -> 2600
-        v(2, 'Portrait 2:3', 'Canvas', 'White', '100 × 150 cm', '6600'), // -> 6900
+        v(2, 'Portrait 2:3', 'Canvas', 'White', '100 × 150 cm', '6900'), // 3.1 -> 7000
         v(3, 'Portrait 2:3', 'Canvas', 'None', '40 × 60 cm', '1900'), // uaendret
         v(4, 'Portrait 2:3', 'Fine art paper', 'None', '40 × 60 cm', '750'), // uaendret
-        v(5, 'Landscape 3:2', 'Canvas', 'Black', '45 × 30 cm', '2100'), // vendt -> 2200
+        v(5, 'Landscape 3:2', 'Canvas', 'Black', '45 × 30 cm', '2200'), // vendt -> 2100
         v(6, 'Portrait 2:3', 'Framed paper', 'Black', '40 × 60 cm', '999'), // ukendt
       ],
-      21: [v(7, 'Square 1:1', 'Canvas', 'White', '120 × 120 cm', '6600')], // allerede rigtig
-      22: [v(8, 'Tall 1:2', 'Canvas', 'Black', '60x120cm', '4000'), v(9, 'Wide 2:1', 'Canvas', 'White', '80 × 40 cm', '2700')],
+      21: [
+        v(7, 'Square 1:1', 'Canvas', 'White', '100 × 100 cm', '5300'), // allerede rigtig
+        v(10, 'Square 1:1', 'Canvas', 'None', '120 × 120 cm', '5400', { status: 'private' }), // udgaaet i 3.2: ukendt
+      ],
+      22: [v(8, 'Tall 1:2', 'Canvas', 'Black', '60x120cm', '4200'), v(9, 'Wide 2:1', 'Canvas', 'White', '80 × 40 cm', '2800')],
     };
     const { kald, fetchImpl } = attrapShop({
       variable: [{ id: 20, name: 'Desert Canyon 04' }, { id: 21, name: 'Sand 1' }, { id: 22, name: 'Roofs 2' }],
       varianter,
     });
     const res = await (await sync(fetchImpl)).opdaterPrintpriser();
-    expect(res).toMatchObject({ produkter: 3, aendredeProdukter: 2, aendredeVarianter: 5, rigtige: 3, ukendte: 1 });
+    expect(res).toMatchObject({ produkter: 3, aendredeProdukter: 2, aendredeVarianter: 5, rigtige: 3, ukendte: 2 });
     expect(res.prMateriale).toEqual({ 'Canvas, Black frame': 3, 'Canvas, White frame': 2 });
     const batch = kald.filter((k) => k.method === 'POST' && k.sti.endsWith('/variations/batch'));
     expect(batch.map((k) => k.sti)).toEqual(['/wc/v3/products/20/variations/batch', '/wc/v3/products/22/variations/batch']);
     expect(JSON.parse(batch[0].body)).toEqual({
-      update: [{ id: 1, regular_price: '2600' }, { id: 2, regular_price: '6900' }, { id: 5, regular_price: '2200' }],
+      update: [{ id: 1, regular_price: '2600' }, { id: 2, regular_price: '7000' }, { id: 5, regular_price: '2100' }],
     });
-    expect(JSON.parse(batch[1].body)).toEqual({ update: [{ id: 8, regular_price: '4200' }, { id: 9, regular_price: '2800' }] });
+    expect(JSON.parse(batch[1].body)).toEqual({ update: [{ id: 8, regular_price: '4900' }, { id: 9, regular_price: '3500' }] });
     // Ingen andre skrivninger: ingen PUT paa produkter, ingen billeder.
     expect(kald.filter((k) => k.method !== 'GET' && !k.sti.endsWith('/variations/batch'))).toEqual([]);
     expect(res.eksempler[0]).toMatchObject({ produkt: 'Desert Canyon 04', productId: 20 });
