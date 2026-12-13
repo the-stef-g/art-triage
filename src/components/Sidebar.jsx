@@ -327,6 +327,25 @@ function PrisSektion() {
       setStatus({ igang: false, ok: false, tekst: `Not updated: ${String(err?.message || err).replace(/^Error: /, '')}` });
     }
   };
+  // Stoerrelser der er udgaaet af listen, bliver private (ikke slettet).
+  const slaaFra = async () => {
+    setStatus({ igang: true, tekst: 'Starting' });
+    setPrisRes(null);
+    setTjekRes(null);
+    try {
+      const res = await invoke('shop:turnOffRetired');
+      const dele = Object.entries(res.prStoerrelse).map(([k, n]) => `${k}: ${n}`).join(', ');
+      setStatus({
+        igang: false,
+        ok: true,
+        tekst: res.varianter
+          ? `Turned off ${res.varianter} variant${res.varianter === 1 ? '' : 's'} on ${res.produkter} product${res.produkter === 1 ? '' : 's'} (private, not deleted). ${dele}.${res.allerede ? ` ${res.allerede} were off already.` : ''}`
+          : `No variants in retired sizes${res.allerede ? ` (${res.allerede} are off already)` : ''}.`,
+      });
+    } catch (err) {
+      setStatus({ igang: false, ok: false, tekst: `Not done: ${String(err?.message || err).replace(/^Error: /, '')}` });
+    }
+  };
   // Kun priserne: regular_price paa varianterne, der ikke allerede har listens pris.
   const priser = async () => {
     setStatus({ igang: true, tekst: 'Starting' });
@@ -335,12 +354,13 @@ function PrisSektion() {
     try {
       const res = await invoke('shop:updatePrintPrices');
       const fl = (n, ord) => `${n} ${ord}${n === 1 ? '' : 's'}`;
+      const alle = res.aendredeVarianter + res.rigtige;
       setStatus({
         igang: false,
         ok: true,
-        tekst: res.aendredeVarianter
-          ? `Changed ${fl(res.aendredeVarianter, 'variant')} on ${fl(res.aendredeProdukter, 'product')} to price list ${res.version}. ${res.rigtige} already had the right price.`
-          : `All ${res.rigtige} variants already had the prices of price list ${res.version}.`,
+        tekst: `Price list ${res.version}: ${alle} variants checked on ${res.produkter} products. `
+          + `${res.aendredeVarianter} changed (on ${fl(res.aendredeProdukter, 'product')}), ${res.rigtige} already right.`
+          + (res.slaaetFra ? ` ${res.slaaetFra} turned off (private) left alone.` : ''),
       });
       setPrisRes(res);
     } catch (err) {
@@ -394,11 +414,18 @@ function PrisSektion() {
     <section>
       <h3>Prices</h3>
       <p className="tom">
-        Price list {liste?.version ?? '…'}{liste?.dato ? ` (${liste.dato})` : ''}. Update print prices in shop
+        Price list {liste?.version ?? '…'}{liste?.dato ? ` (${liste.dato})` : ''}. Turn off retired sizes sets variants in sizes the list no longer has to private. Update print prices in shop
         changes only the price of the variants that differ from the list, on every print product in the shop.
         Check print variants shows the products whose variants differ from the list. Update all prints puts the list's variants on the products the app knows. Texts and pictures are left alone.
       </p>
       <div className="knapraekke">
+        <button
+          disabled={status?.igang}
+          onClick={slaaFra}
+          title="Set print variants in sizes the price list no longer has (120 × 120 cm since 3.2) to private. They are not deleted, and nothing else is changed."
+        >
+          Turn off retired sizes
+        </button>
         <button
           disabled={status?.igang}
           onClick={priser}
@@ -453,7 +480,9 @@ function PrisSektion() {
       )}
       {prisRes && !status?.igang && (
         <div className="pris-rapport">
-          {Object.entries(prisRes.prMateriale).map(([navn, n]) => <p key={navn}>{navn}: {n} changed</p>)}
+          {Object.entries(prisRes.prMateriale).map(([navn, n]) => (
+            <p key={navn}>{navn}: {n.aendret} changed, {n.rigtige} already right ({n.aendret + n.rigtige})</p>
+          ))}
           {prisRes.ukendte > 0 && <p>{prisRes.ukendte} variant{prisRes.ukendte === 1 ? '' : 's'} not in the price list, left alone</p>}
           {prisRes.eksempler.map((e) => (
             <div key={e.productId}>

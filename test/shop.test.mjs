@@ -634,8 +634,16 @@ describe('send til shop', () => {
       varianter,
     });
     const res = await (await sync(fetchImpl)).opdaterPrintpriser();
-    expect(res).toMatchObject({ produkter: 3, aendredeProdukter: 2, aendredeVarianter: 5, rigtige: 3, ukendte: 2 });
-    expect(res.prMateriale).toEqual({ 'Canvas, Black frame': 3, 'Canvas, White frame': 2 });
+    // Den private 120 x 120 er slaaet fra og taelles for sig, ikke som ukendt.
+    expect(res).toMatchObject({ produkter: 3, aendredeProdukter: 2, aendredeVarianter: 5, rigtige: 3, ukendte: 1, slaaetFra: 1 });
+    expect(res.prMateriale).toEqual({
+      'Canvas, Black frame': { aendret: 3, rigtige: 0 },
+      'Canvas, White frame': { aendret: 2, rigtige: 1 },
+      Canvas: { aendret: 0, rigtige: 1 },
+      'Fine art paper': { aendret: 0, rigtige: 1 },
+    });
+    const sum = Object.values(res.prMateriale).reduce((a, n) => [a[0] + n.aendret, a[1] + n.rigtige], [0, 0]);
+    expect(sum).toEqual([res.aendredeVarianter, res.rigtige]);
     const batch = kald.filter((k) => k.method === 'POST' && k.sti.endsWith('/variations/batch'));
     expect(batch.map((k) => k.sti)).toEqual(['/wc/v3/products/20/variations/batch', '/wc/v3/products/22/variations/batch']);
     expect(JSON.parse(batch[0].body)).toEqual({
@@ -647,6 +655,36 @@ describe('send til shop', () => {
     expect(res.eksempler[0]).toMatchObject({ produkt: 'Desert Canyon 04', productId: 20 });
     expect(res.eksempler[0].aendringer[0]).toEqual({ variant: '2:3 40 × 60 cm Canvas, Black frame', foer: '2500', efter: '2600' });
     expect(kald.find((k) => k.sti.startsWith('/wc/v3/products?type=variable')).sti).toContain('status=any');
+  });
+
+  it('Turn off retired sizes: kun 120 x 120 bliver private, kun status sendes', async () => {
+    const v = (id, format, mat, ramme, size, ekstra = {}) => ({
+      id, regular_price: '1', sku: `S${id}`, status: 'publish',
+      attributes: [{ name: 'Format', option: format }, { name: 'Material', option: mat }, { name: 'Frame', option: ramme }, { name: 'Size', option: size }],
+      ...ekstra,
+    });
+    const varianter = {
+      40: [
+        v(1, 'Square 1:1', 'Canvas', 'None', '120 × 120 cm'),
+        v(2, 'Square 1:1', 'Canvas', 'Black', '120 × 120 cm'),
+        v(3, 'Square 1:1', 'Canvas', 'White', '120 × 120 cm'),
+        v(4, 'Square 1:1', 'Canvas', 'White', '100 × 100 cm'), // i listen
+        v(5, 'Square 1:1', 'Fine art paper', 'None', '100 × 100 cm'), // i listen
+        v(6, 'Portrait 2:3', 'Framed paper', 'Black', '40 × 60 cm'), // ukendt materiale: roeres ikke
+      ],
+      41: [v(7, 'Square 1:1', 'Canvas', 'None', '120 × 120 cm', { status: 'private' })], // allerede slaaet fra
+      42: [v(8, 'Portrait 2:3', 'Canvas', 'Black', '40 × 60 cm')],
+    };
+    const { kald, fetchImpl } = attrapShop({
+      variable: [{ id: 40, name: 'A' }, { id: 41, name: 'B' }, { id: 42, name: 'C' }], varianter,
+    });
+    const res = await (await sync(fetchImpl)).slaaUdgaaedeFra();
+    expect(res).toMatchObject({ varianter: 3, produkter: 1, allerede: 1, prStoerrelse: { '1:1 120 × 120 cm': 3 } });
+    const skrevet = kald.filter((k) => k.method !== 'GET');
+    expect(skrevet.map((k) => k.sti)).toEqual(['/wc/v3/products/40/variations/batch']);
+    expect(JSON.parse(skrevet[0].body)).toEqual({
+      update: [{ id: 1, status: 'private' }, { id: 2, status: 'private' }, { id: 3, status: 'private' }],
+    });
   });
 
   it('Check print variants og Make all prints identical', async () => {

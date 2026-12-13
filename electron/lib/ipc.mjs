@@ -1780,10 +1780,18 @@ export class AppSession {
     // Update print prices in shop: kun priserne paa varianterne.
     handle('shop:updatePrintPrices', async () => {
       const res = await this._shopCall((shop) => shop.opdaterPrintpriser());
-      this.log(`shop: print prices ${res.version}: ${res.aendredeVarianter} variant(s) on ${res.aendredeProdukter} of ${res.produkter} product(s) changed, ${res.rigtige} already right, ${res.ukendte} not in the price list`);
+      this.log(`shop: print prices ${res.version}: ${res.aendredeVarianter} variant(s) on ${res.aendredeProdukter} of ${res.produkter} product(s) changed, ${res.rigtige} already right, ${res.ukendte} not in the price list, ${res.slaaetFra} turned off (private)`);
+      for (const [navn, n] of Object.entries(res.prMateriale)) this.log(`shop:   ${navn}: ${n.aendret} changed, ${n.rigtige} already right`);
       for (const e of res.eksempler) {
         this.log(`shop:   ${e.produkt} (${e.productId}): ${e.aendringer.map((x) => `${x.variant} ${x.foer} -> ${x.efter}`).join('; ')}`);
       }
+      return res;
+    });
+    // Turn off retired sizes: varianter i stoerrelser listen ikke har mere bliver private.
+    handle('shop:turnOffRetired', async () => {
+      const res = await this._shopCall((shop) => shop.slaaUdgaaedeFra());
+      this.log(`shop: turned off ${res.varianter} retired variant(s) on ${res.produkter} product(s) (private), ${res.allerede} were already off`
+        + (Object.keys(res.prStoerrelse).length ? `: ${Object.entries(res.prStoerrelse).map(([k, n]) => `${k} ${n}`).join(', ')}` : ''));
       return res;
     });
     // Check print variants: laeser kun. Make all prints identical retter dem.

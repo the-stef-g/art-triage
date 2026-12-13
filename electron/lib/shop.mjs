@@ -17,6 +17,7 @@ import { extOf, RASTER_EXTS } from './util.mjs';
 import { CROP_FORMATS } from './works.mjs';
 import {
   PRISLISTE, printVarianter, variantAttributter, prisOpslag, variantNoegle, formatFraNavn, shopVariantFelter,
+  FORMAT_NAVN as FORMAT_NAVN_LISTE,
 } from './prisliste.mjs';
 import { betingelser, privatlivspolitik, KASSE_TEKST, MAIL_TEKST, TEKST_DATO } from './shoptekster.mjs';
 
@@ -1127,7 +1128,12 @@ export class ShopSync {
     const produkter = await this._variableProdukter();
     const res = {
       version: PRISLISTE.version, dato: PRISLISTE.date, produkter: produkter.length,
-      aendredeProdukter: 0, aendredeVarianter: 0, rigtige: 0, ukendte: 0, prMateriale: {}, eksempler: [],
+      aendredeProdukter: 0, aendredeVarianter: 0, rigtige: 0, ukendte: 0, slaaetFra: 0, prMateriale: {}, eksempler: [],
+    };
+    const matNavn = (f) => f.materiale + (f.ramme === 'None' ? '' : `, ${f.ramme} frame`);
+    const tael = (navn, felt) => {
+      res.prMateriale[navn] = res.prMateriale[navn] || { aendret: 0, rigtige: 0 };
+      res.prMateriale[navn][felt] += 1;
     };
     for (const [i, p] of produkter.entries()) {
       this.status(`Checking ${p.name} (${i + 1} of ${produkter.length})`);
@@ -1135,13 +1141,15 @@ export class ShopSync {
       const ret = [];
       const detaljer = [];
       for (const v of varianter) {
+        // Slaaet fra med vilje (fx 120 x 120 efter prisliste 3.2): roeres ikke.
+        if (v.status === 'private') { res.slaaetFra += 1; continue; }
         const fund = pris(shopVariantFelter(v));
         if (!fund) { res.ukendte += 1; continue; }
         const ny = String(fund.pris);
-        if (String(v.regular_price ?? '') === ny) { res.rigtige += 1; continue; }
+        const navn = matNavn(fund);
+        if (String(v.regular_price ?? '') === ny) { res.rigtige += 1; tael(navn, 'rigtige'); continue; }
         ret.push({ id: v.id, regular_price: ny });
-        const navn = fund.materiale + (fund.ramme === 'None' ? '' : `, ${fund.ramme} frame`);
-        res.prMateriale[navn] = (res.prMateriale[navn] || 0) + 1;
+        tael(navn, 'aendret');
         detaljer.push({ variant: `${fund.format.split(' ').pop()} ${fund.stoerrelse} ${navn}`, foer: v.regular_price || '', efter: ny });
       }
       if (!ret.length) continue;
@@ -1152,6 +1160,39 @@ export class ShopSync {
       res.aendredeProdukter += 1;
       res.aendredeVarianter += ret.length;
       if (res.eksempler.length < 3) res.eksempler.push({ produkt: p.name, productId: p.id, aendringer: detaljer });
+    }
+    return res;
+  }
+
+  // Turn off retired sizes: en printvariant i en stoerrelse, prislisten ikke
+  // har mere (120 x 120 efter 3.2), faar status private. Den slettes ikke,
+  // for gamle ordrer peger paa den, og kun status sendes. Kun varianter med
+  // et kendt format, materiale og ramme, hvor listen har materialet i
+  // formatet, men ikke stoerrelsen; alt andet (fx Framed paper) roeres ikke.
+  async slaaUdgaaedeFra() {
+    const pris = prisOpslag();
+    const alle = printVarianter(Object.keys(FORMAT_NAVN_LISTE), 'X');
+    const kendt = new Set(alle.map((v) => `${variantNoegle({ ...v, stoerrelse: '' })}`));
+    const produkter = await this._variableProdukter();
+    const res = { version: PRISLISTE.version, varianter: 0, produkter: 0, prStoerrelse: {}, allerede: 0 };
+    for (const [i, p] of produkter.entries()) {
+      this.status(`Checking ${p.name} (${i + 1} of ${produkter.length})`);
+      const ret = [];
+      for (const v of await this._varianter(p.id)) {
+        const f = shopVariantFelter(v);
+        if (!f.stoerrelse || !kendt.has(variantNoegle({ ...f, stoerrelse: '' })) || pris(f)) continue;
+        if (v.status === 'private') { res.allerede += 1; continue; }
+        ret.push({ id: v.id, status: 'private' });
+        const navn = `${String(f.format).split(' ').pop()} ${f.stoerrelse}`;
+        res.prStoerrelse[navn] = (res.prStoerrelse[navn] || 0) + 1;
+      }
+      if (!ret.length) continue;
+      this.status(`Turning off ${ret.length} variant${ret.length === 1 ? '' : 's'} on ${p.name}`);
+      for (let j = 0; j < ret.length; j += 100) {
+        await this.client.wc('POST', `/products/${p.id}/variations/batch`, { update: ret.slice(j, j + 100) });
+      }
+      res.varianter += ret.length;
+      res.produkter += 1;
     }
     return res;
   }
