@@ -4,7 +4,20 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+### En ny prisliste skal ikke markere værkerne som ændret (Stef, 13. december 2026)
+
+**Diagnose.** Efter 0.86.0 står der *Update all changed (71)* i Shop, selvom ingen af værkerne er ændret. Årsagen er, at appen husker et aftryk af det, den sendte for hvert værk (`vaerkAftryk` i `electron/lib/shop.mjs`), og prislistens version (`priser: PRISLISTE.version`) indgår i det aftryk. Når prislisten går fra 3.1 til 3.2, ændres alle aftryk, og hvert værk i shoppen ser ændret ud.
+
+Det var nyttigt, før appen havde knapper til priserne. Nu klarer *Turn off retired sizes*, *Update print prices in shop*, *Check print variants* og *Make all prints identical* priser og varianter uden at sende værkerne igen. Markeringen giver derfor kun støj og skjuler de værker, der faktisk er ændret.
+
+**Løsning.**
+1. Prislistens version fjernes fra aftrykket. Kun værkets egne data tæller: felter, tekster, serie, søgeord og billeder.
+2. De gemte aftryk opgraderes én gang ved åbning, på samme måde som `opgraderAftryk`, og det huskes i meta `aftrykV3`. Appen regner hvert værks aftryk på den gamle måde med versionerne 3.0, 3.1 og 3.2. Passer et af dem med det gemte, regnes aftrykket om uden version. Passer ingen, er værket faktisk ændret og bliver stående som ændret.
+3. README: afsnittet om aftrykket opdateres. Der skal stå, at en ny prisliste ikke markerer værker, og at priser og varianter klares med knapperne i Prices.
+
+**Test.**
+- Vitest: et værk sendt med 3.1 og ikke ændret siden er ikke ændret efter opgraderingen. Et værk med en ny beskrivelse efter afsendelse er stadig ændret. En ny prisliste markerer ingen værker.
+- Stef: efter opdateringen viser *Update all changed* kun de værker, der faktisk er rettet siden sidste afsendelse, eventuelt ingen.
 
 ## Venter på en afklaring
 
