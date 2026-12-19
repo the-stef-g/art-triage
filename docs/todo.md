@@ -4,7 +4,33 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+### Fanen Canvas flyttes ind efter Print med sin egen genvej (Stef, 19. december 2026)
+
+**Ønske.** Fanen Canvas skal stå mellem 4 Print og Product, ikke yderst til højre.
+
+**Diagnose.**
+- I 0.88.0 tegnes Canvas-knappen i `src/components/Toolbar.jsx` efter løkken over `FASER`, så den står efter ⌘6 Shop og har ingen genvej.
+- Genvejene ⌘1–⌘6 står i `src/App.jsx` (`/^[1-6]$/` og `act.setFase`).
+- Faserne har numre i koden og kataloget (`fase` 5 og 6, `_filtrerFase`, `FASEFARVE`), og de skal ikke ændres: en fase følger af, hvor filerne ligger.
+
+**Løsning.**
+- **Kun visningen ændres.** Fanerækken bliver ⌘1 Sort, ⌘2 Edit, ⌘3 Crop, ⌘4 Print, **⌘5 Canvas**, ⌘6 Product, ⌘7 Shop.
+- **Faserne i koden** beholder deres numre (Product er stadig fase 5, Shop fase 6). Kun det viste tal og genvejen følger rækkefølgen. Det gør en lille tabel i `src/faser.js` med `[fase eller 'canvas', navn, genvej]`, som Toolbar og App læser.
+- **Canvas er stadig ikke en fase.** Den flytter ingen værker og viser alle fotografier med kanter, som i dag.
+- **Genveje:** ⌘5 åbner Canvas, ⌘6 Product og ⌘7 Shop, også i et tekstfelt, som i dag. Menuen (hvis den viser faserne med genveje) følger med.
+- **Teksterne i appen**, der nævner fasernes numre, rettes: "as in 5 Product" i `CanvasKanter.jsx` bliver "as in Product".
+- **README:**
+  - faserne beskrives med de nye genveje;
+  - *5 Product* og *6 Shop* (5 steder) skrives uden tal eller med de nye;
+  - afsnittet om fanen Canvas siger, at den står efter 4 Print med ⌘5.
+
+**Testplan.**
+- smoke:
+  - fanerne står i rækkefølgen Sort, Edit, Crop, Print, Canvas, Product, Shop med ⌘1–⌘7;
+  - ⌘5 åbner Canvas, ⌘6 Product og ⌘7 Shop;
+  - et værk i Product er stadig i fase 5 i kataloget (`work:get` eller listen).
+- smoke:crop: rækkefølgen af fanenavnene rettes i tjekket.
+- Kør vitest, `npm run build`, `smoke:crop`, `smoke` og `smoke:previews`.
 
 ## Venter på en afklaring
 
