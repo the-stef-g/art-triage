@@ -133,6 +133,16 @@ describe('fra input til canvas-master', () => {
     const vis = await kanter.preview(st.imageId, '3:2');
     expect(vis.url).toMatch(/^data:image\/jpeg;base64,/);
     expect(vis.front.x).toBeCloseTo((228 / 3016) * 100, 5);
+    // Panelet faar 1400 px, fanen Canvas 2400 px; mere giver den ikke.
+    const lille = await sharp(Buffer.from(vis.url.split(',')[1], 'base64')).metadata();
+    expect(lille.width).toBe(1400);
+    const stor = await kanter.preview(st.imageId, '3:2', 2400);
+    expect((await sharp(Buffer.from(stor.url.split(',')[1], 'base64')).metadata()).width).toBe(2400);
+    const maks = await kanter.preview(st.imageId, '3:2', 9999);
+    expect((await sharp(Buffer.from(maks.url.split(',')[1], 'base64')).metadata()).width).toBe(2400);
+    // Fanen viser et lille billede af beskaeringen.
+    expect(st.thumb.fileId).toBeGreaterThan(0);
+    expect(st.thumb.mtime).toBeGreaterThan(0);
 
     // Printmasteren er beskaeringen her (ingen -giga): 300 x 200, 16 bit, P3.
     const res = await kanter.godkend(st.imageId, '3:2');

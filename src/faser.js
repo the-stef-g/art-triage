@@ -9,3 +9,7 @@ export const FASER = [
 export const FASEFARVE = {
   1: '#e0673f', 2: '#d39a2a', 3: '#4fae4f', 4: '#239f9b', 5: '#4a7fe0', 6: '#9361d6',
 };
+
+// Fanen Canvas er ikke en fase, men har sin egen farve, mellem Print og
+// Product.
+export const CANVAS_FARVE = '#3a8fb8';

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { invoke, onEvent } from '../api';
+import { invoke, onEvent, thumbUrl } from '../api';
+import { aabnCanvas } from '../canvasFane';
 import { naesteTilGodkendelse } from '../kantNav';
 
-// Canvas-kanter (electron/lib/canvasKanter.mjs): listen i sidebjaelken i
-// 4 Print, og panelet for den valgte beskaering i inspektoeren.
+// Canvas-kanter (electron/lib/canvasKanter.mjs): fanen Canvas med listen og
+// den valgte beskaering stort, linjen i 4 Print og Canvas file i Product
+// og Shop.
 
 const STATUS_NAVN = {
   missing: 'Missing', ready: 'Ready for AI', review: 'Needs review', approved: 'Approved', notNeeded: 'Not needed',
@@ -12,7 +14,6 @@ const STATUS_NAVN = {
 // Den synlige side af lærredet; de sidste 0,2 cm af kanten gaar om bag
 // paa blindrammen.
 const SIDE_CM = 3.8;
-const RAEKKEFOELGE = ['review', 'ready', 'missing', 'approved'];
 const fejlTekst = (err) => String(err?.message || err).replace(/^Error: (Error invoking remote method '[^']+': )?(Error: )?/, '');
 
 // Oversigten, hentet igen naar kanterne eller kataloget aendres.
@@ -62,23 +63,24 @@ export function FotoSpoergsmaal({ imageId, onError = null }) {
   );
 }
 
-// Boksen i 4 Print: kun det naeste skridt. Appen goer selv opgaverne klar
-// og tjekker mappen; Stef skriver "lav kanterne" i Firefly-sessionen og
-// godkender. Tal, lister, mappe og indstillinger ligger under Details.
-// valgt er beskaeringen der vises i sektionens eget panel (et vaerk der
-// ikke staar i Print-listen, fx i Product eller Shop); onVaelg faar et
-// element fra listen.
-export function CanvasKanterSektion({
-  onVaelg, valgt = null, onLuk = null, onError = null, tasterRef = null,
-}) {
-  const data = useKanter();
-  const [aaben, setAaben] = useState('review');
-  const gemTal = (felt) => (e) => {
-    const v = Number(String(e.target.value).replace(',', '.'));
-    if (Number.isFinite(v) && v >= 0 && v !== data?.[felt]) invoke('kanter:indstillinger', { patch: { [felt]: v } }).catch(() => {});
-  };
+const flertal = (n, ord) => `${n} ${ord}${n === 1 ? '' : 's'}`;
+
+// Firefly-linjen: hvor kanterne bliver malet. Det er ikke én bestemt
+// samtale, men en hvilken som helst Cowork-opgave i Claude-appen.
+function FireflyHjaelp() {
+  return (
+    <p className="tom kant-firefly">
+      It needs the Adobe for creativity connector and access to the Canvas edges folder. Any new task will do;
+      if Adobe stops after about an hour, connect it again and write <strong>lav kanterne</strong> again.
+    </p>
+  );
+}
+
+// Det naeste skridt, og kun det: vaerker der skal svares paa, kanter der
+// skal godkendes, og hvad der venter paa Firefly. Appen goer selv
+// opgaverne klar og tjekker mappen.
+export function KantNaeste({ data, onVaelg = null, onError = null }) {
   if (!data) return null;
-  const grupper = RAEKKEFOELGE.map((s) => [s, data.liste.filter((x) => x.status === s)]);
   const af = (s) => data.liste.filter((x) => x.status === s);
   const review = af('review');
   const ready = af('ready');
@@ -87,114 +89,245 @@ export function CanvasKanterSektion({
   // Et vaerk spoerges kun én gang, ikke pr. beskaering.
   const spoerg = [...new Map(af('ask').map((x) => [x.imageId, x])).values()];
   const vaerker = (l) => new Set(l.map((x) => x.imageId)).size;
-  const fl = (n, ord) => `${n} ${ord}${n === 1 ? '' : 's'}`;
   const intet = !review.length && !ready.length && !missing.length;
   return (
-    <section className="canvas-kanter">
-      <h3>Canvas edges</h3>
-      <div className="kant-naeste">
-        {spoerg.length > 0 && (
-          <div className="kant-spoerg">
-            <p><strong>Is this a photograph?</strong> Only photographs get canvas edges.</p>
-            <ul>
-              {spoerg.map((x) => (
-                <li key={x.imageId}>
-                  <span>{x.titel}</span>
-                  <FotoSpoergsmaal imageId={x.imageId} onError={onError} />
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {review.length > 0 && (
-          <p className="kant-skridt">
-            <span>{fl(review.length, 'canvas edge')} to review.</span>
-            <button className="primaer" onClick={() => onVaelg?.(review[0])} title="Open the first one. A approves, R rejects, ↑ ↓ go between them.">Review</button>
-          </p>
-        )}
-        {ready.length > 0 && (
-          <p className="kant-skridt">
-            {fl(vaerker(ready), 'work')} ({fl(ready.length, 'crop')}) {vaerker(ready) === 1 ? 'is' : 'are'} waiting for Firefly.
-            Write <strong>lav kanterne</strong> in the Firefly session.
-            {afvist > 0 && ` ${afvist} of them will be made again.`}
-          </p>
-        )}
-        {missing.length > 0 && <p className="kant-skridt tom">Getting {fl(missing.length, 'crop')} ready for Firefly …</p>}
-        {intet && !spoerg.length && <p className="kant-skridt kant-faerdig">All canvas edges are done.</p>}
-      </div>
-      {valgt && (
-        <div className="kant-sektion-panel">
-          <div className="kant-sektion-top">
-            <strong>{data.liste.find((x) => x.imageId === valgt.imageId && x.format === valgt.format)?.navn || ''}</strong>
-            <button className="lille" onClick={() => onLuk?.()} title="Close">×</button>
-          </div>
-          <CanvasKantPanel
-            imageId={valgt.imageId}
-            format={valgt.format}
-            onError={onError}
-            onGaaTil={onVaelg}
-            tasterRef={tasterRef}
-          />
+    <div className="kant-naeste">
+      {spoerg.length > 0 && (
+        <div className="kant-spoerg">
+          <p><strong>Is this a photograph?</strong> Only photographs get canvas edges.</p>
+          <ul>
+            {spoerg.map((x) => (
+              <li key={x.imageId}>
+                <span>{x.titel}</span>
+                <FotoSpoergsmaal imageId={x.imageId} onError={onError} />
+              </li>
+            ))}
+          </ul>
         </div>
       )}
-      <details className="kant-detaljer">
-        <summary>Details</summary>
-        <ul className="kant-antal">
-          {grupper.map(([s, l]) => (
-            <li key={s} className={`kant-status-${s}`}>
+      {review.length > 0 && (
+        <p className="kant-skridt">
+          <span>{flertal(review.length, 'canvas edge')} to review.</span>
+          <button className="primaer" onClick={() => onVaelg?.(review[0])} title="Open the first one. A approves, R rejects, ↑ ↓ go between them.">Review</button>
+        </p>
+      )}
+      {ready.length > 0 && (
+        <>
+          <p className="kant-skridt">
+            {flertal(vaerker(ready), 'work')} ({flertal(ready.length, 'crop')}) {vaerker(ready) === 1 ? 'is' : 'are'} waiting for Firefly.
+            Start a Cowork task in the Claude app and write <strong>lav kanterne</strong>.
+            {afvist > 0 && ` ${afvist} of them will be made again.`}
+          </p>
+          <FireflyHjaelp />
+        </>
+      )}
+      {missing.length > 0 && <p className="kant-skridt tom">Getting {flertal(missing.length, 'crop')} ready for Firefly …</p>}
+      {intet && !spoerg.length && <p className="kant-skridt kant-faerdig">All canvas edges are done.</p>}
+    </div>
+  );
+}
+
+// Mappen, kanten og margenen, og hvad det hele er. Staar under Details.
+function KantDetaljer({ data }) {
+  const gemTal = (felt) => (e) => {
+    const v = Number(String(e.target.value).replace(',', '.'));
+    if (Number.isFinite(v) && v >= 0 && v !== data?.[felt]) invoke('kanter:indstillinger', { patch: { [felt]: v } }).catch(() => {});
+  };
+  return (
+    <details className="kant-detaljer">
+      <summary>Details</summary>
+      <p className="tom">
+        Each photograph&apos;s crop is expanded by {data.kantCm} cm on every side for the canvas wrap, by Firefly outside the app
+        (a Cowork task in the Claude app, with the skill stefg-canvas-kanter).
+        The front stays the original. Other works need no edges. The app prepares the work for Firefly and checks the folder by itself.
+      </p>
+      <div className="kant-indstil">
+        <label className="kant-mappe">
+          Folder
+          <span className="sti" title={data.mappe}>{data.mappe}</span>
+        </label>
+        <div className="knapraekke">
+          <button className="lille" onClick={() => invoke('kanter:vaelgMappe').catch(() => {})}>Choose …</button>
+          <button className="lille" onClick={() => invoke('kanter:aabn').catch(() => {})}>Show in Finder</button>
+        </div>
+        <div className="kant-tal">
+          <label>
+            Edge (cm)
+            <input key={`k${data.kantCm}`} type="number" step="0.1" min="0.5" defaultValue={data.kantCm} onBlur={gemTal('kantCm')} />
+          </label>
+          <label>
+            Extra margin (cm)
+            <input key={`m${data.margenCm}`} type="number" step="0.1" min="0" defaultValue={data.margenCm} onBlur={gemTal('margenCm')} />
+          </label>
+        </div>
+      </div>
+    </details>
+  );
+}
+
+// 4 Print: kun en linje, og et link til fanen Canvas.
+export function KantLinje() {
+  const data = useKanter();
+  if (!data) return null;
+  const a = data.antal || {};
+  const spoerg = new Set(data.liste.filter((x) => x.status === 'ask').map((x) => x.imageId)).size;
+  const dele = [
+    a.review ? `${a.review} to review` : null,
+    a.ready ? `${a.ready} waiting for Firefly` : null,
+    spoerg ? `${spoerg} to answer (is it a photograph?)` : null,
+  ].filter(Boolean);
+  return (
+    <p className="kant-linje">
+      <span><strong>Canvas edges:</strong> {dele.length ? dele.join(' · ') : 'all done'}</span>
+      <button className="link" onClick={() => aabnCanvas()}>Open Canvas</button>
+    </p>
+  );
+}
+
+// Et vaerks panel i 4 Print: status og et link til beskaeringen i Canvas.
+export function KantKort({ row }) {
+  const data = useKanter();
+  if (!data || !row) return null;
+  const st = data.liste.find((x) => x.imageId === row.image_id && x.format === row.crop);
+  return (
+    <div className="kant-panel">
+      <h4>Canvas edges</h4>
+      {st ? (
+        <p className={`kant-status kant-status-${st.status}`}>
+          {STATUS_NAVN[st.status]}{' '}
+          {st.status !== 'notNeeded' && <button className="link" onClick={() => aabnCanvas(st)}>Open in Canvas</button>}
+        </p>
+      ) : <KantHvorfor imageId={row.image_id} />}
+    </div>
+  );
+}
+
+const FILTRE = [
+  ['all', 'All'], ['review', 'Needs review'], ['ready', 'Ready for AI'], ['missing', 'Missing'], ['approved', 'Approved'],
+];
+const laesGemt = (noegle, standard) => {
+  try { return localStorage.getItem(noegle) || standard; } catch { return standard; }
+};
+const gemLokalt = (noegle, v) => {
+  try { localStorage.setItem(noegle, v); } catch { /* kun en bekvemmelighed */ }
+};
+const samme = (a, b) => a && b && a.imageId === b.imageId && a.format === b.format;
+
+// Fanen Canvas: til venstre det naeste skridt og listen, i midten den
+// valgte beskaering stort. start er en beskaering et link aabnede.
+export function CanvasFane({ onError = null, tasterRef = null, start = null }) {
+  const data = useKanter();
+  const [filter, setFilter] = useState(null);
+  const [valgt, setValgt] = useState(start ? { imageId: start.imageId, format: start.format } : null);
+  const [visning, setVisning] = useState(() => laesGemt('canvas.visning', 'begge'));
+  const panelTaster = useRef(null);
+  const listeRef = useRef(null);
+  useEffect(() => {
+    if (start) {
+      setValgt({ imageId: start.imageId, format: start.format });
+      setFilter('all');
+    }
+  }, [start]);
+  // Fra start: Needs review, naar der er nogen.
+  useEffect(() => {
+    if (data && filter == null) setFilter(data.antal?.review ? 'review' : 'all');
+  }, [data, filter]);
+  const alle = data ? data.liste.filter((x) => x.status !== 'notNeeded') : [];
+  const synlige = filter && filter !== 'all' ? alle.filter((x) => x.status === filter) : alle;
+  // Er intet valgt (eller findes det ikke mere), vises den foerste i listen,
+  // eller den foerste i det hele, naar filteret er tomt.
+  const aktuel = (valgt && alle.find((x) => samme(x, valgt))) || synlige[0] || alle[0] || null;
+  const vaelg = (x) => { if (x) setValgt({ imageId: x.imageId, format: x.format }); };
+  useEffect(() => {
+    listeRef.current?.querySelector('.kant-raekke.aktiv')?.scrollIntoView({ block: 'nearest' });
+  }, [aktuel?.imageId, aktuel?.format]);
+  // A og R gaar til panelet; pilene gaar gennem listen, som den staar.
+  const tasterNu = (taste) => {
+    const k = taste.length === 1 ? taste.toLowerCase() : taste;
+    if (k === 'ArrowDown' || k === 'ArrowUp') {
+      if (!synlige.length) return true;
+      const i = synlige.findIndex((x) => samme(x, aktuel));
+      const ny = i < 0 ? 0 : (i + (k === 'ArrowDown' ? 1 : -1) + synlige.length) % synlige.length;
+      vaelg(synlige[ny]);
+      return true;
+    }
+    return panelTaster.current?.(taste) || false;
+  };
+  const tasterNuRef = useRef(tasterNu);
+  tasterNuRef.current = tasterNu;
+  useEffect(() => {
+    if (!tasterRef) return undefined;
+    const fn = (taste) => tasterNuRef.current(taste);
+    tasterRef.current = fn;
+    return () => { if (tasterRef.current === fn) tasterRef.current = null; };
+  }, [tasterRef]);
+  if (!data) return <div className="canvas-fane-tom tom">Loading canvas edges …</div>;
+  const antal = (f) => (f === 'all' ? alle.length : alle.filter((x) => x.status === f).length);
+  const skiftVisning = (v) => { setVisning(v); gemLokalt('canvas.visning', v); };
+  return (
+    <>
+      <aside className="canvas-venstre canvas-kanter">
+        <h3>Canvas edges</h3>
+        <KantNaeste data={data} onVaelg={(x) => { setFilter('review'); vaelg(x); }} onError={onError} />
+        <div className="kant-filtre">
+          {FILTRE.map(([f, navn]) => (
+            <button key={f} className={`lille ${filter === f ? 'aktiv' : ''}`} onClick={() => setFilter(f)}>
+              {navn} <span className="antal">{antal(f)}</span>
+            </button>
+          ))}
+        </div>
+        <ul className="kant-raekker" ref={listeRef}>
+          {synlige.map((x) => (
+            <li key={`${x.imageId}-${x.format}`}>
               <button
-                className={`lille ${aaben === s ? 'aktiv' : ''}`}
-                onClick={() => setAaben(aaben === s ? null : s)}
+                className={`kant-raekke ${samme(x, aktuel) ? 'aktiv' : ''}`}
+                onClick={() => vaelg(x)}
+                title={x.fejl || ''}
               >
-                {STATUS_NAVN[s]} <span className="antal">{l.length}</span>
+                {x.thumb?.fileId
+                  ? <img src={thumbUrl(x.thumb.fileId, x.thumb.mtime, 128, x.thumb.rotation)} alt="" loading="lazy" />
+                  : <span className="kant-raekke-tom" />}
+                <span className="kant-raekke-tekst">
+                  <span className="kant-raekke-navn">{x.titel} <span className="tom">{x.format}</span></span>
+                  <span className={`kant-status kant-status-${x.status}`}>
+                    {STATUS_NAVN[x.status]}{x.fejl ? ' ⚠︎' : ''}{x.flyttet ? ' · moved' : ''}
+                  </span>
+                </span>
               </button>
             </li>
           ))}
+          {!synlige.length && (
+            <li className="tom">{filter === 'review' ? 'All canvas edges reviewed' : 'None'}</li>
+          )}
         </ul>
-        {aaben && (
-          <ul className="kant-liste">
-            {(grupper.find(([s]) => s === aaben)?.[1] || []).map((x) => (
-              <li key={`${x.imageId}-${x.format}`}>
-                <button
-                  className={`link ${valgt && valgt.imageId === x.imageId && valgt.format === x.format ? 'aktiv' : ''}`}
-                  onClick={() => onVaelg?.(x)}
-                  title={x.fejl || ''}
-                >
-                  {x.navn}{x.fejl ? ' ⚠︎' : ''}{x.flyttet ? ' · moved' : ''}
-                </button>
-              </li>
-            ))}
-            {!(grupper.find(([s]) => s === aaben)?.[1] || []).length && (
-              <li className="tom">{aaben === 'review' ? 'All canvas edges reviewed' : 'None'}</li>
-            )}
-          </ul>
+        <KantDetaljer data={data} />
+      </aside>
+      <section className="canvas-midte">
+        {aktuel ? (
+          <>
+            <div className="canvas-midte-top">
+              <h2>{aktuel.titel} <span className="tom">{aktuel.format}</span></h2>
+              <div className="kant-visning" role="group" aria-label="Show">
+                {[['flad', 'Flat'], ['3d', '3D'], ['begge', 'Both']].map(([v, navn]) => (
+                  <button key={v} className={`lille ${visning === v ? 'aktiv' : ''}`} onClick={() => skiftVisning(v)}>{navn}</button>
+                ))}
+              </div>
+            </div>
+            <CanvasKantPanel
+              imageId={aktuel.imageId}
+              format={aktuel.format}
+              onError={onError}
+              onGaaTil={vaelg}
+              tasterRef={panelTaster}
+              stor
+              visning={visning}
+            />
+          </>
+        ) : (
+          <p className="tom canvas-fane-tom">No canvas edges yet. Photographs with crops in Masters get them.</p>
         )}
-        <p className="tom">
-          Each photograph&apos;s crop is expanded by {data.kantCm} cm on every side for the canvas wrap, by Firefly outside the app.
-          The front stays the original. Other works need no edges. The app prepares the work for Firefly and checks the folder by itself.
-        </p>
-        <div className="kant-indstil">
-          <label className="kant-mappe">
-            Folder
-            <span className="sti" title={data.mappe}>{data.mappe}</span>
-          </label>
-          <div className="knapraekke">
-            <button className="lille" onClick={() => invoke('kanter:vaelgMappe').catch(() => {})}>Choose …</button>
-            <button className="lille" onClick={() => invoke('kanter:aabn').catch(() => {})}>Show in Finder</button>
-          </div>
-          <div className="kant-tal">
-            <label>
-              Edge (cm)
-              <input key={`k${data.kantCm}`} type="number" step="0.1" min="0.5" defaultValue={data.kantCm} onBlur={gemTal('kantCm')} />
-            </label>
-            <label>
-              Extra margin (cm)
-              <input key={`m${data.margenCm}`} type="number" step="0.1" min="0" defaultValue={data.margenCm} onBlur={gemTal('margenCm')} />
-            </label>
-          </div>
-        </div>
-      </details>
-    </section>
+      </section>
+    </>
   );
 }
 
@@ -202,7 +335,7 @@ export function CanvasKanterSektion({
 // skraat, paa en lys flade, saa en moerk kant kan ses. Siderne er de
 // inderste 3,8 cm af filens kanter, i forhold til forsiden ved den mindste
 // stoerrelse. Bredden foelger billedet over den.
-function Laerred({ vis, mindste }) {
+function Laerred({ vis, mindste, maksH = 420 }) {
   const ref = useRef(null);
   const [bredde, setBredde] = useState(0);
   useEffect(() => {
@@ -227,7 +360,6 @@ function Laerred({ vis, mindste }) {
   // nede i hoejden.
   const kortAfBredde = Math.min(1, 1 / frontForhold);
   let fw = plads / (1 + dybdeAfKort * kortAfBredde);
-  const maksH = 420;
   if (fw / frontForhold > maksH) fw = maksH * frontForhold;
   const front = { w: fw, h: fw / frontForhold };
   const dybde = Math.max(4, Math.min(front.w, front.h) * dybdeAfKort);
@@ -325,7 +457,7 @@ export function KantEksport({ st, onError }) {
 // edges selv (imageId og format), saa vaerker i Product og Shop kan
 // godkendes. onGaaTil faar den naeste i Needs review.
 export function CanvasKantPanel({
-  row = null, imageId = null, format = null, onError, onGaaTil = null, tasterRef = null,
+  row = null, imageId = null, format = null, onError, onGaaTil = null, tasterRef = null, stor = false, visning = 'begge',
 }) {
   const data = useKanter();
   const [vis, setVis] = useState(null);
@@ -338,11 +470,11 @@ export function CanvasKantPanel({
     setVis(null);
     if (!st || (st.status !== 'review' && st.status !== 'approved')) return undefined;
     let live = true;
-    invoke('kanter:preview', { imageId: st.imageId, format: st.format })
+    invoke('kanter:preview', { imageId: st.imageId, format: st.format, langside: stor ? 2400 : 1400 })
       .then((v) => { if (live) setVis(v); })
       .catch(() => {});
     return () => { live = false; };
-  }, [iid, fmt, visNoegle]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [iid, fmt, visNoegle, stor]); // eslint-disable-line react-hooks/exhaustive-deps
   // Godkend eller afvis, og gaa videre til den naeste i Needs review.
   const noegle = { imageId: iid, format: fmt };
   const gaaTil = (x) => { if (x) onGaaTil?.(x); };
@@ -385,7 +517,7 @@ export function CanvasKantPanel({
   if (!st) {
     return (
       <>
-        <h4>Canvas edges</h4>
+        {!stor && <h4>Canvas edges</h4>}
         <KantHvorfor imageId={iid} />
       </>
     );
@@ -393,7 +525,7 @@ export function CanvasKantPanel({
   if (st.status === 'ask') {
     return (
       <div className="kant-panel">
-        <h4>Canvas edges</h4>
+        {!stor && <h4>Canvas edges</h4>}
         <p className="kant-status kant-status-ask">
           <strong>Is this a photograph?</strong> <FotoSpoergsmaal imageId={st.imageId} onError={onError} />
         </p>
@@ -406,7 +538,7 @@ export function CanvasKantPanel({
   if (st.status === 'notNeeded') {
     return (
       <div className="kant-panel">
-        <h4>Canvas edges</h4>
+        {!stor && <h4>Canvas edges</h4>}
         <p className="kant-status kant-status-notNeeded">Not needed</p>
         <p className="tom">The work is not a photograph, so Prodigi&apos;s image wrap uses the outer {data.kantCm} cm as the sides.</p>
         {eksport}
@@ -415,14 +547,14 @@ export function CanvasKantPanel({
   }
   return (
     <div className="kant-panel">
-      <h4>Canvas edges</h4>
+      {!stor && <h4>Canvas edges</h4>}
       <p className={`kant-status kant-status-${st.status}`}>
         {STATUS_NAVN[st.status]}
         {st.kant ? ` · ${st.kant} px on each side of the ${st.input?.bredde} × ${st.input?.hoejde} px input (${st.mindste.bredde} × ${st.mindste.hoejde} cm)` : ''}
       </p>
       {st.status === 'missing' && <p className="tom">The app is getting it ready for Firefly by itself.</p>}
       {st.status === 'ready' && !st.fejl && (
-        <p className="tom">Waiting for Firefly: write <strong>lav kanterne</strong> in the Firefly session.</p>
+        <p className="tom">Waiting for Firefly: write <strong>lav kanterne</strong> in a Cowork task in the Claude app.</p>
       )}
       {st.fejl && <p className="kant-fejl">✕ {st.fejl}</p>}
       {st.flyttet && (
@@ -432,14 +564,24 @@ export function CanvasKantPanel({
         <p className="tom">The front matches the input (difference {st.afvigelse}).</p>
       )}
       {vis && (
-        <div className="kant-vis">
-          <div className="kant-hel" style={{ aspectRatio: vis.forhold }}>
-            <img src={vis.url} alt={`${st.navn} expanded`} />
-            <div className="kant-front" style={{ left: `${vis.front.x}%`, right: `${vis.front.x}%`, top: `${vis.front.y}%`, bottom: `${vis.front.y}%` }} />
-          </div>
-          <Laerred vis={vis} mindste={st.mindste} />
+        <div className={stor ? `kant-vis stor vis-${visning}` : 'kant-vis'}>
+          {(!stor || visning !== '3d') && (
+            <div
+              className="kant-hel"
+              style={stor
+                ? { aspectRatio: vis.forhold, width: `min(100%, calc(var(--kant-hoejde) * ${vis.forhold}))` }
+                : { aspectRatio: vis.forhold }}
+            >
+              <img src={vis.url} alt={`${st.navn} expanded`} />
+              <div className="kant-front" style={{ left: `${vis.front.x}%`, right: `${vis.front.x}%`, top: `${vis.front.y}%`, bottom: `${vis.front.y}%` }} />
+            </div>
+          )}
+          {(!stor || visning !== 'flad') && (
+            <Laerred vis={vis} mindste={st.mindste} maksH={stor ? Math.max(300, (typeof window === 'undefined' ? 900 : window.innerHeight) - 340) : 420} />
+          )}
         </div>
       )}
+      {stor && !vis && (st.status === 'review' || st.status === 'approved') && <p className="tom">Loading the preview …</p>}
       <div className="knapraekke">
         {st.status === 'review' && (
           <>
@@ -483,7 +625,7 @@ export function CanvasKantPanel({
         </button>
       </div>
       {st.status === 'review' && (
-        <p className="tom kant-genveje">A approve &amp; next · R reject &amp; next · ↑ ↓ previous / next to review</p>
+        <p className="tom kant-genveje">A approve &amp; next · R reject &amp; next · ↑ ↓ previous / next in the list</p>
       )}
       {ingenFlere && <p className="kant-faerdig">✓ All canvas edges reviewed</p>}
       {st.status === 'approved' && (
@@ -538,7 +680,8 @@ export function CanvasFil({ imageId, onError }) {
           <p className={`kant-status kant-status-${st.status}`}>
             {st.format} · {STATUS_NAVN[st.status]}
             {st.status === 'ask' ? ' (choose the category: is it a photograph?)' : ''}
-            {st.status !== 'approved' && st.status !== 'notNeeded' && st.status !== 'ask' ? ' (approve the edges under 4 Print first)' : ''}
+            {st.status !== 'approved' && st.status !== 'notNeeded' && st.status !== 'ask' ? ' (approve the edges in Canvas first)' : ''}
+            {st.status !== 'notNeeded' && <>{' '}<button className="link" onClick={() => aabnCanvas(st)}>Open in Canvas</button></>}
           </p>
           {(st.status === 'approved' || st.status === 'notNeeded') && <KantEksport st={st} onError={onError} />}
         </div>

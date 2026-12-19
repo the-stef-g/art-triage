@@ -13,9 +13,10 @@ import MasterDialog from './components/MasterDialog';
 import SletEditDialog from './components/SletEditDialog';
 import CropStrip from './components/CropStrip';
 import PrintList from './components/PrintList';
-import { CanvasKanterSektion } from './components/CanvasKanter';
+import { CanvasFane, KantLinje } from './components/CanvasKanter';
+import { AABN_CANVAS } from './canvasFane';
 import { PreviewOverlay, NameModal } from './components/Overlay';
-import { FASEFARVE } from './faser';
+import { FASEFARVE, CANVAS_FARVE } from './faser';
 import { formatBytes, erEditFil } from './util';
 
 // Hvor laenge en besked staar i bundlinjen.
@@ -122,11 +123,28 @@ export default function App() {
   activeRef.current = active;
   const columnsRef = useRef(4);
   const modalOpenRef = useRef(false);
-  // Canvas-kanternes taster i 4 Print; panelet saetter den.
+  // Fanen Canvas er ikke en fase: den staar oven paa fasen, som bliver
+  // staaende bagved, og husker sig selv til naeste gang appen aabnes.
+  // kantStart er den beskaering et link ("Open in Canvas") aabnede.
   const kantTasterRef = useRef(null);
-  const [kantValgt, setKantValgt] = useState(null);
-  // Klikker man en linje i Print-listen, lukker Canvas edges' eget panel.
-  useEffect(() => { setKantValgt(null); }, [active, filter.fase]);
+  const [canvasFane, setCanvasFane] = useState(() => {
+    try { return localStorage.getItem('fane') === 'canvas'; } catch { return false; }
+  });
+  const [kantStart, setKantStart] = useState(null);
+  const canvasFaneRef = useRef(canvasFane);
+  canvasFaneRef.current = canvasFane;
+  useEffect(() => {
+    try { localStorage.setItem('fane', canvasFane ? 'canvas' : ''); } catch { /* kun en bekvemmelighed */ }
+  }, [canvasFane]);
+  useEffect(() => {
+    const aabn = (e) => {
+      if (e.detail) setKantStart({ imageId: e.detail.imageId, format: e.detail.format, n: Date.now() });
+      setShowPreview(false);
+      setCanvasFane(true);
+    };
+    window.addEventListener(AABN_CANVAS, aabn);
+    return () => window.removeEventListener(AABN_CANVAS, aabn);
+  }, []);
   modalOpenRef.current = Boolean(modal) || Boolean(masterSpoerg);
   const showPreviewRef = useRef(false);
   showPreviewRef.current = showPreview;
@@ -518,22 +536,6 @@ export default function App() {
 
   // ---------- Handlinger ----------
 
-  // Vaelg en beskaering fra Canvas edges. Staar den i Print-listen, bliver
-  // den aktiv og den eneste markerede; ellers (vaerket er i Product eller
-  // Shop) vises den i Canvas edges' eget panel.
-  const vaelgKant = (x) => {
-    if (!x) return;
-    const i = rows.findIndex((r) => r.version_id === x.versionId);
-    if (i < 0) {
-      setKantValgt({ imageId: x.imageId, format: x.format });
-      return;
-    }
-    setKantValgt(null);
-    ankerRef.current = i;
-    setActive(x.versionId);
-    setSelected([x.versionId]);
-  };
-
   const act = {
     chooseLibrary: async () => {
       try {
@@ -584,6 +586,7 @@ export default function App() {
     // man kom fra, saa de nulstilles; soegning og sortering bliver.
     setFase: (fase) => {
       localStorage.setItem('fase', String(fase));
+      setCanvasFane(false);
       setShowPreview(fase === 1);
       // En fases liste maa aldrig tegnes i en anden fases udseende (Edits
       // liste i Crops filmstrimmel efterlod "spoegelsesbilleder"), saa den
@@ -801,11 +804,10 @@ export default function App() {
         return;
       }
       if (iFelt) return;
-      // 4 Print: A, R og pilene paa en beskaering hvis canvas-kanter skal
-      // godkendes (panelet afgoer det og svarer true, naar tasten er brugt).
-      if (filterRef.current.fase === 4 && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
-        && kantTasterRef.current?.(e.key)) {
-        e.preventDefault();
+      // Fanen Canvas: A, R og pilene (fanen afgoer det og svarer true,
+      // naar tasten er brugt). Ingen af fasernes taster virker her.
+      if (canvasFaneRef.current) {
+        if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && kantTasterRef.current?.(e.key)) e.preventDefault();
         return;
       }
       const rs = rowsRef.current;
@@ -956,7 +958,7 @@ export default function App() {
   }
 
   return (
-    <div className="app" style={{ '--accent': FASEFARVE[filter.fase] || undefined }}>
+    <div className="app" style={{ '--accent': (canvasFane ? CANVAS_FARVE : FASEFARVE[filter.fase]) || undefined }}>
       <Toolbar
         filter={filter}
         setFilter={setFilter}
@@ -966,7 +968,14 @@ export default function App() {
         act={act}
         harValg={selected.length > 0}
         version={appInfo?.version}
+        canvasAktiv={canvasFane}
+        onCanvas={() => { setShowPreview(false); setCanvasFane(true); }}
       />
+      {canvasFane ? (
+        <div className="hoved canvas-hoved">
+          <CanvasFane onError={visFejl} tasterRef={kantTasterRef} start={kantStart} />
+        </div>
+      ) : (
       <div className={produktLayout ? 'hoved produkt' : cropLayout ? 'hoved beskaer' : filter.fase === 4 ? 'hoved print' : 'hoved'}>
         <Sidebar
           tree={tree}
@@ -1016,15 +1025,7 @@ export default function App() {
               ankerRef={ankerRef}
               thumbRev={thumbRev}
               dataRev={dataRev}
-              foer={(
-                <CanvasKanterSektion
-                  onVaelg={vaelgKant}
-                  valgt={kantValgt}
-                  onLuk={() => setKantValgt(null)}
-                  onError={visFejl}
-                  tasterRef={kantValgt ? kantTasterRef : null}
-                />
-              )}
+              foer={<KantLinje />}
             />
           ) : (
           <Grid
@@ -1113,8 +1114,6 @@ export default function App() {
           shopNode={produktLayout ? shopNode : null}
           cropNode={cropLayout ? cropNode : null}
           formatAntal={filter.fase === 4 ? FORMAT_ORDEN.map((f) => [f, rows.filter((r) => r.crop === f).length]) : null}
-          onGaaTilKant={vaelgKant}
-          kantTasterRef={kantValgt ? null : kantTasterRef}
           onVaelgFormat={(f) => {
             // Print: alle beskaeringer i formatet, saa de kan sendes til
             // Gigapixel paa én gang med samme indstilling.
@@ -1139,6 +1138,7 @@ export default function App() {
           </aside>
         )}
       </div>
+      )}
       <StatusBar
         aiStatus={aiStatus}
         indexProgress={indexProgress}

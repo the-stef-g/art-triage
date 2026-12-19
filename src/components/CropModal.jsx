@@ -101,6 +101,15 @@ export default function CropModal({
   // kommer. Ellers bliver de gennemsigtige og kan fyldes ud i Photoshop.
   const [vinkel, setVinkel] = useState(0);
   const [indenfor, setIndenfor] = useState(true);
+  // Lærredets kant er kun til at se paa, og fra som standard. Valget
+  // huskes paa maskinen.
+  const [visKant, setVisKant] = useState(() => {
+    try { return localStorage.getItem('crop.visCanvasKant') === '1'; } catch { return false; }
+  });
+  const skiftVisKant = (v) => {
+    setVisKant(v);
+    try { localStorage.setItem('crop.visCanvasKant', v ? '1' : '0'); } catch { /* kun en bekvemmelighed */ }
+  };
   const fladeRef = useRef(null);
   const sceneRef = useRef(null);
   // Pladsen billedet har, og billedfeltets stoerrelse paa skaermen. Billedet
@@ -335,7 +344,7 @@ export default function CropModal({
                 onPointerDown={(e) => start(e, 'flyt')}
               >
                 {traekker && <Net format={format} bredde={rect.w * felt.w} />}
-                <CanvasKant format={format} />
+                {visKant && <CanvasKant format={format} />}
               </div>
               )}
             </div>
@@ -385,6 +394,10 @@ export default function CropModal({
             <label className="crop-indenfor" title={!indenfor && vinkel !== 0 ? 'Blank corners are transparent, ready to fill in Photoshop.' : undefined}>
               <input type="checkbox" checked={indenfor} onChange={(e) => skiftIndenfor(e.target.checked)} />
               Keep inside the picture
+            </label>
+            <label className="crop-indenfor crop-vis-kant" title="A dashed line where the front of the smallest canvas in the format ends. Only a guide.">
+              <input type="checkbox" checked={visKant} onChange={(e) => skiftVisKant(e.target.checked)} />
+              Show canvas edge
             </label>
           </div>
           <span className="crop-formater">

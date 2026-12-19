@@ -146,13 +146,20 @@ try {
   await page.waitForFunction(() => document.querySelector('.crop-flade img')?.naturalWidth > 0, null, { timeout: 10000 });
   // Formaterne tages i knappernes raekkefoelge: Crop starter i 1:1.
   await page.waitForSelector('.crop-formater button.primaer:has-text("1:1")', { timeout: 10000 });
-  // Laerredets kant staar svagt inde i rammen.
+  // Laerredets kant er fra som standard; Show canvas edge viser den svagt
+  // inde i rammen, og valget huskes.
+  if (await page.locator('.crop-ramme .crop-canvas-kant').count()) throw new Error('Canvas-kanten vises fra start');
+  await page.locator('label', { hasText: 'Show canvas edge' }).locator('input').check();
   await page.waitForFunction(
     () => document.querySelector('.crop-ramme .crop-canvas-kant')?.textContent.replace(/\s+/g, ' ').trim() === 'Canvas edge: 30 × 30 cm',
     null,
     { timeout: 10000 }
   );
   await page.screenshot({ path: join(projectRoot, 'smoke-crop-kant.png') });
+  if (await page.evaluate(() => localStorage.getItem('crop.visCanvasKant')) !== '1') throw new Error('Show canvas edge blev ikke husket');
+  await page.locator('label', { hasText: 'Show canvas edge' }).locator('input').uncheck();
+  await page.waitForFunction(() => !document.querySelector('.crop-ramme .crop-canvas-kant'), null, { timeout: 5000 });
+  if (await page.evaluate(() => localStorage.getItem('crop.visCanvasKant')) !== '0') throw new Error('Show canvas edge fra blev ikke husket');
   // Drejet 5 grader og holdt inde i billedet: rammen bliver mindre end
   // billedets hoejde, og der kommer ingen tomme hjoerner i filen.
   // Fri drejning: traek uden for rammen, saa drejer billedet.
@@ -342,27 +349,36 @@ try {
   await ventBesked(/Print file saved as/, 20000);
   await page.screenshot({ path: join(projectRoot, 'smoke-print.png') });
 
-  // Canvas-kanter: kun for fotografier. Vaerket bliver et fotografi, og en
-  // beskaering i 2:3 mere goer, at der er to til godkendelse.
-  await page.waitForSelector('.canvas-kanter', { timeout: 10000 });
+  // Canvas-kanter: kun for fotografier. 4 Print har kun en linje med et
+  // link til fanen Canvas, hvor arbejdet goeres.
+  await page.waitForSelector('.kant-linje', { timeout: 10000 });
+  if (await page.locator('.print-liste .canvas-kanter').count()) throw new Error('Canvas edges-boksen staar stadig i 4 Print');
   const blaaId = await page.evaluate(() => window.artTriage.invoke('kanter:oversigt').then((o) => o.liste[0]?.imageId));
+  await page.locator('.kant-linje button', { hasText: 'Open Canvas' }).click();
+  await page.waitForSelector('.fase.canvas-fane.aktiv', { timeout: 10000 });
+  if (await page.locator('.fase.aktiv:not(.canvas-fane)').count()) throw new Error('En fase er stadig aktiv i fanen Canvas');
+  // Faserne er de samme seks, med deres genveje, og Canvas har intet tal.
+  const faneNavne = await page.evaluate(() => [...document.querySelectorAll('.faser .fase')].map((f) => f.textContent.replace(/\d+$/, '').trim()));
+  if (faneNavne.join('|') !== '⌘1Sort|⌘2Edit|⌘3Crop|⌘4Print|⌘5Product|⌘6Shop|Canvas') throw new Error(`Fanerne er ${faneNavne.join('|')}`);
   // Boksen viser kun naeste skridt: ingen Prepare, Check folder eller Copy ready list.
   for (const navn of ['Prepare canvas edges', 'Check folder', 'Copy ready list']) {
     if (await page.locator('.canvas-kanter button', { hasText: navn }).count()) throw new Error(`Knappen ${navn} er der stadig`);
   }
   // blaa er en PNG uden kameradata og uden kategori: appen spoerger.
-  await page.waitForSelector('.canvas-kanter .kant-spoerg >> text=Is this a photograph?', { timeout: 10000 });
+  await page.waitForSelector('.canvas-venstre .kant-spoerg >> text=Is this a photograph?', { timeout: 10000 });
   await page.screenshot({ path: join(projectRoot, 'smoke-kanter-spoerg.png') });
-  await page.locator('.canvas-kanter .kant-spoerg button', { hasText: 'Yes' }).click();
+  await page.locator('.canvas-venstre .kant-spoerg button', { hasText: 'Yes' }).click();
   await page.waitForFunction((id) => window.artTriage.invoke('work:get', { imageId: id }).then((w) => w.category === 'Photography'), blaaId, { timeout: 10000 });
-  await page.waitForFunction(() => !document.querySelector('.canvas-kanter .kant-spoerg'), null, { timeout: 10000 });
+  await page.waitForFunction(() => !document.querySelector('.canvas-venstre .kant-spoerg'), null, { timeout: 10000 });
   const master = join(lib, 'Approved', 'blaa', 'Masters', 'blaa.png');
   const mm = await sharp(master).metadata();
   const h23 = Math.min(mm.height, Math.floor((mm.width * 3) / 2));
   await sharp(master).extract({ left: 0, top: 0, width: Math.floor((h23 * 2) / 3), height: h23 })
     .png().toFile(join(lib, 'Approved', 'blaa', 'Masters', 'blaa 2-3.png'));
   await skanIgen();
+  await page.locator('.fase', { hasText: 'Print' }).click();
   await page.waitForFunction(() => document.querySelectorAll('.print-linje:not(.hoved)').length === 2, null, { timeout: 20000 });
+  await page.locator('.fase.canvas-fane').click();
   // Appen goer selv opgaverne klar til Firefly, uden et tryk.
   const kantDir = join(kanterMappe, 'blaa');
   const inputFil = join(kantDir, 'blaa 1x1 input.jpg');
@@ -376,68 +392,88 @@ try {
   if (!j11 || !j23 || j11.edge_px !== 342 || j11.input_px.width !== 2560) {
     throw new Error(`job.json ser forkert ud: ${JSON.stringify(job)}`);
   }
-  await page.waitForSelector('.canvas-kanter .kant-skridt >> text=waiting for Firefly', { timeout: 20000 });
-  await page.waitForSelector('.canvas-kanter .kant-skridt >> text=lav kanterne', { timeout: 5000 });
-  await page.locator('.canvas-kanter .kant-detaljer summary').click();
-  await page.waitForSelector('.canvas-kanter button:has-text("Ready for AI 2")', { timeout: 10000 });
+  // Teksten siger, hvor Firefly koerer: en Cowork-opgave i Claude-appen.
+  await page.waitForSelector('.canvas-venstre .kant-skridt >> text=waiting for Firefly', { timeout: 20000 });
+  await page.waitForSelector('.canvas-venstre .kant-skridt >> text=lav kanterne', { timeout: 5000 });
+  await page.waitForSelector('.canvas-venstre .kant-skridt >> text=Cowork task', { timeout: 5000 });
+  await page.waitForSelector('.canvas-venstre .kant-firefly >> text=Adobe for creativity', { timeout: 5000 });
+  if (await page.evaluate(() => /Firefly session/.test(document.body.textContent))) throw new Error('Der staar stadig "Firefly session"');
+  await page.locator('.kant-filtre button', { hasText: 'Ready for AI' }).click();
+  await page.waitForSelector('.kant-filtre button:has-text("Ready for AI 2")', { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelectorAll('.kant-raekker .kant-raekke').length === 2, null, { timeout: 10000 });
+  // Listen har et lille billede af hver beskaering.
+  await page.waitForFunction(() => [...document.querySelectorAll('.kant-raekker .kant-raekke img')].every((i) => i.naturalWidth > 0), null, { timeout: 10000 });
   // 1:1 med sorte kanter (som et vaerk med sort baggrund), 2:3 spejlet.
   await sharp(inputFil).extend({ top: 342, bottom: 342, left: 342, right: 342, background: { r: 0, g: 0, b: 0 } })
     .png().toFile(join(kantDir, 'blaa 1x1 expanded.png'));
   await sharp(join(kantDir, 'blaa 2x3 input.jpg'))
     .extend({ top: j23.edge_px, bottom: j23.edge_px, left: j23.edge_px, right: j23.edge_px, extendWith: 'mirror' })
     .png().toFile(join(kantDir, 'blaa 2x3 expanded.png'));
-  // Appen ser selv filerne i mappen.
-  await page.waitForSelector('.canvas-kanter button:has-text("Needs review 2")', { timeout: 30000 });
-  await page.waitForSelector('.canvas-kanter .kant-skridt >> text=2 canvas edges to review', { timeout: 10000 });
+  // Appen ser selv filerne i mappen, og fanen viser antallet i en boble.
+  await page.waitForSelector('.kant-filtre button:has-text("Needs review 2")', { timeout: 30000 });
+  await page.waitForSelector('.canvas-venstre .kant-skridt >> text=2 canvas edges to review', { timeout: 10000 });
+  await page.waitForSelector('.fase.canvas-fane .antal:has-text("2")', { timeout: 10000 });
   await page.screenshot({ path: join(projectRoot, 'smoke-kanter-boks.png') });
-  // Review aabner den foerste.
-  await page.locator('.canvas-kanter .kant-skridt button', { hasText: 'Review' }).click();
-  await page.waitForSelector('.kant-panel .kant-status-review', { timeout: 10000 });
-  await page.waitForSelector('.kant-panel .laerred-front', { timeout: 10000 });
-  await page.waitForSelector('.kant-panel .kant-front', { timeout: 10000 });
-  // 3D-visningen: lys flade, siden 3,8/30 af forsiden, lige saa bred som billedet over den.
+  // Review aabner den foerste stort i midten.
+  await page.locator('.canvas-venstre .kant-skridt button', { hasText: 'Review' }).click();
+  await page.waitForSelector('.kant-filtre button.aktiv:has-text("Needs review")', { timeout: 5000 });
+  await page.waitForSelector('.canvas-midte .kant-status-review', { timeout: 10000 });
+  await page.waitForSelector('.canvas-midte .laerred-front', { timeout: 10000 });
+  await page.waitForSelector('.canvas-midte .kant-front', { timeout: 10000 });
+  // Det store preview er 2400 px, og 3D-visningen har en lys flade og
+  // siden 3,8/30 af forsiden.
   const maal = await page.evaluate(() => {
-    const scene = document.querySelector('.kant-panel .laerred-scene');
-    const front = document.querySelector('.kant-panel .laerred-front');
-    const side = document.querySelector('.kant-panel .laerred-side');
-    const hel = document.querySelector('.kant-panel .kant-hel');
+    const scene = document.querySelector('.canvas-midte .laerred-scene');
+    const front = document.querySelector('.canvas-midte .laerred-front');
+    const side = document.querySelector('.canvas-midte .laerred-side');
+    const img = document.querySelector('.canvas-midte .kant-hel img');
     return {
       bg: getComputedStyle(scene).backgroundColor,
       streg: getComputedStyle(side, '::after').backgroundColor,
       front: parseFloat(front.style.width), side: parseFloat(side.style.width),
-      scene: scene.clientWidth, hel: hel.clientWidth,
+      naturlig: img.naturalWidth,
     };
   });
   if (maal.bg !== 'rgb(232, 228, 220)') throw new Error(`3D-visningens flade er ${maal.bg}`);
   if (!/0\.35\)$/.test(maal.streg)) throw new Error(`Stregen langs hjoernekanten er ${maal.streg}`);
   if (Math.abs(maal.side - (maal.front * 3.8) / 30) > 0.5) throw new Error(`Siden er ${maal.side} px til en forside paa ${maal.front} px`);
-  if (Math.abs(maal.scene - maal.hel) > 2) throw new Error(`3D-visningen er ${maal.scene} px bred, billedet ${maal.hel} px`);
-  await page.locator('.kant-panel').scrollIntoViewIfNeeded();
+  if (maal.naturlig !== 2400) throw new Error(`Previewet er ${maal.naturlig} px, ikke 2400`);
   await page.screenshot({ path: join(projectRoot, 'smoke-kanter-moerk.png') });
+  // Flat / 3D / Both: kun det flade fylder bredden, kun 3D, eller begge.
+  await page.locator('.kant-visning button', { hasText: 'Flat' }).click();
+  await page.waitForFunction(() => !document.querySelector('.canvas-midte .laerred-scene'), null, { timeout: 5000 });
+  const flad = await page.evaluate(() => ({
+    hel: document.querySelector('.canvas-midte .kant-hel').clientWidth,
+    gemt: localStorage.getItem('canvas.visning'),
+  }));
+  if (flad.hel < 400 || flad.gemt !== 'flad') throw new Error(`Det flade preview er ${flad.hel} px (${flad.gemt})`);
+  await page.screenshot({ path: join(projectRoot, 'smoke-kanter-flad.png') });
+  await page.locator('.kant-visning button', { hasText: '3D' }).click();
+  await page.waitForFunction(() => !document.querySelector('.canvas-midte .kant-hel') && document.querySelector('.canvas-midte .laerred-scene'), null, { timeout: 5000 });
+  await page.locator('.kant-visning button', { hasText: 'Both' }).click();
+  await page.waitForFunction(() => document.querySelector('.canvas-midte .kant-hel') && document.querySelector('.canvas-midte .laerred-scene'), null, { timeout: 5000 });
 
   // A = Approve & next: 1:1 faar en canvas-master, og 2:3 er den aktive.
   await page.keyboard.press('a');
-  await page.waitForFunction(() => /2x3/.test(document.querySelector('.kant-panel')?.textContent || '')
-    || document.querySelector('.inspector h3')?.title?.includes('2-3'), null, { timeout: 30000 });
-  await page.waitForSelector('.kant-panel .kant-status-review', { timeout: 30000 });
+  await page.waitForFunction(() => /2:3/.test(document.querySelector('.canvas-midte h2')?.textContent || ''), null, { timeout: 30000 });
+  await page.waitForSelector('.canvas-midte .kant-status-review', { timeout: 30000 });
   const canvasMaster = join(lib, 'Approved', 'blaa', 'Print files', 'blaa 1-1 canvas.tif');
   if (!existsSync(canvasMaster)) throw new Error('Canvas-masteren blev ikke lavet med A');
-  await page.waitForSelector('.kant-panel .laerred-front', { timeout: 10000 });
-  await page.locator('.kant-panel').scrollIntoViewIfNeeded();
+  await page.waitForSelector('.canvas-midte .laerred-front', { timeout: 10000 });
   await page.screenshot({ path: join(projectRoot, 'smoke-kanter-review.png') });
   // Pilene skifter ikke status, og der er kun én tilbage.
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(300);
-  await page.waitForSelector('.kant-panel .kant-status-review', { timeout: 5000 });
+  await page.waitForSelector('.canvas-midte .kant-status-review', { timeout: 5000 });
   // R = Reject & next: 2:3 er tilbage i Ready for AI, og der er ikke flere.
   await page.keyboard.press('r');
-  await page.waitForSelector('.kant-panel >> text=All canvas edges reviewed', { timeout: 20000 });
-  await page.waitForSelector('.canvas-kanter button:has-text("Ready for AI 1")', { timeout: 10000 });
+  await page.waitForSelector('.canvas-midte >> text=All canvas edges reviewed', { timeout: 20000 });
+  await page.waitForSelector('.kant-filtre button:has-text("Ready for AI 1")', { timeout: 10000 });
   if (existsSync(join(kantDir, 'blaa 2x3 expanded.png'))) throw new Error('R flyttede ikke filen til rejected/');
+  if (await page.locator('.fase.canvas-fane .antal').count()) throw new Error('Boblen staar der stadig uden noget til review');
 
   // Vaerket er publiceret i shoppen (som Desert Canyon 04): 1:1 har sin
-  // printfil og staar ikke i Print-listen, men kan vaelges i Canvas edges,
-  // som viser den i sit eget panel.
+  // printfil og staar ikke i Print-listen, men staar i fanen Canvas.
   const { DatabaseSync } = await import('node:sqlite');
   const sqlite = new DatabaseSync(join(lib, '.art-triage', 'katalog.sqlite'));
   sqlite.prepare("UPDATE works SET woo_status='publish' WHERE image_id=?").run(blaaId);
@@ -446,22 +482,22 @@ try {
   await page.locator('.fase', { hasText: 'Crop' }).click();
   await page.locator('.fase', { hasText: 'Print' }).click();
   await page.waitForFunction(() => document.querySelectorAll('.print-linje:not(.hoved)').length === 1, null, { timeout: 20000 });
-  await page.evaluate(() => { const d = document.querySelector('.canvas-kanter .kant-detaljer'); if (d) d.open = true; });
-  await page.locator('.canvas-kanter button', { hasText: 'Approved 1' }).click();
-  await page.locator('.canvas-kanter .kant-liste button', { hasText: 'blaa 1x1' }).click();
-  await page.waitForSelector('.kant-sektion-panel .kant-status-approved', { timeout: 30000 });
+  await page.locator('.fase.canvas-fane').click();
+  await page.locator('.kant-filtre button', { hasText: 'Approved' }).click();
+  await page.locator('.kant-raekker .kant-raekke', { hasText: '1:1' }).click();
+  await page.waitForSelector('.canvas-midte .kant-status-approved', { timeout: 30000 });
   // Eksport af 1:1 ved 30 x 30 cm (den kant der foer var et par px for smal),
   // med maalene i navnet og i panelet.
-  await page.locator('.kant-sektion-panel select').selectOption('30x30');
-  await page.locator('.kant-sektion-panel button', { hasText: 'Export canvas file' }).click();
-  await page.waitForSelector('.kant-sektion-panel .shop-fremdrift', { timeout: 30000 });
+  await page.locator('.canvas-midte select').selectOption('30x30');
+  await page.locator('.canvas-midte button', { hasText: 'Export canvas file' }).click();
+  await page.waitForSelector('.canvas-midte .shop-fremdrift', { timeout: 30000 });
   const pf = join(lib, 'Approved', 'blaa', 'Print files');
   if (!existsSync(join(pf, 'blaa 1x1 30x30cm canvas.tif'))) {
     throw new Error(`Canvas-filen blev ikke eksporteret til Print files: ${readdirSync(pf)}`);
   }
   if (existsSync(join(kantDir, 'print'))) throw new Error('Der er stadig en print-mappe i Canvas edges');
-  await page.waitForSelector('.kant-sektion-panel button:has-text("Show file")', { timeout: 5000 });
-  const maalTekst = await page.locator('.kant-sektion-panel .shop-fremdrift').textContent();
+  await page.waitForSelector('.canvas-midte button:has-text("Show file")', { timeout: 5000 });
+  const maalTekst = await page.locator('.canvas-midte .shop-fremdrift').textContent();
   if (!/30 × 30 cm \+ 4 cm edge · \d+ × \d+ px · \d+ DPI/.test(maalTekst)) throw new Error(`Maalene staar ikke efter eksporten: ${maalTekst}`);
   await page.screenshot({ path: join(projectRoot, 'smoke-kanter.png') });
 
@@ -471,6 +507,12 @@ try {
   await page.locator('.tile').first().click();
   await page.waitForSelector('.canvas-fil .kant-status-approved', { timeout: 20000 });
   await page.waitForSelector('.canvas-fil .kant-status-ready', { timeout: 20000 });
+  // Open in Canvas aabner fanen paa netop den beskaering.
+  await page.locator('.canvas-fil-linje', { hasText: '2:3' }).locator('button', { hasText: 'Open in Canvas' }).click();
+  await page.waitForSelector('.fase.canvas-fane.aktiv', { timeout: 10000 });
+  await page.waitForFunction(() => /blaa\s*2:3/.test(document.querySelector('.canvas-midte h2')?.textContent || ''), null, { timeout: 10000 });
+  await page.locator('.fase', { hasText: 'Shop' }).click();
+  await page.waitForSelector('.canvas-fil .kant-status-approved', { timeout: 20000 });
 
   // Et grafisk vaerk: Not needed, ikke talt med, og eksporten er uden kant.
   await page.evaluate((id) => window.artTriage.invoke('work:save', { imageId: id, patch: { category: 'Graphic Design' } }), blaaId);
@@ -488,9 +530,7 @@ try {
   await page.locator('.canvas-fil').scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(projectRoot, 'smoke-kanter-grafisk.png') });
   await page.locator('.fase', { hasText: 'Print' }).click();
-  await page.waitForSelector('.canvas-kanter .kant-detaljer', { state: 'attached', timeout: 10000 });
-  await page.evaluate(() => { const d = document.querySelector('.canvas-kanter .kant-detaljer'); if (d) d.open = true; });
-  await page.waitForSelector('.canvas-kanter button:has-text("Approved 0")', { timeout: 10000 });
+  await page.waitForSelector('.kant-linje >> text=all done', { timeout: 10000 });
 
   // Gemmer Gigapixel en stoerre fil oven i -giga-filen, laver appen selv
   // printfilen, naar filen har ligget stille et ojeblik.

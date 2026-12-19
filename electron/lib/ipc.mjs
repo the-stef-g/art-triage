@@ -1530,7 +1530,7 @@ export class AppSession {
       if (tjekket) this.broadcast('kanter');
       return { tjekket };
     });
-    handle('kanter:preview', ({ imageId, format }) => this.requireKanter().preview(imageId, format));
+    handle('kanter:preview', ({ imageId, format, langside }) => this.requireKanter().preview(imageId, format, langside));
     handle('kanter:godkend', ({ imageId, format }) => this._arbejde('making a canvas master', async () => {
       const res = await this.requireKanter().godkend(imageId, format);
       this.log(`canvas edges: approved ${basename(res.fil)} (${res.bredde} × ${res.hoejde}, ${res.bit16 ? 16 : 8} bit)`);

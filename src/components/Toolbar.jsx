@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { FASER, FASEFARVE } from '../faser';
+import { FASER, FASEFARVE, CANVAS_FARVE } from '../faser';
+import { useKanter } from './CanvasKanter';
 
 // Handlingerne paa det markerede, med den tast der goer det samme. Foer
 // stod de kun som en liste i inspektoerens tomme tilstand, altsaa netop
@@ -25,7 +26,10 @@ const HANDLINGER = {
 
 export default function Toolbar({
   filter, setFilter, searchInfo, faseTal, act, harValg, version, aendrede = 0,
+  canvasAktiv = false, onCanvas = null,
 }) {
+  const kanter = useKanter();
+  const tilReview = kanter?.antal?.review || 0;
   const [text, setText] = useState(filter.search);
 
   useEffect(() => setText(filter.search), [filter.search]);
@@ -85,7 +89,7 @@ export default function Toolbar({
         {FASER.map(([nr, navn]) => (
           <button
             key={nr}
-            className={filter.fase === nr ? 'fase aktiv' : 'fase'}
+            className={filter.fase === nr && !canvasAktiv ? 'fase aktiv' : 'fase'}
             onClick={() => act.setFase(nr)}
             title={`${navn} (Cmd+${nr})`}
             style={{ '--fasefarve': FASEFARVE[nr] }}
@@ -98,6 +102,16 @@ export default function Toolbar({
             )}
           </button>
         ))}
+        {/* Canvas er ikke en fase: intet tal, og vaerkerne flytter ikke. */}
+        <button
+          className={canvasAktiv ? 'fase canvas-fane aktiv' : 'fase canvas-fane'}
+          onClick={() => onCanvas?.()}
+          title="Canvas edges: review the AI edges of the photographs, large"
+          style={{ '--fasefarve': CANVAS_FARVE }}
+        >
+          Canvas
+          {tilReview > 0 && <span className="antal" title={`${tilReview} canvas edge${tilReview === 1 ? '' : 's'} to review`}>{tilReview}</span>}
+        </button>
       </nav>
       <div className="soegefelt">
         <input
@@ -129,7 +143,7 @@ export default function Toolbar({
       </div>
       {searchInfo?.error && <span className="soegebesked">{searchInfo.error}</span>}
       <div className="filtre">
-        {filter.fase === 1 && (
+        {filter.fase === 1 && !canvasAktiv && (
           <>
             <button className={filter.kunKandidater ? 'chip aktiv' : 'chip'} onClick={() => visKun('kunKandidater')} title="Show candidates only">Candidates</button>
             <button className={filter.kunKasserede ? 'chip aktiv' : 'chip'} onClick={() => visKun('kunKasserede')} title="Show discarded only">Discarded</button>
@@ -137,7 +151,7 @@ export default function Toolbar({
         )}
       </div>
       <div className="handlinger">
-        {(HANDLINGER[filter.fase] || []).map((h) => (
+        {(canvasAktiv ? [] : HANDLINGER[filter.fase] || []).map((h) => (
           <button
             key={h.tast}
             className="handling"

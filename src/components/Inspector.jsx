@@ -5,14 +5,14 @@ import { formatBytes, formatDate, fileName, foraeldetTekster, erEditFil } from '
 import WorkPanel, { VaerkNavn } from './WorkPanel';
 import CropModal from './CropModal';
 import { gigapixelMaal } from '../printmaal';
-import { CanvasKantPanel } from './CanvasKanter';
+import { KantKort } from './CanvasKanter';
 
 // dataRev taeller op hver gang kataloget melder en aendring. Uden den
 // blev noegleordene kun hentet naar man skiftede billede, saa ord Claude
 // lige havde skrevet foerst dukkede op hvis man gik væk og tilbage igen.
 export default function Inspector({
   row, fase = 1, selectedCount, valgteVaerker = [], activeKeyword, editors, statusNavne = [], series, act, dataRev, tekstRev = 0, hasKey, shop, onShop, onError,
-  shopNode = null, cropNode = null, formatAntal = null, onVaelgFormat = null, onGaaTilKant = null, kantTasterRef = null,
+  shopNode = null, cropNode = null, formatAntal = null, onVaelgFormat = null,
 }) {
   const [versions, setVersions] = useState([]);
   const [keywords, setKeywords] = useState([]);
@@ -554,7 +554,7 @@ export default function Inspector({
               </button>
             )}
           </div>
-          {row.crop && row.crop !== 'free' && !row.giga && <CanvasKantPanel row={row} onError={onError} onGaaTil={onGaaTilKant} tasterRef={kantTasterRef} />}
+          {row.crop && row.crop !== 'free' && !row.giga && <KantKort row={row} />}
         </>
       )}
 

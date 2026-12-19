@@ -4,6 +4,7 @@ import { invoke, onEvent } from '../api';
 import { useKoe, koeTilfoej } from '../koe';
 import ShopKoe from './ShopKoe';
 import { CanvasFil } from './CanvasKanter';
+import { aabnCanvas } from '../canvasFane';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -459,8 +460,9 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
       </ul>
       <h4>Shop</h4>
       {kantMangler.length > 0 && (
-        <p className="kant-advarsel" title="Sending is not blocked. Approve the canvas edges under 4 Print.">
-          ⚠︎ Canvas edges missing for {kantMangler.join(', ')}
+        <p className="kant-advarsel" title="Sending is not blocked. Approve the canvas edges in Canvas.">
+          ⚠︎ Canvas edges missing for {kantMangler.join(', ')}{' '}
+          <button className="link" onClick={() => aabnCanvas({ imageId: row.image_id, format: kantMangler[0] })}>Open in Canvas</button>
         </p>
       )}
       <CanvasFil imageId={row.image_id} onError={onError} />

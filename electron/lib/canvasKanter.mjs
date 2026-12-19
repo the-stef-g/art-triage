@@ -423,7 +423,7 @@ export class CanvasKanter {
           imageId, titel, format, versionId, base: d.base, vaerkMappe: d.work,
           foto: work.category === KANT_KATEGORI,
           spoerg: !String(work.category || '').trim(),
-          crop: this.catalog.abs(f.rel_path), cropMtime: f.mtime, rotation: f.rotation || 0,
+          crop: this.catalog.abs(f.rel_path), cropMtime: f.mtime, rotation: f.rotation || 0, fileId: f.id,
           gigaer: d.forstoerrelser.map((g) => this.catalog.abs(g.rel_path)),
           mappe, input: join(mappe, navne.input), expanded: join(mappe, navne.expanded),
           printFiles: join(this.catalog.root, 'Approved', d.work, 'Print files'),
@@ -439,6 +439,7 @@ export class CanvasKanter {
     if (!b.foto) {
       return {
         imageId: b.imageId, titel: b.titel, format: b.format, versionId: b.versionId, status: b.spoerg ? 'ask' : 'notNeeded',
+        thumb: { fileId: b.fileId, mtime: b.cropMtime, rotation: b.rotation },
         navn: `${b.titel} ${formatX(b.format)}`, fejl: null, afvigelse: null, flyttet: false, kant: null, input: null,
         mindste: mindsteCanvasCm(b.format), stoerrelser: canvasStoerrelser(b.format), canvasMaster: null,
       };
@@ -455,6 +456,7 @@ export class CanvasKanter {
     }
     return {
       imageId: b.imageId, titel: b.titel, format: b.format, versionId: b.versionId, status,
+      thumb: { fileId: b.fileId, mtime: b.cropMtime, rotation: b.rotation },
       navn: `${b.titel} ${formatX(b.format)}`,
       fejl: status === 'ready' && existsSync(b.expanded) && r?.tjek_mtime === mtimeAf(b.expanded) ? r?.fejl ?? null : null,
       afvigelse: r?.afvigelse ?? null,
@@ -597,11 +599,13 @@ export class CanvasKanter {
     return tjekket;
   }
 
-  async preview(imageId, format) {
+  // langside: 1400 i et panel, 2400 i fanen Canvas, saa kanten ses tydeligt.
+  async preview(imageId, format, langside = 1400) {
     const b = this._find(imageId, format);
     const r = this._row(imageId, format);
     if (!existsSync(b.expanded) || !r?.input_b) throw new Error('There is no expanded file for this crop yet');
-    return forhaandsvisning({ fil: b.expanded, input: { bredde: r.input_b, hoejde: r.input_h }, kant: r.kant_px });
+    const ls = Math.max(400, Math.min(2400, Math.round(Number(langside) || 1400)));
+    return forhaandsvisning({ fil: b.expanded, input: { bredde: r.input_b, hoejde: r.input_h }, kant: r.kant_px, langside: ls });
   }
 
   async _printmaster(b) {

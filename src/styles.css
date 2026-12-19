@@ -1112,3 +1112,58 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 .kant-detaljer { margin-top: 6px; }
 .kant-detaljer summary { cursor: pointer; font-size: 12px; color: var(--tekst-svag); }
 .kant-hvorfor { font-size: 12px; color: var(--tekst-svag); padding-left: 16px; margin: 4px 0; }
+
+/* Fanen Canvas: til venstre det naeste skridt og listen, i midten den
+   valgte beskaering stort. */
+.hoved.canvas-hoved { display: flex; }
+.canvas-venstre {
+  width: 375px; min-width: 325px; flex-shrink: 0;
+  border-right: 1px solid var(--kant); background: var(--bg-panel);
+  overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+}
+.canvas-venstre h3 {
+  margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent);
+}
+.canvas-venstre .tom { font-size: 12px; color: var(--tekst-svag); }
+.kant-firefly { margin: 0 0 4px; }
+.kant-filtre { display: flex; flex-wrap: wrap; gap: 4px; }
+.kant-filtre .antal { margin-left: 4px; color: var(--tekst-svag); }
+.kant-filtre .aktiv .antal { color: inherit; }
+.kant-raekker { list-style: none; padding: 0; margin: 0; flex: 1; min-height: 120px; overflow-y: auto; }
+.kant-raekke {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 6px;
+  background: none; border: 1px solid transparent; border-radius: 6px; text-align: left; cursor: pointer;
+}
+.kant-raekke:hover { background: var(--bg-aktiv); }
+.kant-raekke.aktiv { border-color: var(--accent); background: var(--bg-aktiv); }
+.kant-raekke img, .kant-raekke-tom {
+  width: 48px; height: 48px; object-fit: contain; flex-shrink: 0; border-radius: 3px; background: var(--bg);
+}
+.kant-raekke-tekst { display: flex; flex-direction: column; min-width: 0; }
+.kant-raekke-navn { font-size: 13px; color: var(--tekst); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kant-raekke .kant-status { margin: 0; }
+.canvas-midte {
+  flex: 1; min-width: 0; overflow-y: auto; padding: 16px 28px;
+  /* Hoejden det flade billede maa fylde, saa knapperne kan ses under det. */
+  --kant-hoejde: calc(100vh - 300px);
+}
+.canvas-midte-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.canvas-midte-top h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.kant-visning { display: flex; gap: 2px; }
+.kant-vis.stor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+.kant-vis.stor.vis-begge { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.kant-vis.stor .kant-hel { max-width: none; }
+.canvas-fane-tom { padding: 24px; }
+@media (max-width: 1200px) {
+  .kant-vis.stor.vis-begge { grid-template-columns: minmax(0, 1fr); }
+}
+/* 4 Print: kun en linje med et link til fanen. */
+.kant-linje {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px;
+  border: 1px solid var(--kant); border-radius: var(--radius); padding: 8px 14px; margin: 0 0 12px;
+  background: var(--bg-panel);
+}
+.kant-linje button.link, .kant-panel button.link, .canvas-fil button.link, .kant-advarsel button.link {
+  background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font-size: 12px; text-decoration: underline;
+}
+.kant-filtre button.aktiv, .kant-visning button.aktiv { background: var(--accent); border-color: var(--accent); color: #fff; }
