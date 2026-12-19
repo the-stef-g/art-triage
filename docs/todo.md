@@ -20,12 +20,18 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
    - "5 edges to review" med knappen **Review**, som åbner den første. A, R og pilene virker som nu.
    - "All canvas edges are done."
    - Mappelinjen (*Choose …*, *Show in Finder*) og de fire statustal flyttes ind under en lukket **Details**.
-3. **Kategorien kan vælges, hvor den bruges.** Et værk uden kategori står ikke som *Not needed*, men som **"Is this a photograph?"** med knapperne **Yes** og **No**. Valget gemmes som værkets kategori (Photography, eller Graphic Design ved No), præcis som i 5 Product. Ved Yes gøres opgaven klar med det samme. Kun værker med en anden kategori end Photography står som *Not needed*.
-4. **Når et værk ikke får kanter, står årsagen der,** både i panelet og i loggen, fx "no print file for 1:1 yet" eller "1:1 has no canvas size in the price list". Så kan Burnt-fejlen ses og rettes.
-5. README opdateres.
+3. **Appen sætter selv Photography, når værket tydeligt er et fotografi** (Stef: "Kan appen ikke selv sætte værket til fotografi, hvis der er EXIF-data fra et kamera? Eller hvis originalen er i raw-format?"). Det gælder kun værker uden kategori, så et valg, Stef selv har truffet, overskrives aldrig. Tegnene er:
+   - en af værkets filer (originalen i `Original` eller en anden version) er en raw-fil, altså en af `RAW_EXTS` i `electron/lib/util.mjs` (.dng, .cr2, .cr3, .nef, .arw osv.), eller
+   - originalen har kameradata i EXIF, nemlig Make eller Model, fx "Canon" og "Canon EOS R5" eller "Apple" og "iPhone 15 Pro". Det læses med den EXIF-læser, appen har i forvejen (`electron/lib/exif.mjs`). Software-feltet alene (Photoshop, Affinity) tæller ikke.
+
+   Det sker ved åbning for alle værker uden kategori og for hvert nyt værk. Det skrives i loggen med grunden, fx "Burnt: Photography (raw original Burnt.CR2)". I panelet står "Photography, set from the camera data", så Stef kan se hvorfor og ændre det i 5 Product. Seriereglen gælder stadig: værker i en serie uden kategori får seriens.
+4. **Kategorien kan vælges, hvor den bruges.** Et værk uden kategori og uden kamerategn står ikke som *Not needed*, men som **"Is this a photograph?"** med knapperne **Yes** og **No**. Valget gemmes som værkets kategori (Photography, eller Graphic Design ved No), præcis som i 5 Product. Ved Yes gøres opgaven klar med det samme. Kun værker med en anden kategori end Photography står som *Not needed*.
+5. **Når et værk ikke får kanter, står årsagen der,** både i panelet og i loggen, fx "no print file for 1:1 yet" eller "1:1 has no canvas size in the price list". Så kan Burnt-fejlen ses og rettes.
+6. README opdateres.
 
 **Test.**
-- Vitest: et værk uden kategori får status *ask* og ikke *notNeeded*. Når kategorien sættes til Photography, skrives jobbet af sig selv uden kald til *forbered*. Et værk med en anden kategori er *notNeeded*. Når et værk ikke kan forberedes, angives årsagen.
+- Vitest: et værk uden kategori med en .CR2-original, og et med Make/Model i EXIF, får Photography af sig selv. Et værk, der allerede har Graphic Design, beholder det, selv med en raw-original. Et PNG uden kameradata (kun Software) får ingen kategori.
+- Vitest: et værk uden kategori og uden kamerategn får status *ask* og ikke *notNeeded*. Når kategorien sættes til Photography, skrives jobbet af sig selv uden kald til *forbered*. Et værk med en anden kategori er *notNeeded*. Når et værk ikke kan forberedes, angives årsagen.
 - Smoke (smoke:crop): boksen viser én linje og ingen *Prepare*, *Check folder* eller *Copy ready list*. "Is this a photograph?" → Yes gør værket klar til Firefly. *Review* åbner den første til godkendelse.
 - Stef: Burnt viser enten "waiting for Firefly" eller årsagen til, at den ikke kan forberedes.
 
