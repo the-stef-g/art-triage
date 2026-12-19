@@ -34,6 +34,22 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 **Testplan.** smoke:crop: efter R på den sidste i *Needs review* er `.canvas-midte` uden `h2` og uden preview (`.kant-hel`, `.laerred-scene`), med *All canvas edges reviewed*; *Approved* viser 1:1 igen; et tomt filter (*Missing 0*) viser *None here*.
 
+### Fjern formatknapperne i Print og i canvas-linjerne
+
+**Stef:** "Jeg sender kun én fil til Gigapixel ad gangen. Gigapixel er træls med flere filer ad gangen, så jeg bruger ikke knapperne alligevel." — "Fjern knapperne."
+
+**Diagnose.** Knapperne til at sende flere på én gang:
+- I højre kolonne i Print står fem knapper, 1:1, 3:2, 2:1, 2:3 og 1:2 med et tal i en boble, over *Enlarge in Gigapixel* (`formatAntal` og `onVaelgFormat` fra `App.jsx` til `Inspector.jsx`). De markerer alle beskæringer i et format.
+- Over canvas-linjerne (*Canvas edges for Gigapixel*, `KantGigaLinjer` i `CanvasKanter.jsx`) står de samme formatknapper, og *Enlarge in Gigapixel (N)* sender alle der mangler, når intet er markeret.
+
+**Løsning.**
+- Formatknapperne fjernes begge steder, med `formatAntal`/`onVaelgFormat` og deres CSS.
+- *Enlarge in Gigapixel* i Print sender den beskæring der er valgt (som nu med én markeret). I canvas-linjerne sender knappen den valgte linje og hedder bare *Enlarge in Gigapixel*; uden en valgt linje er den grå. Den sender aldrig alle.
+- Cmd- og Skift-klik i listen bliver som nu (det bruges også til andet end Gigapixel), men Gigapixel-knapperne tager kun den aktive linje.
+- README: afsnittet om formatknapperne og om at sende flere til Gigapixel med samme indstilling fjernes.
+
+**Testplan.** smoke:crop: ingen `.gigapixel-formater`/formatknapper i højre kolonne i Print og ingen i `.kant-giga-top`; *Enlarge in Gigapixel* i canvas-delen er grå uden valgt linje og aktiv, når linjen er valgt.
+
 ### For store forstørrelser: tjek alle bagud, også værker i shoppen
 
 **Stef:** "Det med opløsningen må gerne tjekke baglæns. For efter at 120 x 120 røg ud, så er alle 1:1 forstørret mere end der er brug. Det kommer selvfølgelig til at tage noget tid at køre dem igen, men det sparer plads på harddisken, så det okay."
