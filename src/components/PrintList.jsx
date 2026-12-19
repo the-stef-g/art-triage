@@ -12,7 +12,7 @@ const str = (bytes) => (bytes ? <span className="stoerrelse">{formatBytes(bytes)
 // forstoerre til, hvor stor forstoerrelsen er, og om printfilen er lavet.
 // Saa kan det ses med det samme, hvad der mangler. Markeringen virker som i
 // grid'et: klik, Cmd+klik og Skift+klik.
-export default function PrintList({ rows, selected, active, setSelected, setActive, ankerRef, thumbRev, dataRev, foer = null }) {
+export default function PrintList({ rows, selected, active, setSelected, setActive, ankerRef, thumbRev, dataRev, foer = null, efter = null }) {
   const [maal, setMaal] = useState({});
   // Den lange side af det stoerste print i hvert format, fra prislisten.
   const [langsider, setLangsider] = useState({});
@@ -89,6 +89,7 @@ export default function PrintList({ rows, selected, active, setSelected, setActi
               <span className="navn-linje">
                 {fileName(r.rel_path)}
                 <span className="badge beskaering">{r.crop}</span>
+                {r.klar_product && <span className="badge klar-product" title="All crops have print files: the work is in Product">✓ Product</span>}
               </span>
               {r.foraeldet && <span className="foraeldet-tekst">{foraeldetTekster(r.foraeldet)[0]}</span>}
             </span>
@@ -106,6 +107,7 @@ export default function PrintList({ rows, selected, active, setSelected, setActi
           </div>
         );
       })}
+      {efter}
     </div>
   );
 }

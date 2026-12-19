@@ -350,6 +350,16 @@ export class Catalog extends EventEmitter {
     if (!vaerkKolonner.includes('kamera')) {
       this.db.exec('ALTER TABLE works ADD COLUMN kamera TEXT');
     }
+    // Canvas-masteren: hvilken printmaster (forsiden) og hvilken fil kanterne
+    // (den udvidede fil, eller den forstoerret i Gigapixel) den er lavet af,
+    // saa den kan laves om, naar en af dem bliver ny.
+    const kantKolonner = this.db.all('PRAGMA table_info(canvas_kanter)').map((c) => c.name);
+    for (const [navn, type] of [
+      ['master_kilde', 'TEXT'], ['kant_kilde', 'TEXT'], ['kant_kilde_mtime', 'INTEGER'],
+      ['kant_forstoerret', 'INTEGER'], ['kant_dpi', 'INTEGER'], ['front_dpi', 'INTEGER'],
+    ]) {
+      if (!kantKolonner.includes(navn)) this.db.exec(`ALTER TABLE canvas_kanter ADD COLUMN ${navn} ${type}`);
+    }
     // Keywords er altid med smaa bogstaver. Ord fra foer med store bliver
     // smaa; findes ordet allerede med smaa paa samme fil, bliver de ét.
     this._smaaKeywords();
@@ -1087,7 +1097,9 @@ export class Catalog extends EventEmitter {
     // Fase 4: om der er en printfil, og hvor stor den er. Print files
     // skannes ikke, saa det slaas op paa disken.
     if (fase === 4) {
+      const klar = this._faerdigeTilProduct(rows);
       for (const r of ud) {
+        r.klar_product = klar.has(r.image_id);
         r.printfil = this._printfilInfo(r.rel_path);
         r.giga = Boolean(this._gigaDele(r.rel_path));
         // Kopien til Gigapixel ligger ogsaa i Edits, men er ikke stoerre.
@@ -1272,6 +1284,17 @@ export class Catalog extends EventEmitter {
   // nuvaerende master). Et unikt vaerk (Paintings, Sculptures) saelges kun
   // som original og skal kun have én beskaering, uden printfil.
   _faerdigeTilProduct(rows) {
+    const crops = this._productCrops(rows);
+    const vaerker = new Map(this.db.all('SELECT image_id, category, formater_fra FROM works').map((w) => [w.image_id, w]));
+    const faerdig = new Set();
+    for (const imageId of new Set(rows.map((r) => r.image_id))) {
+      if (!this._productGrunde(crops.get(imageId) || [], vaerker.get(imageId), imageId, true).length) faerdig.add(imageId);
+    }
+    return faerdig;
+  }
+
+  // Beskaeringerne i Master pr. vaerk, som Product kraever.
+  _productCrops(rows) {
     const crops = new Map();
     for (const r of rows) {
       if (r.rating !== 'godkendt' || !r.crop || r.crop === 'free') continue;
@@ -1279,31 +1302,60 @@ export class Catalog extends EventEmitter {
       if (!crops.has(r.image_id)) crops.set(r.image_id, []);
       crops.get(r.image_id).push(r);
     }
-    const vaerker = new Map(this.db.all('SELECT image_id, category, formater_fra FROM works').map((w) => [w.image_id, w]));
-    const faerdig = new Set();
-    for (const imageId of new Set(rows.map((r) => r.image_id))) {
-      const liste = crops.get(imageId) || [];
-      const w = vaerker.get(imageId);
-      const master = this.masterFil(imageId);
-      const frisk = (c) => !(master && master.id !== c.file_id && master.mtime > c.mtime + FORAELDET_MS);
-      if (UNIQUE_CATEGORIES.has(w?.category)) {
-        if (liste.some(frisk)) faerdig.add(imageId);
-        continue;
+    return crops;
+  }
+
+  // Hvorfor et vaerk ikke er i Product endnu: én linje pr. grund. Tom liste:
+  // det er klar. foerste: stop ved den foerste grund (filteret).
+  _productGrunde(liste, w, imageId, foerste = false) {
+    const grunde = [];
+    const master = this.masterFil(imageId);
+    const frisk = (c) => !(master && master.id !== c.file_id && master.mtime > c.mtime + FORAELDET_MS);
+    if (UNIQUE_CATEGORIES.has(w?.category)) {
+      if (!liste.some(frisk)) {
+        grunde.push(liste.length
+          ? 'The crop is older than the master: crop it again (Crop)'
+          : 'It is a unique work and needs one crop (Crop)');
       }
-      let fra = [];
-      try { fra = JSON.parse(w?.formater_fra || '[]'); } catch { fra = []; }
-      const har = new Set(liste.map((c) => c.crop));
-      if (!CROP_FORMATS.every((f) => har.has(f) || fra.includes(f))) continue;
-      const ok = liste.every((c) => {
-        if (!frisk(c)) return false;
-        const print = this._printfilInfo(c.rel_path);
-        if (!print) return false;
-        const giga = this._printDele(c.rel_path)?.forstoerrelser.reduce((m, g) => Math.max(m, g.mtime), 0) || 0;
-        return print.mtime + FORAELDET_MS >= Math.max(c.mtime, giga);
-      });
-      if (ok) faerdig.add(imageId);
+      return grunde;
     }
-    return faerdig;
+    let fra = [];
+    try { fra = JSON.parse(w?.formater_fra || '[]'); } catch { fra = []; }
+    const har = new Set(liste.map((c) => c.crop));
+    for (const f of CROP_FORMATS) {
+      if (!har.has(f) && !fra.includes(f)) {
+        grunde.push(`${f} is neither cropped nor turned off (Crop)`);
+        if (foerste) return grunde;
+      }
+    }
+    const sorteret = [...liste].sort((a, b) => CROP_FORMATS.indexOf(a.crop) - CROP_FORMATS.indexOf(b.crop));
+    for (const c of sorteret) {
+      if (!frisk(c)) {
+        grunde.push(`The ${c.crop} crop is older than the master: crop it again (Crop)`);
+      } else {
+        const print = this._printfilInfo(c.rel_path);
+        if (!print) {
+          grunde.push(`${c.crop} has no print file yet`);
+        } else {
+          const nyeste = (this._printDele(c.rel_path)?.forstoerrelser || []).reduce((m, g) => (!m || g.mtime > m.mtime ? g : m), null);
+          if (nyeste && print.mtime + FORAELDET_MS < nyeste.mtime) {
+            grunde.push(`The ${c.crop} print file is older than ${posix.basename(nyeste.rel_path)}: make the print file again`);
+          } else if (print.mtime + FORAELDET_MS < c.mtime) {
+            grunde.push(`The ${c.crop} print file is older than the crop: make the print file again`);
+          }
+        }
+      }
+      if (foerste && grunde.length) return grunde;
+    }
+    return grunde;
+  }
+
+  // Til panelet i Print: hvad der mangler, foer vaerket kommer i Product.
+  hvorforIkkeProduct(imageId) {
+    const rows = this.listVersions({ kunGodkendte: true }).filter((r) => r.image_id === imageId);
+    const w = this.db.get('SELECT image_id, category, formater_fra, woo_status FROM works WHERE image_id = ?', imageId);
+    const grunde = this._productGrunde(this._productCrops(rows).get(imageId) || [], w, imageId);
+    return { klar: grunde.length === 0, iShoppen: w?.woo_status === 'publish', grunde };
   }
 
   _filtrerFase(rows, fase) {

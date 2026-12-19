@@ -596,10 +596,15 @@ try {
   await page.waitForSelector('.sidebar button.update-alle', { state: 'detached', timeout: 10000 });
   await page.locator('.fase', { hasText: 'Sort' }).click();
 
-  // Cmd+6 gaar til 6 Shop, ogsaa fra et tekstfelt, og Cmd+1 tilbage.
+  // Cmd+7 gaar til Shop, ogsaa fra et tekstfelt, Cmd+4 til Canvas, Cmd+5
+  // til Print og Cmd+1 tilbage.
   await page.locator('input[type="search"], .soeg input, input').first().focus();
-  await page.keyboard.press('Control+6');
+  await page.keyboard.press('Control+7');
   await page.waitForSelector('.fase.aktiv:has-text("Shop")', { timeout: 5000 });
+  await page.keyboard.press('Control+4');
+  await page.waitForSelector('.fase.canvas-fane.aktiv', { timeout: 5000 });
+  await page.keyboard.press('Control+5');
+  await page.waitForSelector('.fase.aktiv:has-text("Print")', { timeout: 5000 });
   await page.keyboard.press('Control+1');
   await page.waitForSelector('.fase.aktiv:has-text("Sort")', { timeout: 5000 });
 

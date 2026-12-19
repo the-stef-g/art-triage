@@ -165,7 +165,7 @@ function KantDetaljer({ data }) {
   );
 }
 
-// 4 Print: kun en linje, og et link til fanen Canvas.
+// Print: kun en linje, og et link til fanen Canvas.
 export function KantLinje() {
   const data = useKanter();
   if (!data) return null;
@@ -184,7 +184,107 @@ export function KantLinje() {
   );
 }
 
-// Et vaerks panel i 4 Print: status og et link til beskaeringen i Canvas.
+// Kanterne gennem Gigapixel. Kanterne til en canvas-master er Firefly-
+// udvidelsen af beskaeringen i 2560 px; Gigapixel forstoerrer dem, saa
+// kanterne faar samme oploesning som forsiden. Appen laver canvas-masteren
+// om af sig selv, naar den forstoerrede fil ligger i mappen.
+export const kantGigaTekst = (g) => {
+  if (!g) return null;
+  const cm = g.maal?.cm ? ` at ${g.maal.cm.bredde} × ${g.maal.cm.hoejde} cm` : '';
+  return g.forstoerret
+    ? `Edges enlarged in Gigapixel (${g.kantDpi ?? '?'} DPI${cm})`
+    : `Edges not enlarged in Gigapixel (${g.kantDpi ?? '?'} DPI${cm}; the front has ${g.frontDpi ?? '?'})`;
+};
+
+export async function sendKanterTilGigapixel(items, onError) {
+  try {
+    return await invoke('kanter:gigapixel', { items: items.map((x) => ({ imageId: x.imageId, format: x.format })) });
+  } catch (err) {
+    onError?.(err);
+    return null;
+  }
+}
+
+// Print: de godkendte kanter der skal gennem Gigapixel (i alle faser, ogsaa
+// vaerker der allerede er i shoppen), og de forstoerrede for vaerkerne i
+// listen. Egen markering: klik, Cmd+klik.
+export function KantGigaLinjer({ rows = [], onError = null }) {
+  const data = useKanter();
+  const [valgt, setValgt] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const iListen = new Set(rows.map((r) => r.image_id));
+  const linjer = (data?.liste || []).filter((x) => x.status === 'approved' && x.gigapixel
+    && (!x.gigapixel.forstoerret || iListen.has(x.imageId)));
+  if (!linjer.length) return null;
+  const noegle = (x) => `${x.imageId}|${x.format}`;
+  const valgte = linjer.filter((x) => valgt.includes(noegle(x)));
+  const mangler = linjer.filter((x) => !x.gigapixel.forstoerret);
+  const klik = (x, e) => {
+    const k = noegle(x);
+    if (e.metaKey || e.ctrlKey) setValgt((v) => (v.includes(k) ? v.filter((y) => y !== k) : [...v, k]));
+    else setValgt([k]);
+  };
+  const formater = [...new Set(mangler.map((x) => x.format))];
+  const send = async (items) => {
+    if (!items.length || busy) return;
+    setBusy(true);
+    await sendKanterTilGigapixel(items, onError);
+    setBusy(false);
+  };
+  return (
+    <div className="kant-giga">
+      <div className="kant-giga-top">
+        <strong>Canvas edges for Gigapixel</strong>
+        <span className="tom">
+          {mangler.length ? `${mangler.length} not enlarged yet. Gigapixel saves next to them and the app makes the canvas master again.` : 'All enlarged.'}
+        </span>
+        <span className="kant-giga-knapper">
+          {formater.map((f) => (
+            <button key={f} className="lille" onClick={() => setValgt(mangler.filter((x) => x.format === f).map(noegle))}>{f}</button>
+          ))}
+          <button
+            className="primaer lille"
+            disabled={busy || !(valgte.length ? valgte : mangler).length}
+            onClick={() => send(valgte.length ? valgte : mangler)}
+            title="Open the edges in Topaz Gigapixel. The target width is copied."
+          >
+            {busy ? 'Opening …' : `Enlarge in Gigapixel (${(valgte.length ? valgte : mangler).length})`}
+          </button>
+        </span>
+      </div>
+      {linjer.map((x) => {
+        const g = x.gigapixel;
+        const exp = x.input && x.kant ? { bredde: x.input.bredde + 2 * x.kant, hoejde: x.input.hoejde + 2 * x.kant } : null;
+        return (
+          <div
+            key={noegle(x)}
+            role="row"
+            className={`print-linje kant-giga-linje ${valgt.includes(noegle(x)) ? 'valgt' : ''}`}
+            onClick={(e) => klik(x, e)}
+          >
+            <img src={thumbUrl(x.thumb.fileId, x.thumb.mtime, 512, x.thumb.rotation)} alt="" draggable={false} />
+            <span className="navn">
+              <span className="navn-linje">
+                {x.navn} canvas
+                <span className="badge beskaering">{x.format}</span>
+              </span>
+            </span>
+            <span className="tal">{exp ? `${exp.bredde} × ${exp.hoejde}` : '–'}</span>
+            <span className="tal">{g.maal ? `${g.maal.bredde} × ${g.maal.hoejde}` : '–'}</span>
+            <span className={`tal ${g.forstoerret ? 'ok' : 'mangler'}`}>
+              {g.forstoerret ? `✓ ${g.kantDpi ?? ''} DPI` : g.sendt ? 'Not yet' : 'Not sent'}
+            </span>
+            <span className={x.canvasMaster ? 'ok' : 'mangler'}>
+              {x.canvasMaster ? `✓ ${x.canvasMaster.split(/[\\/]/).pop()}` : '○'}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// Et vaerks panel i Print: status og et link til beskaeringen i Canvas.
 export function KantKort({ row }) {
   const data = useKanter();
   if (!data || !row) return null;
@@ -529,7 +629,7 @@ export function CanvasKantPanel({
         <p className="kant-status kant-status-ask">
           <strong>Is this a photograph?</strong> <FotoSpoergsmaal imageId={st.imageId} onError={onError} />
         </p>
-        <p className="tom">Only photographs get canvas edges. The answer is saved as the work&apos;s category, as in 5 Product.</p>
+        <p className="tom">Only photographs get canvas edges. The answer is saved as the work&apos;s category, as in Product.</p>
       </div>
     );
   }
@@ -631,6 +731,18 @@ export function CanvasKantPanel({
       {st.status === 'approved' && (
         <>
           <p className="tom">{st.canvasMaster ? `${st.canvasMaster.split(/[\\/]/).pop()} in Print files. Only for print, never sent to the shop.` : 'The canvas master is missing.'}</p>
+          {st.gigapixel && (
+            <p className={st.gigapixel.forstoerret ? 'tom kant-giga-status' : 'kant-advarsel kant-giga-status'}>
+              {st.gigapixel.forstoerret ? '✓ ' : '⚠︎ '}{kantGigaTekst(st.gigapixel)}
+              {st.gigapixel.frontKilde ? ` · Front: ${st.gigapixel.frontKilde}` : ''}
+              {!st.gigapixel.forstoerret && (
+                <>
+                  {' '}
+                  <button className="link" disabled={busy} onClick={() => sendKanterTilGigapixel([st], onError)}>Enlarge in Gigapixel</button>
+                </>
+              )}
+            </p>
+          )}
           {eksport}
         </>
       )}

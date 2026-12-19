@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FASER, FASEFARVE, CANVAS_FARVE } from '../faser';
+import { FANER, FASEFARVE, CANVAS_FARVE, genvejFor } from '../faser';
 import { useKanter } from './CanvasKanter';
 
 // Handlingerne paa det markerede, med den tast der goer det samme. Foer
@@ -86,32 +86,35 @@ export default function Toolbar({
     <header className="toolbar">
       <div className="titel">Stef G Art{version && <span className="app-version">{version}</span>}</div>
       <nav className="faser">
-        {FASER.map(([nr, navn]) => (
+        {FANER.map(([nr, navn]) => (nr === 'canvas' ? (
+          // Canvas er ikke en fase: vaerkerne flytter ikke.
+          <button
+            key="canvas"
+            className={canvasAktiv ? 'fase canvas-fane aktiv' : 'fase canvas-fane'}
+            onClick={() => onCanvas?.()}
+            title={`Canvas edges: review the AI edges of the photographs, large (Cmd+${genvejFor('canvas')})`}
+            style={{ '--fasefarve': CANVAS_FARVE }}
+          >
+            <span className="fase-nr">⌘{genvejFor('canvas')}</span>
+            Canvas
+            {tilReview > 0 && <span className="antal" title={`${tilReview} canvas edge${tilReview === 1 ? '' : 's'} to review`}>{tilReview}</span>}
+          </button>
+        ) : (
           <button
             key={nr}
             className={filter.fase === nr && !canvasAktiv ? 'fase aktiv' : 'fase'}
             onClick={() => act.setFase(nr)}
-            title={`${navn} (Cmd+${nr})`}
+            title={`${navn} (Cmd+${genvejFor(nr)})`}
             style={{ '--fasefarve': FASEFARVE[nr] }}
           >
-            <span className="fase-nr">⌘{nr}</span>
+            <span className="fase-nr">⌘{genvejFor(nr)}</span>
             {navn}
             {faseTal && faseTal[nr] > 0 && <span className="antal">{faseTal[nr]}</span>}
             {nr === 6 && aendrede > 0 && (
               <span className="antal aendret" title={`${aendrede} work${aendrede === 1 ? '' : 's'} changed since last sent to the shop`}>● {aendrede}</span>
             )}
           </button>
-        ))}
-        {/* Canvas er ikke en fase: intet tal, og vaerkerne flytter ikke. */}
-        <button
-          className={canvasAktiv ? 'fase canvas-fane aktiv' : 'fase canvas-fane'}
-          onClick={() => onCanvas?.()}
-          title="Canvas edges: review the AI edges of the photographs, large"
-          style={{ '--fasefarve': CANVAS_FARVE }}
-        >
-          Canvas
-          {tilReview > 0 && <span className="antal" title={`${tilReview} canvas edge${tilReview === 1 ? '' : 's'} to review`}>{tilReview}</span>}
-        </button>
+        )))}
       </nav>
       <div className="soegefelt">
         <input

@@ -139,18 +139,46 @@ describe('fasen foelger af mapperne', () => {
     catalog.sync();
     const imageId = raekke('Approved/y/Masters/y.tif').image_id;
     db.run('INSERT OR IGNORE INTO works(image_id, updated_at) VALUES(?, 0)', imageId);
+    const grunde = () => catalog.hvorforIkkeProduct(imageId).grunde;
+    expect(grunde()).toEqual([
+      '3:2 is neither cropped nor turned off (Crop)',
+      '2:1 is neither cropped nor turned off (Crop)',
+      '1:2 is neither cropped nor turned off (Crop)',
+      '1:1 has no print file yet',
+      '2:3 has no print file yet',
+    ]);
     db.run('UPDATE works SET formater_fra=? WHERE image_id=?', JSON.stringify(['3:2', '2:1', '1:2']), imageId);
     expect(fase(5)).toEqual([]); // ingen printfiler endnu
     skriv('Approved/y/Print files/y 2-3.jpg', 'p');
     expect(fase(5)).toEqual([]); // 1:1 mangler sin
+    expect(grunde()).toEqual(['1:1 has no print file yet']);
     skriv('Approved/y/Print files/y 1-1.jpg', 'p1');
     expect(fase(5)).toEqual(['Approved/y/Masters/y.tif']);
+    expect(catalog.hvorforIkkeProduct(imageId)).toEqual({ klar: true, iShoppen: false, grunde: [] });
+    expect(catalog.listVersions({ fase: 4 }).every((r) => r.klar_product)).toBe(true);
     // En printfil der er aeldre end sin forstoerrelse, er foraeldet.
     skriv('Approved/y/Edits/y 1-1-giga.tif', 'g');
     const gammel = new Date(Date.now() - 60_000);
     utimesSync(join(root, 'Approved/y/Print files/y 1-1.jpg'), gammel, gammel);
     catalog.sync();
     expect(fase(5)).toEqual([]);
+    expect(grunde()).toEqual(['The 1:1 print file is older than y 1-1-giga.tif: make the print file again']);
+    // Aeldre end beskaeringen.
+    utimesSync(join(root, 'Approved/y/Edits/y 1-1-giga.tif'), new Date(Date.now() - 180_000), new Date(Date.now() - 180_000));
+    utimesSync(join(root, 'Approved/y/Print files/y 1-1.jpg'), new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
+    catalog.sync();
+    expect(grunde()).toEqual(['The 1:1 print file is older than the crop: make the print file again']);
+    // En ny master: beskaeringerne er foraeldede.
+    const senere = new Date(Date.now() + 60_000);
+    utimesSync(join(root, 'Approved/y/Masters/y.tif'), senere, senere);
+    catalog.sync();
+    expect(grunde()).toEqual([
+      'The 1:1 crop is older than the master: crop it again (Crop)',
+      'The 2:3 crop is older than the master: crop it again (Crop)',
+    ]);
+    const nu = new Date();
+    utimesSync(join(root, 'Approved/y/Masters/y.tif'), nu, nu);
+    catalog.sync();
     // Et unikt vaerk (Paintings) skal kun have sin beskaering.
     db.run("UPDATE works SET category='Paintings' WHERE image_id=?", imageId);
     expect(fase(5)).toEqual(['Approved/y/Masters/y.tif']);

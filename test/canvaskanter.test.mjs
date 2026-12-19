@@ -10,6 +10,7 @@ import { Catalog } from '../electron/lib/catalog.mjs';
 import { Works } from '../electron/lib/works.mjs';
 import {
   CanvasKanter, kantPx, mindsteCanvasCm, canvasStoerrelser, inputKant, formatX, filnavne, KANT_CM, eksporterCanvas, eksporterUdenKant, MAPPENAVN,
+  kantGigaMaal, kantGigaFiler,
 } from '../electron/lib/canvasKanter.mjs';
 import { naesteTilGodkendelse } from '../src/kantNav.js';
 import { PRISLISTE } from '../electron/lib/prisliste.mjs';
@@ -98,7 +99,7 @@ describe('kantbredden', () => {
     // Et regnestykke der gaar op, rundes ikke et px op.
     expect(kantPx(1500, { bredde: 30, hoejde: 30 }, 4)).toBe(200);
     expect(formatX('3:2')).toBe('3x2');
-    expect(filnavne('Wet Red', '3:2')).toEqual({ input: 'Wet Red 3x2 input.jpg', expanded: 'Wet Red 3x2 expanded.png' });
+    expect(filnavne('Wet Red', '3:2')).toEqual({ input: 'Wet Red 3x2 input.jpg', expanded: 'Wet Red 3x2 expanded.png', canvasGiga: 'Wet Red 3x2 canvas-giga.png' });
   });
 });
 
@@ -194,6 +195,107 @@ describe('fra input til canvas-master', () => {
     const forside = await sharp(res.fil).extract({ left: res.kantX, top: res.kantY, width: 600, height: 400 }).removeAlpha().raw().toBuffer();
     const orig = await sharp(giga).removeAlpha().raw().toBuffer();
     expect(Buffer.compare(forside, orig)).toBe(0);
+  });
+});
+
+describe('kanterne gennem Gigapixel', () => {
+  // Gammel nok til at blive brugt (STILLE_MS).
+  const gammel = (fil) => { const t = new Date(Date.now() - 60_000); utimesSync(fil, t, t); };
+
+  it('maalet til Gigapixel giver forsiden 300 DPI ved det stoerste lærred', () => {
+    // 2:3: stoerst 100 x 150 cm; forsiden 1707 x 2560 med 228 px kant.
+    const m = kantGigaMaal('2:3', { bredde: 1707, hoejde: 2560 }, 228);
+    const f = Math.max((100 / 2.54) * 300 / 1707, (150 / 2.54) * 300 / 2560);
+    expect(m.bredde).toBe(Math.round((1707 + 456) * f));
+    expect(m.hoejde).toBe(Math.round((2560 + 456) * f));
+    expect(m.cm).toEqual({ bredde: 100, hoejde: 150 });
+  });
+
+  it('godkendte kanter er ikke forstoerret; en Gigapixel-fil laver canvas-masteren om', async () => {
+    await kanter.forbered();
+    let st = kanter.oversigt().liste[0];
+    await udvid(st);
+    await kanter.tjek();
+    const res = await kanter.godkend(st.imageId, '3:2');
+    expect(res.forstoerret).toBe(false);
+    st = kanter.oversigt().liste[0];
+    expect(st.gigapixel.forstoerret).toBe(false);
+    expect(st.gigapixel.sendt).toBe(false);
+    expect(st.gigapixel.kantKilde).toBe('Wet Red 3x2 expanded.png');
+    expect(st.gigapixel.kantDpi).toBeLessThanOrEqual(st.gigapixel.frontDpi);
+    // Intet nyt: intet laves.
+    expect((await kanter.opdaterMastre()).lavet).toEqual([]);
+
+    // Til Gigapixel: en kopi i vaerkets mappe, ikke i biblioteket.
+    const [ud] = await kanter.tilGigapixel([{ imageId: st.imageId, format: '3:2' }]);
+    expect(ud.fil).toBe(join(mappe, 'Wet Red', 'Wet Red 3x2 canvas-giga.png'));
+    expect(ud.maal.bredde).toBeGreaterThan(3000);
+    // Sendt igen foer den er forstoerret: samme kopi.
+    const [igen] = await kanter.tilGigapixel([{ imageId: st.imageId, format: '3:2' }]);
+    expect(igen.fil).toBe(ud.fil);
+    expect(kanter.oversigt().liste[0].gigapixel.sendt).toBe(true);
+    // En kopi der ikke er forstoerret, bruges ikke.
+    gammel(ud.fil);
+    expect((await kanter.opdaterMastre()).lavet).toEqual([]);
+    catalog.sync();
+    expect(alle().some((r) => r.rel_path.includes('canvas-giga'))).toBe(false);
+
+    // Gigapixel gemmer ved siden af, fire gange stoerre.
+    const m = await sharp(ud.fil).metadata();
+    const gp = join(mappe, 'Wet Red', 'Wet Red 3x2 canvas-giga-gigapixel-4x.png');
+    await sharp(ud.fil).resize(m.width * 4, m.height * 4).png().toFile(gp);
+    // Lige gemt: den ventes paa.
+    const vent = await kanter.opdaterMastre();
+    expect(vent.lavet).toEqual([]);
+    expect(vent.venter).toBe(true);
+    gammel(gp);
+    const op = await kanter.opdaterMastre();
+    expect(op.lavet.map((x) => x.kilde)).toEqual(['Wet Red 3x2 canvas-giga-gigapixel-4x.png']);
+    st = kanter.oversigt().liste[0];
+    expect(st.status).toBe('approved');
+    expect(st.gigapixel.forstoerret).toBe(true);
+    expect(st.gigapixel.kantDpi).toBe(st.gigapixel.frontDpi);
+    // Forsiden er stadig printmasteren, pixel for pixel.
+    const cm = await sharp(res.fil).metadata();
+    expect(cm.width).toBe(300 + 2 * res.kantX);
+    const forside = await sharp(res.fil).keepIccProfile().extract({ left: res.kantX, top: res.kantY, width: 300, height: 200 })
+      .removeAlpha().raw({ depth: 'ushort' }).toBuffer();
+    const orig = await sharp(join(root, 'Approved', 'Wet Red', 'Masters', 'Wet Red 3-2.tif')).keepIccProfile()
+      .removeAlpha().raw({ depth: 'ushort' }).toBuffer();
+    expect(Buffer.compare(forside, orig)).toBe(0);
+    expect((await kanter.opdaterMastre()).lavet).toEqual([]);
+
+    // En stoerre -giga af beskaeringen: canvas-masteren laves om i den nye stoerrelse.
+    const giga = join(root, 'Approved', 'Wet Red', 'Edits', 'Wet Red 3-2-giga.tif');
+    mkdirSync(join(giga, '..'), { recursive: true });
+    await sharp({ create: { width: 600, height: 400, channels: 3, background: { r: 10, g: 120, b: 200 } } }).tiff().toFile(giga);
+    catalog.sync();
+    const op2 = await kanter.opdaterMastre();
+    expect(op2.lavet).toHaveLength(1);
+    const cm2 = await sharp(res.fil).metadata();
+    expect(cm2.width).toBeGreaterThan(600);
+    expect(kanter.oversigt().liste[0].gigapixel.frontKilde).toBe('Wet Red 3-2-giga.tif');
+
+    // Reject: Gigapixel-filerne gaar ogsaa til rejected/.
+    kanter.afvis(st.imageId, '3:2');
+    expect(kantGigaFiler(join(mappe, 'Wet Red'), 'Wet Red', '3:2')).toEqual([]);
+  });
+
+  it('kanter godkendt foer 0.89.0 laves ikke om, saa laenge printmasteren er den samme', async () => {
+    await kanter.forbered();
+    const st = kanter.oversigt().liste[0];
+    await udvid(st);
+    await kanter.tjek();
+    const res = await kanter.godkend(st.imageId, '3:2');
+    // Som foer 0.89.0: kun master_kilde_mtime er gemt.
+    db.run('UPDATE canvas_kanter SET master_kilde=NULL, kant_kilde=NULL, kant_kilde_mtime=NULL, kant_dpi=NULL, front_dpi=NULL');
+    const foer = existsSync(res.fil) && (await sharp(res.fil).metadata()).width;
+    expect((await kanter.opdaterMastre()).lavet).toEqual([]);
+    const g = kanter.oversigt().liste[0].gigapixel;
+    expect(g.kantKilde).toBe('Wet Red 3x2 expanded.png');
+    expect(g.forstoerret).toBe(false);
+    expect(g.kantDpi).toBeGreaterThan(0);
+    expect((await sharp(res.fil).metadata()).width).toBe(foer);
   });
 });
 

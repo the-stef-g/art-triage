@@ -13,10 +13,10 @@ import MasterDialog from './components/MasterDialog';
 import SletEditDialog from './components/SletEditDialog';
 import CropStrip from './components/CropStrip';
 import PrintList from './components/PrintList';
-import { CanvasFane, KantLinje } from './components/CanvasKanter';
+import { CanvasFane, KantGigaLinjer, KantLinje } from './components/CanvasKanter';
 import { AABN_CANVAS } from './canvasFane';
 import { PreviewOverlay, NameModal } from './components/Overlay';
-import { FASEFARVE, CANVAS_FARVE } from './faser';
+import { FASEFARVE, CANVAS_FARVE, faneForGenvej } from './faser';
 import { formatBytes, erEditFil } from './util';
 
 // Hvor laenge en besked staar i bundlinjen.
@@ -795,12 +795,17 @@ export default function App() {
         setShowPreview(false);
         return;
       }
-      // Cmd+1 til Cmd+6 skifter fase, ogsaa inde i et tekstfelt. Feltet
-      // forlades foerst, saa det der er skrevet, bliver gemt.
-      if ((e.metaKey || e.ctrlKey) && /^[1-6]$/.test(e.key)) {
+      // Cmd+1 til Cmd+7 skifter fane, ogsaa inde i et tekstfelt. Feltet
+      // forlades foerst, saa det der er skrevet, bliver gemt. Cmd+4 er
+      // Canvas, som ikke er en fase; Print, Product og Shop er Cmd+5 til 7.
+      if ((e.metaKey || e.ctrlKey) && /^[1-7]$/.test(e.key)) {
         e.preventDefault();
         if (iFelt) document.activeElement?.blur();
-        act.setFase(Number(e.key));
+        const fane = faneForGenvej(Number(e.key));
+        if (fane === 'canvas') {
+          setShowPreview(false);
+          setCanvasFane(true);
+        } else if (fane != null) act.setFase(fane);
         return;
       }
       if (iFelt) return;
@@ -1026,6 +1031,7 @@ export default function App() {
               thumbRev={thumbRev}
               dataRev={dataRev}
               foer={<KantLinje />}
+              efter={<KantGigaLinjer rows={rows} onError={visFejl} />}
             />
           ) : (
           <Grid
@@ -1168,11 +1174,11 @@ export default function App() {
         <SletCropDialog
           slet={stripSlet}
           onCancel={() => setStripSlet(null)}
-          onOk={async () => {
+          onOk={async ({ slaaFra = false } = {}) => {
             const { c, filer } = stripSlet;
             setStripSlet(null);
             try {
-              await invoke('crop:delete', { versionId: c.versionId });
+              await invoke('crop:delete', { versionId: c.versionId, slaaFra });
               visBesked(`Moved ${filer.length} file${filer.length === 1 ? '' : 's'} to the Trash`, 7000);
             } catch (err) { visFejl(err); }
           }}

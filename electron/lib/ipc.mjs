@@ -13,7 +13,7 @@ import { Catalog } from './catalog.mjs';
 import { Thumbnailer } from './thumbs.mjs';
 import { watchLibrary } from './watcher.mjs';
 import { detectEditors, openInApp, statusNavne } from './editors.mjs';
-import { EDITOR_SUFFIKS } from './util.mjs';
+import { EDITOR_SUFFIKS, beskaeringFraSti } from './util.mjs';
 import { SearchIndex, normalize } from './searchIndex.mjs';
 import { Indexer, MODEL_ID } from './indexer.mjs';
 import {
@@ -77,6 +77,9 @@ const ARBEJDE = {
   'work:writeTexts': 'writing texts with Claude',
   'work:auto': 'writing texts with Claude',
 };
+
+// En Gigapixel-fil der stadig skrives, tjekkes igen efter saa lang tid.
+const STILLE_VENT_MS = 4000;
 
 export class AppSession {
   constructor({ settings, ai, rasterizeSvg, log = () => {} }) {
@@ -327,6 +330,7 @@ export class AppSession {
           await this._fjernGammelPrintfil(res);
           const rel = res.path.slice(catalog.root.length + 1);
           this.log(`auto print: ${rel} from ${navn}`);
+          this._logKlarTilProduct(k.versionId);
           this.broadcast('besked', { tekst: `Print file made from ${navn}: ${rel.split('/').pop()} (${res.bredde} × ${res.hoejde} px)` });
           this.broadcast('changed');
         } catch (err) {
@@ -574,7 +578,7 @@ export class AppSession {
       mkdirSync(this.kanter.mappe, { recursive: true });
       const tjek = debounce(() => this._kanterAuto({ kunTjek: true }), 1500);
       this.kanterWatcher = fsWatch(this.kanter.mappe, { recursive: true, persistent: false }, (_e, navn) => {
-        if (navn && /expanded\.png$/i.test(String(navn))) tjek();
+        if (navn && (/expanded\.png$/i.test(String(navn)) || /canvas-giga/i.test(String(navn)))) tjek();
       });
       this.kanterWatcher.on('error', () => {});
     } catch (err) {
@@ -602,9 +606,17 @@ export class AppSession {
     try {
       const lavet = kunTjek ? 0 : await kanter.forbered();
       const tjekket = await kanter.tjek();
+      // Canvas-mastre laves om, naar forsiden eller kanterne er blevet nye
+      // (Gigapixel). En fil der stadig skrives, tages om lidt.
+      const mastre = await kanter.opdaterMastre();
       if (lavet) this.log(`canvas edges: ${lavet} input file${lavet === 1 ? '' : 's'} made`);
       if (tjekket) this.log(`canvas edges: ${tjekket} expanded file${tjekket === 1 ? '' : 's'} checked`);
-      if (lavet || tjekket) this.broadcast('kanter');
+      for (const m of mastre.lavet) this.log(`canvas edges: ${m.navn} made from ${m.kilde}`);
+      if (lavet || tjekket || mastre.lavet.length) this.broadcast('kanter');
+      if (mastre.venter) {
+        clearTimeout(this.kanterVentTimer);
+        this.kanterVentTimer = setTimeout(() => this._kanterAuto({ kunTjek: true }), STILLE_VENT_MS);
+      }
     } catch (err) {
       this.log(`canvas edges failed: ${String(err?.message || err).slice(0, 200)}`);
     } finally {
@@ -810,6 +822,17 @@ export class AppSession {
 
   // Printfilen var en PNG foer 0.41; naar JPEG'en er lavet, gaar den i
   // papirkurven, saa der kun er én printfil pr. beskaering.
+  // En linje i loggen, naar en printfil goer et vaerk klar til Product.
+  _logKlarTilProduct(versionId) {
+    try {
+      const catalog = this.requireCatalog();
+      const v = catalog.getVersion(versionId);
+      if (!v) return;
+      const svar = catalog.hvorforIkkeProduct(v.image_id);
+      if (svar.klar && !svar.iShoppen) this.log(`product: image ${v.image_id} is ready for Product`);
+    } catch { /* kun loggen */ }
+  }
+
   async _fjernGammelPrintfil(res) {
     if (!res?.gammel) return;
     try {
@@ -1381,6 +1404,7 @@ export class AppSession {
         const maal = catalog.printMaal(id);
         const res = await lavPrintfil(maal);
         await this._fjernGammelPrintfil(res);
+        this._logKlarTilProduct(id);
         lavet.push({
           rel: res.path.slice(catalog.root.length + 1),
           bytes: res.bytes,
@@ -1468,14 +1492,25 @@ export class AppSession {
       await this.runSync('edit slettet');
       return { rel };
     });
-    handle('crop:delete', async ({ versionId }) => {
+    // slaaFra: formatet slaas ogsaa fra for vaerket, saa Crop ikke
+    // foreslaar det igen.
+    handle('crop:delete', async ({ versionId, slaaFra = false }) => {
       const catalog = this.requireCatalog();
       const filer = catalog.cropKaede(versionId);
+      let fraTekst = '';
+      if (slaaFra) {
+        const v = catalog.getVersion(versionId);
+        const format = beskaeringFraSti(filer[0].rel);
+        if (v && format && format !== 'free') {
+          this.requireWorks().saetFormatFra(v.image_id, format, true);
+          fraTekst = `; ${format} turned off`;
+        }
+      }
       for (const f of filer) {
         const abs = catalog.abs(f.rel);
         if (existsSync(abs)) await shell.trashItem(abs);
       }
-      this.log(`crop: ${filer.map((f) => f.rel).join(', ')} to the Trash`);
+      this.log(`crop: ${filer.map((f) => f.rel).join(', ')} to the Trash${fraTekst}`);
       await this.runSync('beskaering');
       return { filer };
     });
@@ -1537,6 +1572,21 @@ export class AppSession {
       this.broadcast('kanter');
       return res;
     }));
+    // Kanterne til Gigapixel: en kopi af den udvidede fil i vaerkets mappe i
+    // Canvas edges, aabnet i Gigapixel, og bredden paa udklipsholderen.
+    handle('catalog:hvorforIkkeProduct', ({ imageId }) => this.requireCatalog().hvorforIkkeProduct(imageId));
+    handle('kanter:gigapixel', async ({ items = [] }) => {
+      const kanter = this.requireKanter();
+      const app = detectEditors(this.settings.data.customEditors).find((e) => e.label === 'Topaz Gigapixel');
+      if (!app) throw new Error('Topaz Gigapixel was not found in Applications');
+      const ud = await kanter.tilGigapixel(items);
+      if (!ud.length) return { antal: 0 };
+      if (ud[0].maal) clipboard.writeText(String(ud[0].maal.bredde));
+      for (const x of ud) this.log(`canvas edges: to Gigapixel -> ${basename(x.fil)}${x.maal ? ` (target ${x.maal.bredde} × ${x.maal.hoejde})` : ''}`);
+      await openInApp(app.appPath, ud.map((x) => x.fil));
+      this.broadcast('kanter');
+      return { antal: ud.length, bredde: ud[0].maal?.bredde ?? null };
+    });
     handle('kanter:afvis', ({ imageId, format }) => {
       this.requireKanter().afvis(imageId, format);
       this.log(`canvas edges: rejected image ${imageId} ${format}`);

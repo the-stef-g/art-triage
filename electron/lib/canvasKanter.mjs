@@ -17,6 +17,10 @@ import { homedir, tmpdir } from 'node:os';
 import { PRISLISTE } from './prisliste.mjs';
 import { PRINT_DPI } from './printfil.mjs';
 
+const mtimeAf = (fil) => {
+  try { return Math.floor(statSync(fil).mtimeMs); } catch { return null; }
+};
+
 export const KANT_CM = 4;
 export const MARGEN_CM = 0;
 export const INPUT_LANGSIDE = 2560;
@@ -92,7 +96,35 @@ export function inputKant(input, format, kantCm = KANT_CM, liste = PRISLISTE) {
 
 export function filnavne(titel, format) {
   const s = `${titel} ${formatX(format)}`;
-  return { input: `${s} input.jpg`, expanded: `${s} expanded.png` };
+  return { input: `${s} input.jpg`, expanded: `${s} expanded.png`, canvasGiga: `${s} canvas-giga.png` };
+}
+
+// Kopierne af den udvidede fil til Gigapixel i vaerkets mappe, og det
+// Gigapixel selv gemmer ved siden af ("Desert 3x2 canvas-giga-gigapixel-4x.png").
+// Nyeste foerst.
+export function kantGigaFiler(mappe, titel, format) {
+  const start = `${titel} ${formatX(format)} canvas-giga`.toLowerCase();
+  let navne = [];
+  try { navne = readdirSync(mappe); } catch { return []; }
+  return navne
+    .filter((n) => n.toLowerCase().startsWith(start) && !/\.tmp$/i.test(n) && /\.(png|tiff?|jpe?g)$/i.test(n))
+    .map((n) => ({ fil: join(mappe, n), mtime: mtimeAf(join(mappe, n)) }))
+    .filter((x) => x.mtime != null)
+    .sort((a, b) => b.mtime - a.mtime);
+}
+
+// Hvor stor den udvidede fil skal forstoerres i Gigapixel, for at forsiden
+// naar 300 DPI ved det stoerste lærred i formatet. input er forsidens
+// stoerrelse i den udvidede fil, kant kantens px pr. side.
+export function kantGigaMaal(format, input, kant, dpi = PRINT_DPI) {
+  const st = canvasStoerrelser(format);
+  if (!st.length || !input?.bredde || !input?.hoejde) return null;
+  const stoerst = st[st.length - 1];
+  const f = Math.max(((stoerst.bredde / 2.54) * dpi) / input.bredde, ((stoerst.hoejde / 2.54) * dpi) / input.hoejde);
+  return {
+    bredde: Math.round((input.bredde + 2 * kant) * f), hoejde: Math.round((input.hoejde + 2 * kant) * f),
+    gange: Math.round(f * 10) / 10, cm: stoerst,
+  };
 }
 
 export function canvasMasterNavn(base, format) {
@@ -353,9 +385,9 @@ export function tilRejected(fil, mappe) {
   return ud;
 }
 
-const mtimeAf = (fil) => {
-  try { return Math.floor(statSync(fil).mtimeMs); } catch { return null; }
-};
+
+// En Gigapixel-fil skal have ligget stille saa laenge, foer den bruges.
+export const STILLE_MS = 3000;
 
 // Holder styr paa kanterne for alle printbeskaeringer i biblioteket.
 // catalog og works er appens; indstillinger er { mappe, kantCm, margenCm }.
@@ -382,16 +414,22 @@ export class CanvasKanter {
     const nu = { ...(r || {}), ...felter, image_id: imageId, format, updated_at: Date.now() };
     this.catalog.db.run(
       `INSERT INTO canvas_kanter(image_id, format, status, kant_px, input_b, input_h, crop_mtime, tjek_mtime,
-         afvigelse, fejl, skaleret, master_kant_x, master_kant_y, master_kilde_mtime, updated_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         afvigelse, fejl, skaleret, master_kant_x, master_kant_y, master_kilde_mtime, master_kilde, kant_kilde,
+         kant_kilde_mtime, kant_forstoerret, kant_dpi, front_dpi, updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(image_id, format) DO UPDATE SET status=excluded.status, kant_px=excluded.kant_px,
          input_b=excluded.input_b, input_h=excluded.input_h, crop_mtime=excluded.crop_mtime,
          tjek_mtime=excluded.tjek_mtime, afvigelse=excluded.afvigelse, fejl=excluded.fejl,
          skaleret=excluded.skaleret, master_kant_x=excluded.master_kant_x, master_kant_y=excluded.master_kant_y,
-         master_kilde_mtime=excluded.master_kilde_mtime, updated_at=excluded.updated_at`,
+         master_kilde_mtime=excluded.master_kilde_mtime, master_kilde=excluded.master_kilde,
+         kant_kilde=excluded.kant_kilde, kant_kilde_mtime=excluded.kant_kilde_mtime,
+         kant_forstoerret=excluded.kant_forstoerret, kant_dpi=excluded.kant_dpi, front_dpi=excluded.front_dpi,
+         updated_at=excluded.updated_at`,
       imageId, format, nu.status ?? null, nu.kant_px ?? null, nu.input_b ?? null, nu.input_h ?? null,
       nu.crop_mtime ?? null, nu.tjek_mtime ?? null, nu.afvigelse ?? null, nu.fejl ?? null, nu.skaleret ? 1 : 0,
-      nu.master_kant_x ?? null, nu.master_kant_y ?? null, nu.master_kilde_mtime ?? null, nu.updated_at
+      nu.master_kant_x ?? null, nu.master_kant_y ?? null, nu.master_kilde_mtime ?? null, nu.master_kilde ?? null,
+      nu.kant_kilde ?? null, nu.kant_kilde_mtime ?? null, nu.kant_forstoerret ? 1 : 0, nu.kant_dpi ?? null,
+      nu.front_dpi ?? null, nu.updated_at
     );
   }
 
@@ -466,6 +504,23 @@ export class CanvasKanter {
       mindste: mindsteCanvasCm(b.format),
       stoerrelser: canvasStoerrelser(b.format),
       canvasMaster: status === 'approved' && existsSync(b.canvasMaster) ? b.canvasMaster : null,
+      gigapixel: status === 'approved' ? this._gigaInfo(b, r) : null,
+    };
+  }
+
+  // Kanterne gennem Gigapixel: er de forstoerret, hvad er canvas-masteren
+  // lavet af, og hvor stor skal forstoerrelsen vaere. Laeser ingen billeder.
+  _gigaInfo(b, r) {
+    const filer = kantGigaFiler(b.mappe, b.titel, b.format);
+    const navn = (fil) => (fil ? String(fil).split(/[\\/]/).pop() : null);
+    return {
+      forstoerret: Boolean(r?.kant_forstoerret),
+      sendt: filer.length > 0,
+      kantKilde: navn(r?.kant_kilde),
+      frontKilde: navn(r?.master_kilde),
+      kantDpi: r?.kant_dpi ?? null,
+      frontDpi: r?.front_dpi ?? null,
+      maal: r?.input_b ? kantGigaMaal(b.format, { bredde: r.input_b, hoejde: r.input_h }, r.kant_px) : null,
     };
   }
 
@@ -498,7 +553,7 @@ export class CanvasKanter {
       const f = v ? this.catalog.getFile(v.effective_file_id ?? v.file_id) : null;
       if (!f?.present) { ud.push(`The ${format} crop file is missing`); continue; }
       const d = this.catalog._printDele(f.rel_path);
-      if (!d?.token) ud.push(`The ${format} crop is not in Masters yet (4 Print makes it)`);
+      if (!d?.token) ud.push(`The ${format} crop is not in Masters yet (Print makes it)`);
     }
     if (!String(work.category || '').trim()) ud.push('The work has no category yet: is it a photograph?');
     else if (work.category !== KANT_KATEGORI) ud.push(`The work is ${work.category}, not Photography, so it needs no edges`);
@@ -562,12 +617,14 @@ export class CanvasKanter {
       if (foraeldet) {
         tilRejected(b.expanded, b.mappe);
         tilRejected(b.canvasMaster, b.mappe);
+        for (const x of kantGigaFiler(b.mappe, b.titel, b.format)) tilRejected(x.fil, b.mappe);
       }
       const input = await lavInput({ kilde: b.crop, rotation: b.rotation, ud: b.input });
       this._gem(b.imageId, b.format, {
         status: null, kant_px: inputKant(input, b.format, this.kantCm), input_b: input.bredde, input_h: input.hoejde,
         crop_mtime: b.cropMtime, tjek_mtime: null, afvigelse: null, fejl: null, skaleret: 0,
         master_kant_x: null, master_kant_y: null, master_kilde_mtime: null,
+        master_kilde: null, kant_kilde: null, kant_kilde_mtime: null, kant_forstoerret: 0, kant_dpi: null, front_dpi: null,
       });
       lavet += 1;
       roerte.add(b.titel);
@@ -617,22 +674,140 @@ export class CanvasKanter {
     return pm;
   }
 
-  // Approve: canvas-masteren laves, og status bliver Approved.
+  // Bredden af et billede, gemt pr. fil og mtime.
+  async _bredde(fil, mtime) {
+    this.breddeCache ??= new Map();
+    const noegle = `${fil}|${mtime}`;
+    if (!this.breddeCache.has(noegle)) {
+      const sharp = await sharpMod();
+      let m = null;
+      try { m = await sharp(fil, { failOn: 'none', limitInputPixels: false }).metadata(); } catch { m = null; }
+      this.breddeCache.set(noegle, m?.width ? (m.orientation >= 5 ? m.height : m.width) : null);
+    }
+    return this.breddeCache.get(noegle);
+  }
+
+  // Den stoerste kopi, Gigapixel har forstoerret (bredere end den udvidede
+  // fil), og som har ligget stille. venter: en fil er ved at blive skrevet.
+  async _bedsteKantGiga(b, r) {
+    const udvidetB = (r?.input_b || 0) + 2 * (r?.kant_px || 0);
+    let valgt = null;
+    let venter = false;
+    for (const x of kantGigaFiler(b.mappe, b.titel, b.format)) {
+      if (Date.now() - x.mtime < STILLE_MS) { venter = true; continue; }
+      const bredde = await this._bredde(x.fil, x.mtime);
+      if (!bredde || bredde <= udvidetB * 1.05) continue;
+      if (!valgt || bredde > valgt.bredde) valgt = { ...x, bredde };
+    }
+    return { valgt, venter };
+  }
+
+  // Laver canvas-masteren af printmasteren (forsiden) og kilden til
+  // kanterne (den udvidede fil, eller den forstoerret i Gigapixel), og
+  // gemmer hvad den er lavet af og hvor skarp den er ved det stoerste lærred.
+  async _lavMaster(b, r, pm, kilde, felter = {}) {
+    mkdirSync(join(b.canvasMaster, '..'), { recursive: true });
+    const res = await lavCanvasMaster({
+      expanded: kilde.fil, input: { bredde: r.input_b, hoejde: r.input_h }, kant: r.kant_px, printmaster: pm, ud: b.canvasMaster,
+    });
+    const st = canvasStoerrelser(b.format);
+    const stoerst = st[st.length - 1];
+    const frontDpi = stoerst ? Math.round(Math.min(pm.bredde / stoerst.bredde, pm.hoejde / stoerst.hoejde) * 2.54) : null;
+    const kildeB = kilde.bredde || await this._bredde(kilde.fil, kilde.mtime);
+    const kantDpi = frontDpi != null && kildeB ? Math.round(frontDpi * Math.min(1, kildeB / res.bredde)) : null;
+    const forstoerret = kilde.fil !== b.expanded;
+    this._gem(b.imageId, b.format, {
+      ...felter,
+      master_kant_x: res.kantX, master_kant_y: res.kantY, master_kilde: pm.fil, master_kilde_mtime: mtimeAf(pm.fil),
+      kant_kilde: kilde.fil, kant_kilde_mtime: kilde.mtime, kant_forstoerret: forstoerret ? 1 : 0,
+      kant_dpi: kantDpi, front_dpi: frontDpi,
+    });
+    return { ...res, fil: b.canvasMaster, kantDpi, frontDpi, forstoerret };
+  }
+
+  // Approve: canvas-masteren laves, og status bliver Approved. Er kanterne
+  // allerede forstoerret i Gigapixel, bruges den fil.
   async godkend(imageId, format) {
     const b = this._find(imageId, format);
     const s = this._status(b);
     if (s.status !== 'review') throw new Error('Only canvas edges that need review can be approved');
     const r = this._row(imageId, format);
     const pm = await this._printmaster(b);
-    mkdirSync(join(b.canvasMaster, '..'), { recursive: true });
-    const res = await lavCanvasMaster({
-      expanded: b.expanded, input: { bredde: r.input_b, hoejde: r.input_h }, kant: r.kant_px, printmaster: pm, ud: b.canvasMaster,
-    });
-    this._gem(imageId, format, {
-      status: 'approved', master_kant_x: res.kantX, master_kant_y: res.kantY, master_kilde_mtime: mtimeAf(pm.fil),
-    });
+    const { valgt } = await this._bedsteKantGiga(b, r);
+    const kilde = valgt || { fil: b.expanded, mtime: mtimeAf(b.expanded) };
+    const res = await this._lavMaster(b, r, pm, kilde, { status: 'approved' });
     this._skrivJob(b.titel, this.beskaeringer());
-    return { ...res, fil: b.canvasMaster };
+    return res;
+  }
+
+  // Laver canvas-masteren om, hvor printmasteren eller kanterne er blevet
+  // nye: en stoerre -giga af beskaeringen, eller kanterne forstoerret i
+  // Gigapixel. Kanter godkendt foer 0.89.0 (uden master_kilde) laves kun om,
+  // naar printmasteren er en anden end dengang. Returnerer
+  // { lavet: [{ navn, fil, kilde }], venter }.
+  async opdaterMastre() {
+    const lavet = [];
+    let venter = false;
+    for (const b of this.beskaeringer()) {
+      if (!b.foto) continue;
+      const r = this._row(b.imageId, b.format);
+      if (r?.status !== 'approved' || !r.input_b || !existsSync(b.expanded)) continue;
+      let pm;
+      try { pm = await this._printmaster(b); } catch { continue; }
+      const g = await this._bedsteKantGiga(b, r);
+      venter ||= g.venter;
+      const kilde = g.valgt || { fil: b.expanded, mtime: mtimeAf(b.expanded) };
+      const pmMtime = mtimeAf(pm.fil);
+      if (r.master_kilde == null && existsSync(b.canvasMaster) && r.master_kilde_mtime === pmMtime && kilde.fil === b.expanded) {
+        // Fra foer 0.89.0 og stadig den samme: husk kun hvad den er lavet af.
+        const st = canvasStoerrelser(b.format);
+        const stoerst = st[st.length - 1];
+        const frontDpi = stoerst ? Math.round(Math.min(pm.bredde / stoerst.bredde, pm.hoejde / stoerst.hoejde) * 2.54) : null;
+        const kildeB = await this._bredde(kilde.fil, kilde.mtime);
+        const W = pm.bredde + 2 * (r.master_kant_x || 0);
+        this._gem(b.imageId, b.format, {
+          master_kilde: pm.fil, kant_kilde: kilde.fil, kant_kilde_mtime: kilde.mtime, kant_forstoerret: 0,
+          front_dpi: frontDpi, kant_dpi: frontDpi != null && kildeB ? Math.round(frontDpi * Math.min(1, kildeB / W)) : null,
+        });
+        continue;
+      }
+      const ens = existsSync(b.canvasMaster) && r.master_kilde === pm.fil && r.master_kilde_mtime === pmMtime
+        && r.kant_kilde === kilde.fil && r.kant_kilde_mtime === kilde.mtime;
+      if (ens) continue;
+      const res = await this._lavMaster(b, r, pm, kilde);
+      lavet.push({ navn: canvasMasterNavn(b.base, b.format), fil: res.fil, kilde: kilde.fil.split(/[\\/]/).pop() });
+    }
+    return { lavet, venter };
+  }
+
+  // Kopierer de udvidede filer til Gigapixel ind i vaerkets mappe i Canvas
+  // edges ("Desert 3x2 canvas-giga.png"). En kopi der ikke er forstoerret
+  // endnu, bruges igen. Returnerer [{ fil, maal }].
+  async tilGigapixel(items = []) {
+    const ud = [];
+    for (const { imageId, format } of items) {
+      const b = this._find(imageId, format);
+      const r = this._row(imageId, format);
+      if (r?.status !== 'approved' || !existsSync(b.expanded)) throw new Error(`Approve the canvas edges of ${b.titel} ${format} first`);
+      const navne = filnavne(b.titel, format);
+      const udvidetB = r.input_b + 2 * r.kant_px;
+      let dest = null;
+      for (const x of kantGigaFiler(b.mappe, b.titel, format)) {
+        const bredde = await this._bredde(x.fil, x.mtime);
+        if (bredde && bredde <= udvidetB * 1.05) { dest = x.fil; break; }
+      }
+      if (!dest) {
+        let n = 1;
+        dest = join(b.mappe, navne.canvasGiga);
+        while (existsSync(dest)) {
+          n += 1;
+          dest = join(b.mappe, navne.canvasGiga.replace(/\.png$/, ` ${n}.png`));
+        }
+        cpSync(b.expanded, dest);
+      }
+      ud.push({ fil: dest, maal: kantGigaMaal(format, { bredde: r.input_b, hoejde: r.input_h }, r.kant_px) });
+    }
+    return ud;
   }
 
   // Reject: den udvidede fil (og en canvas-master) til rejected/, og status
@@ -642,9 +817,11 @@ export class CanvasKanter {
     if (!b.foto) throw new Error('This work is not a photograph, so it has no canvas edges');
     tilRejected(b.expanded, b.mappe);
     tilRejected(b.canvasMaster, b.mappe);
+    for (const x of kantGigaFiler(b.mappe, b.titel, format)) tilRejected(x.fil, b.mappe);
     this._gem(imageId, format, {
       status: null, tjek_mtime: null, fejl: null, afvigelse: null, skaleret: 0,
       master_kant_x: null, master_kant_y: null, master_kilde_mtime: null,
+      master_kilde: null, kant_kilde: null, kant_kilde_mtime: null, kant_forstoerret: 0, kant_dpi: null, front_dpi: null,
     });
     this._skrivJob(b.titel, this.beskaeringer());
   }

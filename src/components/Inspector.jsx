@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke, thumbUrl } from '../api';
 import { formatBytes, formatDate, fileName, foraeldetTekster, erEditFil } from '../util';
@@ -124,11 +124,11 @@ export default function Inspector({
       onError(err);
     }
   };
-  const bekraeftSlet = async () => {
+  const bekraeftSlet = async ({ slaaFra = false } = {}) => {
     const { filer } = slet;
     setSlet(null);
     try {
-      await invoke('crop:delete', { versionId: slet.c.versionId });
+      await invoke('crop:delete', { versionId: slet.c.versionId, slaaFra });
       onError(`Moved ${filer.length} file${filer.length === 1 ? '' : 's'} to the Trash`);
     } catch (err) {
       onError(err);
@@ -555,6 +555,7 @@ export default function Inspector({
             )}
           </div>
           {row.crop && row.crop !== 'free' && !row.giga && <KantKort row={row} />}
+          <ProductStatus imageId={row.image_id} dataRev={dataRev} />
         </>
       )}
 
@@ -575,6 +576,24 @@ export default function Inspector({
       </div>
       )}
     </aside>
+  );
+}
+
+// Hvad der mangler, foer vaerket kommer i Product. Kanterne er ikke et krav.
+function ProductStatus({ imageId, dataRev }) {
+  const [svar, setSvar] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setSvar(null);
+    invoke('catalog:hvorforIkkeProduct', { imageId }).then((s) => { if (live) setSvar(s); }).catch(() => {});
+    return () => { live = false; };
+  }, [imageId, dataRev]);
+  if (!svar || svar.iShoppen) return null;
+  return (
+    <div className={`product-status ${svar.klar ? 'klar' : ''}`}>
+      <h4>{svar.klar ? '✓ Ready for Product' : 'Not in Product yet'}</h4>
+      {!svar.klar && <ul>{svar.grunde.map((g) => <li key={g}>{g}</li>)}</ul>}
+    </div>
   );
 }
 
@@ -720,13 +739,18 @@ function NyOriginalDialog({ filer, onCancel, onOk }) {
 // Dialogen foer minus fjerner en beskaering: hvilke filer der gaar i
 // papirkurven, og hvad det betyder.
 const ART = { crop: 'The crop in Masters', giga: 'Enlargement in Edits', print: 'Print file' };
+// onOk faar { slaaFra }: med hak slaas formatet fra for vaerket, saa det
+// ikke foreslaas igen (slaaet til fra start).
 export function SletCropDialog({ slet, onCancel, onOk }) {
+  const [slaaFra, setSlaaFra] = useState(true);
+  const slaaFraRef = useRef(slaaFra);
+  slaaFraRef.current = slaaFra;
   useEffect(() => {
     // Escape fortryder, Enter bekraefter, og ingen anden genvej slipper igennem.
     const taste = (e) => {
       e.stopImmediatePropagation();
       if (e.key === 'Escape') onCancel();
-      if (e.key === 'Enter') { e.preventDefault(); onOk(); }
+      if (e.key === 'Enter') { e.preventDefault(); onOk({ slaaFra: slaaFraRef.current }); }
     };
     window.addEventListener('keydown', taste, true);
     return () => window.removeEventListener('keydown', taste, true);
@@ -743,12 +767,19 @@ export function SletCropDialog({ slet, onCancel, onOk }) {
             </li>
           ))}
         </ul>
+        <label className="dialog-valg">
+          <input type="checkbox" checked={slaaFra} onChange={(e) => setSlaaFra(e.target.checked)} />
+          Turn off {slet.c.format} for this work (it is not suggested again)
+        </label>
         <p className="tom">
-          The {slet.c.format} format can then be cropped again. Files in the Trash can be put back from Finder.
+          {slaaFra
+            ? `${slet.c.format} is turned off; click it in Crop to turn it on again.`
+            : `The ${slet.c.format} format can then be cropped again.`}
+          {' '}Files in the Trash can be put back from Finder.
         </p>
         <div className="knapraekke dialog-knapper">
           <button onClick={onCancel}>Cancel</button>
-          <button className="fare" onClick={onOk}>Move to Trash</button>
+          <button className="fare" onClick={() => onOk({ slaaFra })}>Move to Trash</button>
         </div>
       </div>
     </div>
