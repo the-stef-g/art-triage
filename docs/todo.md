@@ -4,7 +4,21 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+### Canvas-printfilerne skal være JPEG, ikke TIFF
+
+**Stef:** "Canvas print filerne er blevet gemt som tiff filer. Det skal være jpg."
+
+**Diagnose.** *Export canvas file* (i Canvas og under *Canvas file* i Product og Shop) skriver filen til en ordre med `tiffUd` i `electron/lib/canvasKanter.mjs` (`eksporterCanvas` og `eksporterUdenKant`), en 8-bit sRGB TIFF med LZW, og navnet ender på `.tif` (`eksportNavn`: `Allium Stipitatum 1x1 30x30cm canvas.tif`). Printfilerne til papir laves derimod som JPEG (`lavPrintfil` i `printfil.mjs`: kvalitet 95, 4:4:4, 300 DPI, sRGB, under Prodigis 300 MB). De to slags filer til Prodigi er altså forskellige.
+
+**Løsning.**
+- Den eksporterede canvas-fil bliver en JPEG som printfilerne: 8 bit sRGB, kvalitet 95 med fuld farveopløsning (4:4:4), DPI skrevet i filen, og kvaliteten sænkes et trin ad gangen (92, 90, 85, 80), hvis filen er over 300 MB; er den stadig over, siger appen det. Navnet ender på `.jpg` (`Allium Stipitatum 1x1 30x30cm canvas.jpg`), og panelet viser målene som nu.
+- Den samme JPEG-kode bruges begge steder, så de ikke kan glide fra hinanden (en fælles funktion i `printfil.mjs`).
+- **Canvas-masteren** (`<titel> <format> canvas.tif`) forbliver en TIFF: den er kilden, som eksporten skæres ud af, holder 16 bit og ICC-profilen og sendes aldrig til Prodigi eller shoppen.
+- En gammel eksport med samme navn som `.tif` går i papirkurven, når den eksporteres igen som `.jpg` (som de gamle PNG-printfiler fra før 0.41). Andre gamle `.tif`-eksporter røres ikke.
+
+**Testplan.**
+- vitest i `canvaskanter.test.mjs`: eksporten ved 30 × 30 cm er en JPEG (`format: 'jpeg'`), `.jpg`, 8 bit sRGB, 300 DPI og med samme pixelmål som før (4488 × 4488); et værk uden kanter (Not needed) giver også en JPEG; en gammel `… 30x30cm canvas.tif` meldes, så den kan fjernes; canvas-masteren er stadig en TIFF.
+- smoke:crop: *Export canvas file* giver `blaa 1x1 30x30cm canvas.jpg` (og ingen `.tif`), og *Show file* virker.
 
 ## Venter på en afklaring
 
