@@ -344,6 +344,12 @@ export class Catalog extends EventEmitter {
     if (!vaerkKolonner.includes('formater_fra')) {
       this.db.exec('ALTER TABLE works ADD COLUMN formater_fra TEXT');
     }
+    // Grunden til, at appen selv satte Photography (en raw-original eller
+    // kameradata), eller '' naar der er kigget uden at finde noget. NULL:
+    // ikke kigget endnu.
+    if (!vaerkKolonner.includes('kamera')) {
+      this.db.exec('ALTER TABLE works ADD COLUMN kamera TEXT');
+    }
     // Keywords er altid med smaa bogstaver. Ord fra foer med store bliver
     // smaa; findes ordet allerede med smaa paa samme fil, bliver de ét.
     this._smaaKeywords();

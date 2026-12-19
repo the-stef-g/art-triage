@@ -309,6 +309,9 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
         >
           {work.prints ? 'Offered as prints' : 'Sold as the original, not as prints'}
         </span>
+        {work.kategoriFra && (
+          <span className="vaerk-tael" title={work.kategoriFra}>Photography, set from the camera data ({work.kategoriFra})</span>
+        )}
       </label>
       <label>Technique
         <input

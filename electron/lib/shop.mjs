@@ -299,8 +299,13 @@ const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/x-m4v', mov: 'video/quicktim
 // Rettelser lavet direkte i WooCommerce kan det ikke se.
 // Soegeordene sorteres, saa deres raekkefoelge i kataloget ikke taeller.
 // gammel giver aftrykket, som det blev regnet i 0.72.0 (usorteret), saa
-// de gemte aftryk kan opgraderes.
-export function vaerkAftryk(work, { works, catalog, ord = [], gammel = false }) {
+// de gemte aftryk kan opgraderes. Prislistens version er ikke med siden
+// 0.87.0: priserne klares af knapperne i Prices, saa en ny prisliste ikke
+// markerer alle vaerker som aendret. priser giver aftrykket, som det var
+// foer, med den version (til opgraderingen).
+export function vaerkAftryk(work, {
+  works, catalog, ord = [], gammel = false, priser = gammel ? PRISLISTE.version : undefined,
+}) {
   const fil = (f) => (f ? sourceKey(f) : null);
   const crops = (work.crops || []).map((c) => {
     const v = catalog.getVersion(c.versionId);
@@ -312,8 +317,9 @@ export function vaerkAftryk(work, { works, catalog, ord = [], gammel = false }) 
     video: work.video, prints: work.prints, maal: work.dimensions, pris: work.price,
     beskrivelse: work.description, alt: work.altText,
     serie: work.series ? [work.series.id, work.series.name, work.series.intro, work.series.template, work.series.colour] : null,
-    hoved: fil(works.imageFile(work.imageId)), crops, ord: gammel ? ord : [...ord].sort(), priser: PRISLISTE.version,
+    hoved: fil(works.imageFile(work.imageId)), crops, ord: gammel ? ord : [...ord].sort(),
   };
+  if (priser !== undefined) data.priser = priser;
   return createHash('sha1').update(JSON.stringify(data)).digest('hex');
 }
 
@@ -344,6 +350,32 @@ export function opgraderAftryk({ catalog, works }) {
     }
   }
   catalog.setMeta('aftrykV2', '1');
+  return n;
+}
+
+// Én gang (0.87.0): de gemte aftryk havde prislistens version med. Et
+// aftryk, der passer med en af versionerne, regnes om uden; passer ingen,
+// er vaerket virkelig aendret og bliver staaende. Returnerer antallet.
+export const GAMLE_PRISLISTER = ['1.0', '2.0', '2.1', '2.2', '3.0', '3.1', '3.2'];
+export function opgraderAftrykV3({ catalog, works }) {
+  if (!catalog || !works || catalog.getMeta('aftrykV3')) return 0;
+  let n = 0;
+  for (const r of catalog.db.all('SELECT image_id, woo_aftryk FROM works WHERE woo_product_id IS NOT NULL AND woo_aftryk IS NOT NULL')) {
+    try {
+      const work = works.get(r.image_id);
+      const fil = works.imageFile(r.image_id);
+      const ord = fil ? catalog.keywordsForFile(fil.id).map((k) => k.word).slice(0, MAX_TAGS) : [];
+      const passer = [...new Set([...GAMLE_PRISLISTER, PRISLISTE.version])]
+        .some((v) => vaerkAftryk(work, { works, catalog, ord, priser: v }) === r.woo_aftryk);
+      if (passer) {
+        works.setWooAftryk(r.image_id, vaerkAftryk(work, { works, catalog, ord }));
+        n += 1;
+      }
+    } catch {
+      // Et vaerk der ikke kan laeses lige nu, springes over.
+    }
+  }
+  catalog.setMeta('aftrykV3', '1');
   return n;
 }
 

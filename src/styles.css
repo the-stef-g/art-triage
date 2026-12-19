@@ -1101,3 +1101,14 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 .pris-rapport { font-size: 12px; margin: 4px 0 8px; }
 .pris-rapport p { margin: 2px 0; }
 .pris-rapport ul { margin: 2px 0 6px; padding-left: 16px; }
+.kant-naeste { margin: 6px 0 8px; }
+.kant-skridt { font-size: 12px; margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.kant-spoerg { font-size: 12px; margin: 4px 0 8px; }
+.kant-spoerg p { margin: 0 0 4px; }
+.kant-spoerg ul { list-style: none; padding: 0; margin: 0; }
+.kant-spoerg li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.foto-spoerg { display: inline-flex; gap: 4px; }
+.kant-status-ask { color: var(--tekst); }
+.kant-detaljer { margin-top: 6px; }
+.kant-detaljer summary { cursor: pointer; font-size: 12px; color: var(--tekst-svag); }
+.kant-hvorfor { font-size: 12px; color: var(--tekst-svag); padding-left: 16px; margin: 4px 0; }

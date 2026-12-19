@@ -37,8 +37,11 @@ export const STATUSSER = ['missing', 'ready', 'review', 'approved'];
 // notNeeded: vaerket er ikke et fotografi. Stef har selv lavet grafiske
 // vaerker med plads til ombukningen, saa de faar ingen AI-kant og taeller
 // ikke med i STATUSSER.
+// ask: vaerket har ingen kategori endnu, saa appen spoerger, om det er et
+// fotografi. Heller ikke med i STATUSSER.
 export const STATUS_NAVN = {
   missing: 'Missing', ready: 'Ready for AI', review: 'Needs review', approved: 'Approved', notNeeded: 'Not needed',
+  ask: 'Is this a photograph?',
 };
 // Kun vaerker i denne kategori faar canvas-kanter.
 export const KANT_KATEGORI = 'Photography';
@@ -419,6 +422,7 @@ export class CanvasKanter {
         ud.push({
           imageId, titel, format, versionId, base: d.base, vaerkMappe: d.work,
           foto: work.category === KANT_KATEGORI,
+          spoerg: !String(work.category || '').trim(),
           crop: this.catalog.abs(f.rel_path), cropMtime: f.mtime, rotation: f.rotation || 0,
           gigaer: d.forstoerrelser.map((g) => this.catalog.abs(g.rel_path)),
           mappe, input: join(mappe, navne.input), expanded: join(mappe, navne.expanded),
@@ -434,7 +438,7 @@ export class CanvasKanter {
   _status(b) {
     if (!b.foto) {
       return {
-        imageId: b.imageId, titel: b.titel, format: b.format, versionId: b.versionId, status: 'notNeeded',
+        imageId: b.imageId, titel: b.titel, format: b.format, versionId: b.versionId, status: b.spoerg ? 'ask' : 'notNeeded',
         navn: `${b.titel} ${formatX(b.format)}`, fejl: null, afvigelse: null, flyttet: false, kant: null, input: null,
         mindste: mindsteCanvasCm(b.format), stoerrelser: canvasStoerrelser(b.format), canvasMaster: null,
       };
@@ -465,7 +469,7 @@ export class CanvasKanter {
 
   oversigt() {
     const liste = this.beskaeringer().map((b) => this._status(b));
-    const antal = Object.fromEntries(STATUSSER.map((s) => [s, 0]));
+    const antal = Object.fromEntries([...STATUSSER, 'ask'].map((s) => [s, 0]));
     for (const x of liste) if (x.status in antal) antal[x.status] += 1;
     return { mappe: this.mappe, kantCm: this.kantCm, margenCm: this.margenCm, antal, liste };
   }
@@ -473,6 +477,30 @@ export class CanvasKanter {
   // Status for hver beskaering paa et vaerk (Canvas file i Product og Shop).
   vaerk(imageId) {
     return this.beskaeringer(imageId).map((b) => this._status(b));
+  }
+
+  // Hvorfor et vaerks beskaeringer ikke faar kanter (eller ikke alle): én
+  // linje pr. grund, til panelet og loggen. Tom liste: alle er med.
+  hvorfor(imageId) {
+    let work;
+    try { work = this.works.get(imageId); } catch { return ['The work is not in the library']; }
+    if (!work?.prints) return ['The work is sold as an original, not as prints'];
+    const crops = work.crops || [];
+    if (!crops.length) return ['The work has no crops yet (3 Crop)'];
+    const fra = new Set(this.works.formaterFra(imageId));
+    const ud = [];
+    for (const { format, versionId } of crops) {
+      if (fra.has(format)) { ud.push(`${format} is turned off in Crop`); continue; }
+      if (!mindsteCanvasCm(format)) { ud.push(`${format} has no canvas size in the price list`); continue; }
+      const v = this.catalog.getVersion(versionId);
+      const f = v ? this.catalog.getFile(v.effective_file_id ?? v.file_id) : null;
+      if (!f?.present) { ud.push(`The ${format} crop file is missing`); continue; }
+      const d = this.catalog._printDele(f.rel_path);
+      if (!d?.token) ud.push(`The ${format} crop is not in Masters yet (4 Print makes it)`);
+    }
+    if (!String(work.category || '').trim()) ud.push('The work has no category yet: is it a photograph?');
+    else if (work.category !== KANT_KATEGORI) ud.push(`The work is ${work.category}, not Photography, so it needs no edges`);
+    return ud;
   }
 
   // Formaterne paa et vaerk, hvis kanter ikke er godkendt.

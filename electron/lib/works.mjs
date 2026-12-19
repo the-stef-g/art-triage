@@ -2,9 +2,9 @@
 // Tekster rettes kun her; Woo er en kopi (docs/plan-shop.md). Alt gemmes
 // i kataloget, saa det overlever genstart og genscanning.
 import { basename } from 'node:path';
-import { stemOf, beskaeringFraSti, vaerkNavnFra } from './util.mjs';
+import { stemOf, beskaeringFraSti, vaerkNavnFra, extOf, RAW_EXTS } from './util.mjs';
 import { statSync } from 'node:fs';
-import { exifYear } from './exif.mjs';
+import { exifYear, exifKamera } from './exif.mjs';
 
 // Aaret filen blev oprettet (birthtime), eller null hvor filsystemet ikke
 // kender den (saa er den 0 eller mangler).
@@ -216,6 +216,8 @@ export class Works {
       title: row.title,
       year: row.year,
       category: row.category,
+      // Grunden, naar appen selv satte Photography ('raw original x.CR2').
+      kategoriFra: row.category === 'Photography' && row.kamera ? row.kamera : null,
       technique: row.technique,
       template: row.template,
       sectionColour: row.section_colour,
@@ -408,6 +410,9 @@ export class Works {
         this.db.run('UPDATE works SET category=?, updated_at=? WHERE image_id=?', kategori, this.catalog.now(), id);
       }
     }
+    // Stef har valgt selv: appen gaetter ikke igen, og grunden fra kameraet
+    // gaelder ikke laengere.
+    if (patch && 'category' in patch) this.db.run("UPDATE works SET kamera='' WHERE image_id=?", imageId);
     if (patch && 'category' in patch) this.photographyTeknik();
     return this.get(imageId);
   }
@@ -423,6 +428,48 @@ export class Works {
        WHERE category='Photography' AND (technique IS NULL OR trim(technique)='')`,
       this.catalog.now()
     ).changes || 0;
+  }
+
+  // Et vaerk uden kategori, der tydeligt er et fotografi, faar Photography:
+  // en af dets filer er en raw-fil, eller originalen (eller en anden af
+  // dets filer) har kameradata i EXIF (Make/Model). Kun vaerker i Approved,
+  // og hvert vaerk kigges paa én gang (kolonnen kamera), saa et valg Stef
+  // senere traeffer, aldrig overskrives. Returnerer [{ imageId, titel, grund }].
+  autoFotografi() {
+    const rk = this.db.all(
+      `SELECT i.id, i.master_file_id FROM images i LEFT JOIN works w ON w.image_id=i.id
+       WHERE (w.category IS NULL OR trim(w.category)='') AND w.kamera IS NULL
+         AND EXISTS (SELECT 1 FROM versions v JOIN files f ON f.id=COALESCE(v.file_id, i.master_file_id)
+                     WHERE v.image_id=i.id AND f.present=1 AND f.rel_path LIKE 'Approved/%')`
+    );
+    const ud = [];
+    for (const r of rk) {
+      const img = this._image(r.id);
+      this._ensure(img);
+      const filer = this.db.all(
+        `SELECT DISTINCT f.id, f.rel_path, f.present FROM files f
+         WHERE f.id=? OR f.id IN (SELECT file_id FROM versions WHERE image_id=? AND file_id IS NOT NULL)
+         ORDER BY f.id=? DESC, f.id`,
+        r.master_file_id, r.id, r.master_file_id
+      );
+      let grund = '';
+      const raw = filer.find((f) => RAW_EXTS.has(extOf(f.rel_path)));
+      if (raw) grund = `raw original ${basename(raw.rel_path)}`;
+      for (const f of filer) {
+        if (grund) break;
+        if (!f.present) continue;
+        const k = exifKamera(this.catalog.abs(f.rel_path));
+        if (k) grund = `camera data: ${k.navn}`;
+      }
+      if (grund) {
+        this.db.run("UPDATE works SET category='Photography', kamera=?, updated_at=? WHERE image_id=?", grund, this.catalog.now(), r.id);
+        ud.push({ imageId: r.id, titel: this.get(r.id).effective?.title, grund });
+      } else {
+        this.db.run("UPDATE works SET kamera='' WHERE image_id=?", r.id);
+      }
+    }
+    if (ud.length) this.photographyTeknik();
+    return ud;
   }
 
   synkSerieKategori() {

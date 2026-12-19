@@ -22,7 +22,9 @@ import { UndoManager } from './undo.mjs';
 import { Works } from './works.mjs';
 import { CanvasKanter, GAMMEL_MAPPE } from './canvasKanter.mjs';
 import { ClaudeWorkTexts, TEXT_IMAGE_SIZE } from './workTexts.mjs';
-import { ShopClient, ShopSync, DEFAULT_SHOP_URL, vaerkAftryk, opgraderAftryk, MAX_TAGS } from './shop.mjs';
+import {
+  ShopClient, ShopSync, DEFAULT_SHOP_URL, vaerkAftryk, opgraderAftryk, opgraderAftrykV3, MAX_TAGS,
+} from './shop.mjs';
 import { debounce, dataDirFor, openFdCount } from './util.mjs';
 
 // Mappe-overvaageren (fs.watch) faar sjaeldent fil-system-haendelser fra
@@ -195,6 +197,9 @@ export class AppSession {
         if (ord) this.log(`series keywords: ${ord} added`);
         // Et vaerk i en serie faar seriens kategori.
         this.works.synkSerieKategori();
+        // Et vaerk uden kategori med en raw-original eller kameradata er et
+        // fotografi.
+        for (const x of this.works.autoFotografi()) this.log(`category: ${x.titel}: Photography (${x.grund})`);
         // Et fotografi faar teknikken Photography, naar den er tom.
         this.works.photographyTeknik();
         // Teksterne skal naevne serien, og serien skal have sine felter.
@@ -274,6 +279,9 @@ export class AppSession {
   _opgraderAftryk() {
     const n = opgraderAftryk({ catalog: this.catalog, works: this.works });
     if (n) this.log(`shop fingerprints: ${n} stored`);
+    // 0.87.0: en ny prisliste markerer ikke laengere vaerkerne som aendret.
+    const v3 = opgraderAftrykV3({ catalog: this.catalog, works: this.works });
+    if (v3) this.log(`shop fingerprints: ${v3} no longer count the price list`);
   }
 
   // Fase 4: naar Gigapixel har gemt en forstoerrelse, laver appen selv
@@ -582,7 +590,13 @@ export class AppSession {
   // Efter hver scanning: input til nye beskaeringer, og et tjek af de
   // udvidede filer, der er kommet.
   async _kanterAuto({ kunTjek = false } = {}) {
-    if (!this.kanter || this.kanterKoerer) return;
+    if (!this.kanter) return;
+    // Koerer den allerede, koeres den igen bagefter, saa en ny kategori
+    // eller printfil ikke bliver glemt.
+    if (this.kanterKoerer) {
+      this.kanterIgen = this.kanterIgen === 'fuld' || !kunTjek ? 'fuld' : 'tjek';
+      return;
+    }
     this.kanterKoerer = true;
     const kanter = this.kanter;
     try {
@@ -595,6 +609,9 @@ export class AppSession {
       this.log(`canvas edges failed: ${String(err?.message || err).slice(0, 200)}`);
     } finally {
       this.kanterKoerer = false;
+      const igen = this.kanterIgen;
+      this.kanterIgen = null;
+      if (igen) this._kanterAuto({ kunTjek: igen === 'tjek' });
     }
   }
 
@@ -1467,6 +1484,7 @@ export class AppSession {
     handle('kanter:oversigt', () => this.requireKanter().oversigt());
     handle('kanter:mangler', ({ imageId }) => (this.kanter ? this.kanter.mangler(imageId) : []));
     handle('kanter:vaerk', ({ imageId }) => (this.kanter ? this.kanter.vaerk(imageId) : []));
+    handle('kanter:hvorfor', ({ imageId }) => (this.kanter ? this.kanter.hvorfor(imageId) : []));
     handle('kanter:indstillinger', ({ patch = null } = {}) => {
       const nu = { ...(this.settings.data.canvasKanter || {}) };
       if (patch) {
@@ -1720,7 +1738,17 @@ export class AppSession {
     handle('work:save', ({ imageId, patch }) => {
       const ud = this._medShop(this.requireWorks().save(imageId, patch));
       // Kategorien afgoer, om vaerket faar canvas-kanter (kun fotografier).
-      if (patch && 'category' in patch) this.broadcast('kanter');
+      if (patch && 'category' in patch) {
+        this.broadcast('kanter');
+        // Et nyt fotografi faar sine opgaver til Firefly med det samme.
+        if (this.kanter) {
+          const hvorfor = this.kanter.hvorfor(imageId);
+          if (ud.category === 'Photography' && hvorfor.length) {
+            this.log(`canvas edges: ${ud.effective?.title}: ${hvorfor.join('; ')}`);
+          }
+          this._kanterAuto();
+        }
+      }
       return ud;
     });
     // Ny titel: hvad der vil blive omdoebt, og selve omdoebningen.

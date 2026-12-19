@@ -11,7 +11,7 @@ import { openDatabase } from '../electron/lib/db.mjs';
 import { Catalog } from '../electron/lib/catalog.mjs';
 import { Works } from '../electron/lib/works.mjs';
 import {
-  ShopClient, ShopSync, MediaSync, ShopError, parseWooKey, parseWpLogin, vaerkSku, vaerkAftryk, opgraderAftryk,
+  ShopClient, ShopSync, MediaSync, ShopError, parseWooKey, parseWpLogin, vaerkSku, vaerkAftryk, opgraderAftryk, opgraderAftrykV3,
   buildProduct, acptMeta, cropMetaKey, ACPT_FIELDS, compareFormat, mergeAttributes, httpsUpload,
 } from '../electron/lib/shop.mjs';
 import { printVarianter } from '../electron/lib/prisliste.mjs';
@@ -919,6 +919,20 @@ describe('send til shop', () => {
     works.setWooAftryk(id, 'noget andet');
     expect(igen()).toBe(0);
     expect(work().wooAftryk).toBe('noget andet');
+
+    // 0.87.0: prislistens version taeller ikke med. Et aftryk sendt med 3.1
+    // og ikke aendret siden er ikke aendret efter opgraderingen.
+    const v3 = () => { db.run("DELETE FROM meta WHERE key='aftrykV3'"); return opgraderAftrykV3({ catalog, works }); };
+    works.setWooAftryk(id, vaerkAftryk(work(), { works, catalog, ord: shop.ordFor(id), priser: '3.1' }));
+    expect(work().wooAftryk).not.toBe(aftryk());
+    expect(v3()).toBe(1);
+    expect(work().wooAftryk).toBe(aftryk());
+    expect(opgraderAftrykV3({ catalog, works })).toBe(0); // kun én gang
+    // Rettet efter afsendelsen med 3.1: stadig aendret.
+    works.setWooAftryk(id, vaerkAftryk(work(), { works, catalog, ord: shop.ordFor(id), priser: '3.1' }));
+    works.save(id, { description: 'En ny beskrivelse' });
+    expect(v3()).toBe(0);
+    expect(work().wooAftryk).not.toBe(aftryk());
   });
 
   it('fortaeller hvert skridt i en afsendelse', async () => {

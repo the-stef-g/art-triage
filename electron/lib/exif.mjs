@@ -11,6 +11,8 @@ import { open as aabnAsync } from 'node:fs/promises';
 
 const LAES_BYTES = 1024 * 1024;
 
+const TAG_MAKE = 0x010f;
+const TAG_MODEL = 0x0110;
 const TAG_ORIENTATION = 0x0112;
 const TAG_DATETIME = 0x0132;
 const TAG_EXIF_IFD = 0x8769;
@@ -189,6 +191,31 @@ function laesHoved(absPath) {
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
+}
+
+// Kameraet fra IFD0 (Make og Model), eller null. Et kamera eller en
+// telefon skriver dem; et tegneprogram goer ikke (det skriver Software).
+export function exifKameraFromBuffer(buf) {
+  try {
+    const tiff = findTiff(buf);
+    if (!tiff) return null;
+    const start = tiff.start;
+    const le = buf[start] === 0x49;
+    const ifd0 = readIfd(buf, start, le ? buf.readUInt32LE(start + 4) : buf.readUInt32BE(start + 4), le);
+    const make = (ascii(buf, ifd0.get(TAG_MAKE)) || '').trim();
+    const model = (ascii(buf, ifd0.get(TAG_MODEL)) || '').trim();
+    if (!make && !model) return null;
+    // "Canon" + "Canon EOS R5" skal ikke staa som "Canon Canon EOS R5".
+    const navn = model.toLowerCase().startsWith(make.toLowerCase()) ? model : [make, model].filter(Boolean).join(' ');
+    return { make, model, navn };
+  } catch {
+    return null;
+  }
+}
+
+export function exifKamera(absPath) {
+  const buf = laesHoved(absPath);
+  return buf ? exifKameraFromBuffer(buf) : null;
 }
 
 export function exifOrientation(absPath) {

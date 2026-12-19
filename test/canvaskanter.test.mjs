@@ -129,7 +129,7 @@ describe('fra input til canvas-master', () => {
     expect(st.status).toBe('review');
     expect(st.afvigelse).toBeLessThan(2);
     expect(st.flyttet).toBe(false);
-    expect(kanter.oversigt().antal).toEqual({ missing: 0, ready: 0, review: 1, approved: 0 });
+    expect(kanter.oversigt().antal).toEqual({ missing: 0, ready: 0, review: 1, approved: 0, ask: 0 });
     const vis = await kanter.preview(st.imageId, '3:2');
     expect(vis.url).toMatch(/^data:image\/jpeg;base64,/);
     expect(vis.front.x).toBeCloseTo((228 / 3016) * 100, 5);
@@ -302,7 +302,7 @@ describe('kun fotografier', () => {
     works.save(id, { category: 'Graphic Design' });
     const st = kanter.oversigt().liste[0];
     expect(st.status).toBe('notNeeded');
-    expect(kanter.oversigt().antal).toEqual({ missing: 0, ready: 0, review: 0, approved: 0 });
+    expect(kanter.oversigt().antal).toEqual({ missing: 0, ready: 0, review: 0, approved: 0, ask: 0 });
     expect(await kanter.forbered()).toBe(0);
     expect(existsSync(join(mappe, 'Wet Red'))).toBe(false);
     expect(kanter.mangler(id)).toEqual([]);
@@ -313,9 +313,14 @@ describe('kun fotografier', () => {
     const m = await sharp(ex.fil).metadata();
     expect([m.width, m.height, m.depth, m.space]).toEqual([300, 200, 'uchar', 'srgb']);
     expect(ex.kant).toBe(0);
-    // Uden kategori er det heller ikke et fotografi.
+    // Uden kategori spoerger appen, om det er et fotografi; det er ikke
+    // Not needed og ikke en manglende kant.
     works.save(id, { category: '' });
-    expect(kanter.oversigt().liste[0].status).toBe('notNeeded');
+    expect(kanter.oversigt().liste[0].status).toBe('ask');
+    expect(kanter.oversigt().antal.ask).toBe(1);
+    expect(kanter.mangler(id)).toEqual([]);
+    expect(await kanter.forbered()).toBe(0);
+    expect(kanter.hvorfor(id)).toEqual(['The work has no category yet: is it a photograph?']);
     // Bliver det et fotografi, er det som de andre.
     works.save(id, { category: 'Photography' });
     expect(kanter.oversigt().liste[0].status).toBe('missing');
@@ -438,5 +443,62 @@ describe('arbejdsmappen i biblioteket', () => {
     expect(k.oversigt().liste[0].status).toBe('review');
     // Anden gang er der intet at flytte.
     expect(k.flytFra(join(root, 'findes-ikke'))).toEqual({ filer: 0, eksporter: 0, blev: 0 });
+  });
+});
+
+describe('kategorien af sig selv', () => {
+  it('en raw-original giver Photography, kun naar kategorien er tom, og kun én gang', async () => {
+    const id = kanter.oversigt().liste[0].imageId;
+    // beforeEach satte Photography i haanden: ingen gaet.
+    works.db.run("UPDATE works SET category=NULL, kamera=NULL WHERE image_id=?", id);
+    expect(kanter.oversigt().liste[0].status).toBe('ask');
+    const sat = works.autoFotografi();
+    expect(sat).toEqual([{ imageId: id, titel: 'Wet Red', grund: 'raw original Wet Red.cr2' }]);
+    expect(works.get(id).category).toBe('Photography');
+    expect(works.get(id).kategoriFra).toBe('raw original Wet Red.cr2');
+    expect(works.get(id).technique).toBe('Photography');
+    expect(kanter.oversigt().liste[0].status).toBe('missing');
+    // Stef vaelger selv: appen gaetter ikke igen, heller ikke naar den toemmes.
+    works.save(id, { category: 'Graphic Design' });
+    expect(works.get(id).kategoriFra).toBeNull();
+    expect(works.autoFotografi()).toEqual([]);
+    works.save(id, { category: '' });
+    expect(works.autoFotografi()).toEqual([]);
+    expect(works.get(id).category).toBeFalsy();
+  });
+
+  it('en kategori Stef har valgt, roeres ikke, selv med en raw-original', () => {
+    const id = kanter.oversigt().liste[0].imageId;
+    works.db.run("UPDATE works SET category='Graphic Design', kamera=NULL WHERE image_id=?", id);
+    expect(works.autoFotografi()).toEqual([]);
+    expect(works.get(id).category).toBe('Graphic Design');
+  });
+
+  it('kameradata i EXIF giver Photography; Software alene goer ikke', async () => {
+    const { exifKameraFromBuffer } = await import('../electron/lib/exif.mjs');
+    const med = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#888' } })
+      .jpeg().withExif({ IFD0: { Make: 'Canon', Model: 'Canon EOS R5' } }).toBuffer();
+    expect(exifKameraFromBuffer(med)).toEqual({ make: 'Canon', model: 'Canon EOS R5', navn: 'Canon EOS R5' });
+    const tlf = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#888' } })
+      .jpeg().withExif({ IFD0: { Make: 'Apple', Model: 'iPhone 15 Pro' } }).toBuffer();
+    expect(exifKameraFromBuffer(tlf).navn).toBe('Apple iPhone 15 Pro');
+    const prog = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#888' } })
+      .jpeg().withExif({ IFD0: { Software: 'Adobe Photoshop 25.0' } }).toBuffer();
+    expect(exifKameraFromBuffer(prog)).toBeNull();
+    // Et vaerk med en JPEG-original med kameradata.
+    mkdirSync(join(root, 'Import'), { recursive: true });
+    writeFileSync(join(root, 'Import', 'Leaf.jpg'), med);
+    catalog.sync();
+    catalog.setRating([raekke('Import/Leaf.jpg').version_id], 'godkendt');
+    catalog.sync();
+    const sat = works.autoFotografi();
+    expect(sat.map((x) => x.grund)).toEqual(['camera data: Canon EOS R5']);
+  });
+
+  it('hvorfor: siger hvad der mangler, naar et vaerk ikke faar kanter', () => {
+    const id = kanter.oversigt().liste[0].imageId;
+    expect(kanter.hvorfor(id)).toEqual([]);
+    works.save(id, { category: 'Graphic Design' });
+    expect(kanter.hvorfor(id)).toEqual(['The work is Graphic Design, not Photography, so it needs no edges']);
   });
 });
