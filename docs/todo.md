@@ -34,6 +34,29 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 **Testplan.** smoke:crop: efter R på den sidste i *Needs review* er `.canvas-midte` uden `h2` og uden preview (`.kant-hel`, `.laerred-scene`), med *All canvas edges reviewed*; *Approved* viser 1:1 igen; et tomt filter (*Missing 0*) viser *None here*.
 
+### For store forstørrelser: tjek alle bagud, også værker i shoppen
+
+**Stef:** "Det med opløsningen må gerne tjekke baglæns. For efter at 120 x 120 røg ud, så er alle 1:1 forstørret mere end der er brug. Det kommer selvfølgelig til at tage noget tid at køre dem igen, men det sparer plads på harddisken, så det okay."
+
+**Diagnose.** 0.90.0 gør en for stor forstørrelse rød, men kun dér hvor Print-listen ser den, og den måler kun den nyeste -giga på linjer, der står i listen:
+- Et værk i shoppen står kun i Print, så længe et format mangler sin printfil (`_filtrerFase`, fase 4). Alle 1:1 i shoppen er forstørret til 120 cm (14173 px) og har printfiler, så de vises slet ikke.
+- Kataloget kender ikke filernes pixelmål; dem måler `print:maal` kun for de linjer, listen viser. Der er intet samlet overblik.
+- Printfilen og canvas-masterens forside tages af den *største* -giga (`_printDele` sorterer efter størrelse, `vaelgPrintmaster` tager den største). Laves en ny, rigtig forstørrelse ved siden af en for stor, vælges den for store stadig, og printfilen afvises.
+- *Enlarge in Gigapixel* laver `… -giga 2.tif`, når der allerede er en `-giga`, så de for store filer bliver liggende og fylder.
+
+**Løsning.**
+- **Måling bagud.** Efter hver skanning måler appen i baggrunden pixelmålene på alle -giga-filer (kun filhovedet, gemt pr. fil og mtime i kataloget, så det kun sker én gang pr. fil) og sammenligner med målet fra den nuværende prisliste. Det dækker alle faser, også Product og Shop.
+- **Print viser dem.** Et værk med en for stor forstørrelse står i Print, også når det er i shoppen, med linjen rød som i 0.90.0. Øverst i Print står *12 enlargements are larger than needed (1:1 after 120 × 120 cm was dropped) · 38 GB* med *Select them*, som markerer dem, så *Enlarge in Gigapixel* kan sende dem på én gang med samme bredde.
+- **Sendes igen.** *Enlarge in Gigapixel* på en beskæring, hvis -giga er for stor, lægger den for store -giga i papirkurven og laver en ny kopi med det samme navn (`Desert 1-1-giga.tif`), i stedet for `-giga 2`. Printfilen fra før bliver liggende, til den nye er lavet, så værket kan stadig printes imens. (I papirkurven kan den hentes tilbage fra Finder.)
+- **Den rigtige bruges.** Printfilen og canvas-masterens forside laves af den nyeste -giga, der ikke er for stor; en for stor bruges aldrig. Når den nye printfil er lavet, laves canvas-masteren også om af sig selv (som når printmasteren skifter i 0.89.0).
+- **Værket bliver hvor det er.** Et værk i Product eller Shop bliver der: den gamle printfil kan stadig printes, den er bare større end nødvendigt. *Not in Product yet* ændres ikke af det.
+- Loggen skriver, hvor mange der er for store, og hvor meget plads de fylder, efter målingen.
+
+**Testplan.**
+- vitest i `printfil.test.mjs`: en -giga på 2× målet i et værk i shoppen (woo_status publish, med printfil) står i fase 4 og meldes som for stor; en ny -giga på målet ved siden af vælges af `printMaal` frem for den større; den for store ryger i papirkurven ved afsendelse til Gigapixel, og kopien får navnet uden `2`; målingen gemmes og læses ikke igen ved næste skanning.
+- vitest i `canvaskanter.test.mjs`: canvas-masterens forside tages af -giga på målet, ikke af en for stor; skiftet laver masteren om.
+- smoke:crop: en -giga, der er for stor (målet sat lavt i testen via prislisten, så filen er lille), giver linjen øverst i Print med antal og størrelse, *Select them* markerer den, og et værk i Shop med en for stor 1:1 står i Print.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
