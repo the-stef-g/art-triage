@@ -20,6 +20,20 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 - vitest i `canvaskanter.test.mjs`: eksporten ved 30 × 30 cm er en JPEG (`format: 'jpeg'`), `.jpg`, 8 bit sRGB, 300 DPI og med samme pixelmål som før (4488 × 4488); et værk uden kanter (Not needed) giver også en JPEG; en gammel `… 30x30cm canvas.tif` meldes, så den kan fjernes; canvas-masteren er stadig en TIFF.
 - smoke:crop: *Export canvas file* giver `blaa 1x1 30x30cm canvas.jpg` (og ingen `.tif`), og *Show file* virker.
 
+### Canvas: Needs review 0 skal ikke vise et værk
+
+**Stef:** "Når Needs review er 0 skal den ikke vise et værk."
+
+**Diagnose.** I fanen Canvas vælger `CanvasFane` (`src/components/CanvasKanter.jsx`) værket i midten som `(valgt && alle.find(...)) || synlige[0] || alle[0]`. Det valgte findes i *alle* beskæringer, ikke kun i filterets, og er filteret tomt, falder den tilbage til den første i det hele (det blev lagt ind i 0.88.0, så midten ikke var tom). Derfor står der stadig et værk stort i midten under *Needs review 0*: det sidst godkendte eller afviste, eller den første i listen.
+
+**Løsning.**
+- Midten viser kun en beskæring, der står i det valgte filter: det valgte, hvis det er i filteret, ellers den første i filteret. Er filteret tomt, er midten tom.
+- Under *Needs review 0* står der i midten *✓ All canvas edges reviewed* og, hvis nogen venter på Firefly, *N waiting for Firefly*, uden noget værk; under et andet tomt filter (*Missing 0*, *Approved 0* …) *None here*. *All* viser som nu den første, hvis intet er valgt.
+- Når den sidste i *Needs review* godkendes eller afvises (*Approve & next*, A, R), bliver midten tom med den tekst, i stedet for at blive stående på det værk, der lige er godkendt.
+- Et link (*Open in Canvas*) sætter stadig filteret til *All* og viser den beskæring.
+
+**Testplan.** smoke:crop: efter R på den sidste i *Needs review* er `.canvas-midte` uden `h2` og uden preview (`.kant-hel`, `.laerred-scene`), med *All canvas edges reviewed*; *Approved* viser 1:1 igen; et tomt filter (*Missing 0*) viser *None here*.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
