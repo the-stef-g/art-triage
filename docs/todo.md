@@ -22,6 +22,24 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 - Tilpas den eksisterende smoke-tjek af canvas-kanten, så den slår feltet til først.
 - Kør vitest, `npm run build`, `smoke:crop` og `smoke`.
 
+### Teksten om "the Firefly session" skal sige, hvor den er (Stef, 19. december 2026)
+
+**Problem.** Stef kan ikke finde den Firefly-session, som appen henviser til.
+
+**Diagnose.** Canvas edges skriver *Write **lav kanterne** in the Firefly session.* Det står i `src/components/CanvasKanter.jsx` to steder: linje 118 i boksen med næste skridt og linje 425 i værkets panel. Det lyder som én bestemt samtale, men det er bare en Cowork-opgave i Claude-appen på Macen. Den skal have skill'en `stefg-canvas-kanter`, forbindelsen Adobe for creativity og adgang til mappen `Canvas edges`. En ny opgave kan altid startes.
+
+**Løsning.**
+- Boksen med næste skridt:
+  - siger *Start a Cowork task in the Claude app and write **lav kanterne**.*;
+  - fortsætter med en kort, altid synlig linje: *It needs the Adobe for creativity connector and access to the Canvas edges folder. Any new task will do; if Adobe stops after about an hour, connect it again and write lav kanterne again.*
+- Værkets panel: *Waiting for Firefly: write **lav kanterne** in a Cowork task in the Claude app.*
+- Ordet "Firefly session" bruges ikke længere nogen steder i appen.
+- README: i afsnittet *No buttons* skrives det samme, og at skill'en `stefg-canvas-kanter` er det, der kører Firefly.
+
+**Testplan.**
+- smoke:crop venter på linjen med "waiting for Firefly" og "lav kanterne". Den skal også tjekke "Cowork task", og at "Firefly session" ikke står i `.canvas-kanter`.
+- Kør vitest, `npm run build`, `smoke:crop` og `smoke`.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
