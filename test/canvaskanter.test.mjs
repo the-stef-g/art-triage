@@ -171,11 +171,19 @@ describe('fra input til canvas-master', () => {
 
     // Eksport: forsiden plus 4 cm pr. side ved 60 x 40 cm.
     const ex = await kanter.eksporter(st.imageId, '3:2', { bredde: 60, hoejde: 40 });
-    expect(ex.fil).toBe(join(root, 'Approved', 'Wet Red', 'Print files', 'Wet Red 3x2 60x40cm canvas.tif'));
+    expect(ex.fil).toBe(join(root, 'Approved', 'Wet Red', 'Print files', 'Wet Red 3x2 60x40cm canvas.jpg'));
     const e = Math.round((200 / 40) * 4);
     expect(ex.kant).toBe(e);
     const em = await sharp(ex.fil).metadata();
-    expect([em.width, em.height, em.depth, em.space]).toEqual([300 + 2 * e, 200 + 2 * e, 'uchar', 'srgb']);
+    expect([em.format, em.width, em.height, em.depth, em.space]).toEqual(['jpeg', 300 + 2 * e, 200 + 2 * e, 'uchar', 'srgb']);
+    expect(ex.kvalitet).toBe(95);
+    expect(ex.gammel).toBe(null);
+    // En eksport fra foer 0.91.0 (TIFF med samme navn) meldes, saa den kan
+    // lægges i papirkurven. Canvas-masteren er stadig en TIFF.
+    writeFileSync(ex.fil.replace(/\.jpg$/, '.tif'), 'gammel');
+    const ex2 = await kanter.eksporter(st.imageId, '3:2', { bredde: 60, hoejde: 40 });
+    expect(ex2.gammel).toBe(ex.fil.replace(/\.jpg$/, '.tif'));
+    expect((await sharp(res.fil).metadata()).format).toBe('tiff');
     await expect(kanter.eksporter(st.imageId, '3:2', { bredde: 61, hoejde: 40 })).rejects.toThrow(/not a canvas size/);
   });
 
@@ -195,6 +203,36 @@ describe('fra input til canvas-master', () => {
     const forside = await sharp(res.fil).extract({ left: res.kantX, top: res.kantY, width: 600, height: 400 }).removeAlpha().raw().toBuffer();
     const orig = await sharp(giga).removeAlpha().raw().toBuffer();
     expect(Buffer.compare(forside, orig)).toBe(0);
+  });
+});
+
+describe('en for stor forstoerrelse', () => {
+  it('bruges ikke som forside paa canvas-masteren; en paa maalet goer', async () => {
+    const edits = join(root, 'Approved', 'Wet Red', 'Edits');
+    mkdirSync(edits, { recursive: true });
+    const stor = join(edits, 'Wet Red 3-2-giga.tif');
+    await sharp({ create: { width: 600, height: 400, channels: 3, background: { r: 10, g: 120, b: 200 } } }).tiff().toFile(stor);
+    catalog.sync();
+    // Maalet er 450 x 300: forstoerrelsen paa 600 x 400 er for stor.
+    catalog._gigaMaalFor = () => ({ bredde: 450, hoejde: 300 });
+    for (const f of catalog.gigaUdenMaal()) catalog.gemPixelmaal(f.id, f.mtime, { bredde: 600, hoejde: 400 });
+    await kanter.forbered();
+    await udvid(kanter.oversigt().liste[0]);
+    await kanter.tjek();
+    const foer = await kanter.godkend(kanter.oversigt().liste[0].imageId, '3:2');
+    // Forsiden er beskaeringen (300 x 200), ikke den for store.
+    expect(foer.bredde - 2 * foer.kantX).toBe(300);
+
+    // Gigapixel gemmer den rigtige stoerrelse ved siden af: masteren laves om.
+    const ok = join(edits, 'Wet Red 3-2-giga-gigapixel.tif');
+    await sharp({ create: { width: 450, height: 300, channels: 3, background: { r: 10, g: 120, b: 200 } } }).tiff().toFile(ok);
+    catalog.sync();
+    for (const f of catalog.gigaUdenMaal()) catalog.gemPixelmaal(f.id, f.mtime, { bredde: 450, hoejde: 300 });
+    const { lavet } = await kanter.opdaterMastre();
+    expect(lavet).toHaveLength(1);
+    const m = await sharp(foer.fil).metadata();
+    expect(m.width).toBeGreaterThan(450);
+    expect(m.width).toBeLessThan(600);
   });
 });
 
@@ -404,7 +442,7 @@ describe('eksport med en kant der mangler lidt', () => {
   }
 
   it('hoejst 1 mm fyldes ud med de yderste pixels, mere giver fejlen', async () => {
-    const ud = join(root, 'ud', 'x.tif');
+    const ud = join(root, 'ud', 'x.jpg');
     const fil = await master(395);
     const res = await eksporterCanvas({ master: fil, kantX: 395, kantY: 395, stoerrelse: { bredde: 30, hoejde: 30 }, ud });
     expect([res.bredde, res.hoejde, res.kant, res.udfyldt]).toEqual([3800, 3800, 400, 5]);
@@ -413,12 +451,14 @@ describe('eksport med en kant der mangler lidt', () => {
     expect(res.dpi).toBe(254);
     const px = await sharp(ud).removeAlpha().raw().toBuffer();
     const p = (x, y) => [...px.subarray((y * 3800 + x) * 3, (y * 3800 + x) * 3 + 3)];
-    // De udfyldte 5 px er kopier af den yderste kolonne og raekke fra masteren.
-    for (const x of [0, 2, 4]) expect(p(x, 1000)).toEqual(p(5, 1000));
-    for (const y of [3795, 3799]) expect(p(1000, y)).toEqual(p(1000, 3794));
+    // De udfyldte 5 px er kopier af den yderste kolonne og raekke fra
+    // masteren (JPEG: et par trin af).
+    const naer = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 3);
+    for (const x of [0, 2, 4]) expect(naer(p(x, 1000), p(5, 1000))).toBe(true);
+    for (const y of [3795, 3799]) expect(naer(p(1000, y), p(1000, 3794))).toBe(true);
     // Inde i masteren er det masterens egne pixels: kolonne 5 er masterens 0.
-    expect(p(5, 1000)[0]).toBe(0);
-    expect(p(6, 1000)[0]).toBe(1);
+    expect(p(5, 1000)[0]).toBeLessThanOrEqual(3);
+    expect(p(30, 1000)[0]).toBeGreaterThanOrEqual(22);
 
     const smal = await master(389);
     await expect(eksporterCanvas({ master: smal, kantX: 389, kantY: 389, stoerrelse: { bredde: 30, hoejde: 30 }, ud }))
@@ -451,9 +491,9 @@ describe('kun fotografier', () => {
     expect(kanter.klarListe()).toEqual([]);
     expect(() => kanter.afvis(id, '3:2')).toThrow(/not a photograph/);
     const ex = await kanter.eksporter(id, '3:2', { bredde: 60, hoejde: 40 });
-    expect(ex.fil).toBe(join(root, 'Approved', 'Wet Red', 'Print files', 'Wet Red 3x2 60x40cm canvas.tif'));
+    expect(ex.fil).toBe(join(root, 'Approved', 'Wet Red', 'Print files', 'Wet Red 3x2 60x40cm canvas.jpg'));
     const m = await sharp(ex.fil).metadata();
-    expect([m.width, m.height, m.depth, m.space]).toEqual([300, 200, 'uchar', 'srgb']);
+    expect([m.format, m.width, m.height, m.depth, m.space]).toEqual(['jpeg', 300, 200, 'uchar', 'srgb']);
     expect(ex.kant).toBe(0);
     // Uden kategori spoerger appen, om det er et fotografi; det er ikke
     // Not needed og ikke en manglende kant.
@@ -515,7 +555,7 @@ describe('eksporten i stoerrelsens oploesning', () => {
     await sharp({ create: { width: 1900, height: 1900, channels: 3, background: { r: 200, g: 40, b: 40 } } })
       .composite([{ input: { create: { width: 1500, height: 1500, channels: 3, background: { r: 20, g: 90, b: 200 } } }, left: 200, top: 200 }])
       .tiff().toFile(fil);
-    const ud = join(root, 'ud', 'Wet Red 1x1 30x30cm canvas.tif');
+    const ud = join(root, 'ud', 'Wet Red 1x1 30x30cm canvas.jpg');
     const res = await eksporterCanvas({ master: fil, kantX: 200, kantY: 200, stoerrelse: { bredde: 30, hoejde: 30 }, ud, dpi: 100 });
     const hel = Math.round((38 * 100) / 2.54);
     expect([res.bredde, res.hoejde]).toEqual([hel, hel]);
@@ -532,7 +572,7 @@ describe('eksporten i stoerrelsens oploesning', () => {
     // Uden kant (et grafisk vaerk): forsiden ved 100 DPI.
     const pm = join(root, 'pm.tif');
     await sharp({ create: { width: 1500, height: 1500, channels: 3, background: { r: 20, g: 90, b: 200 } } }).tiff().toFile(pm);
-    const u2 = await eksporterUdenKant({ printmaster: { fil: pm, rotation: 0, bredde: 1500, hoejde: 1500 }, stoerrelse: { bredde: 30, hoejde: 30 }, ud: join(root, 'ud', 'g.tif'), dpi: 100 });
+    const u2 = await eksporterUdenKant({ printmaster: { fil: pm, rotation: 0, bredde: 1500, hoejde: 1500 }, stoerrelse: { bredde: 30, hoejde: 30 }, ud: join(root, 'ud', 'g.jpg'), dpi: 100 });
     expect([u2.bredde, u2.hoejde, u2.dpi, u2.lavOpl]).toEqual([Math.round((30 * 100) / 2.54), Math.round((30 * 100) / 2.54), 100, false]);
   });
 });

@@ -612,12 +612,8 @@ export default function App() {
     sendToEditor: async (program) => {
       const f = getFocused();
       if (!f) return;
-      let ids = [f.version_id];
-      if (program === 'Topaz Gigapixel' && selectedRef.current.length > 1) {
-        const valgt = new Set(selectedRef.current);
-        const krop = rowsRef.current.filter((r) => valgt.has(r.version_id) && !r.giga).map((r) => r.version_id);
-        if (krop.length) ids = krop;
-      }
+      // Én fil ad gangen: Gigapixel er besvaerlig med flere.
+      const ids = [f.version_id];
       try {
         const res = await invoke('edit:send', { versionIds: ids, program });
         visBesked(!res.kopi
@@ -845,7 +841,8 @@ export default function App() {
         // Gigapixel), og op igen.
         if (filterRef.current.fase === 4 && !udvid && sel.length <= 1) {
           const kl = kantLinjerRef.current || [];
-          const pk = printKantRef.current;
+          // En aktiv beskaering og en aktiv canvas-linje udelukker hinanden.
+          const pk = activeRef.current == null ? printKantRef.current : null;
           if (pk) {
             const i = kl.findIndex((x) => x.imageId === pk.imageId && x.format === pk.format);
             if (delta > 0) {
@@ -1070,7 +1067,7 @@ export default function App() {
               selected={selected}
               active={active}
               setSelected={setSelected}
-              setActive={setActive}
+              setActive={(id) => { setPrintKant(null); setActive(id); }}
               ankerRef={ankerRef}
               thumbRev={thumbRev}
               dataRev={dataRev}
@@ -1176,16 +1173,6 @@ export default function App() {
           onError={visFejl}
           shopNode={produktLayout ? shopNode : null}
           cropNode={cropLayout ? cropNode : null}
-          formatAntal={filter.fase === 4 ? FORMAT_ORDEN.map((f) => [f, rows.filter((r) => r.crop === f).length]) : null}
-          onVaelgFormat={(f) => {
-            // Print: alle beskaeringer i formatet, saa de kan sendes til
-            // Gigapixel paa én gang med samme indstilling.
-            const ids = rows.filter((r) => r.crop === f).map((r) => r.version_id);
-            if (!ids.length) return;
-            ankerRef.current = rows.findIndex((r) => r.version_id === ids[0]);
-            setSelected(ids);
-            setActive(ids[0]);
-          }}
         />
         )}
         {cropLayout && <div className="crop-midte" ref={setCropNode} />}

@@ -317,11 +317,10 @@ try {
   await page.locator('.print-linje:not(.hoved):not(.kant-giga-linje)').first().click();
   await page.waitForSelector('button:has-text("Enlarge in Gigapixel")', { timeout: 10000 });
   await page.waitForSelector('.gigapixel-maal >> text=17717 px', { timeout: 10000 });
-  // Filstoerrelsen staar i listen, og formatknappen vaelger alle i formatet.
+  // Filstoerrelsen staar i listen. Formatknapperne er vaek (én fil ad
+  // gangen til Gigapixel).
   await page.waitForSelector('.print-linje:not(.hoved):not(.kant-giga-linje) .stoerrelse', { timeout: 10000 });
-  await page.locator('.format-valg button', { hasText: '3:2' }).click();
-  await page.waitForSelector('.print-linje.valgt', { timeout: 5000 });
-  if (!(await page.locator('.format-valg button', { hasText: '1:1' }).isDisabled())) throw new Error('1:1 er ikke graa uden 1:1-beskaeringer');
+  if (await page.locator('.format-valg, .gigapixel-formater').count()) throw new Error('Formatknapperne staar der stadig i Print');
   if (await page.locator('button', { hasText: 'Make print file' }).count()) {
     throw new Error('Beskaeringen har en printknap foer den er forstoerret');
   }
@@ -495,6 +494,12 @@ try {
   // R = Reject & next: 2:3 er tilbage i Ready for AI, og der er ikke flere.
   await page.keyboard.press('r');
   await page.waitForSelector('.canvas-midte >> text=All canvas edges reviewed', { timeout: 20000 });
+  // Needs review 0: intet vaerk i midten, kun beskeden.
+  const tomMidte = await page.evaluate(() => ({
+    h2: !!document.querySelector('.canvas-midte h2'),
+    preview: !!document.querySelector('.canvas-midte .kant-hel, .canvas-midte .laerred-scene'),
+  }));
+  if (tomMidte.h2 || tomMidte.preview) throw new Error(`Needs review 0 viser stadig et vaerk: ${JSON.stringify(tomMidte)}`);
   await page.waitForSelector('.kant-filtre button:has-text("Ready for AI 1")', { timeout: 10000 });
   if (existsSync(join(kantDir, 'blaa 2x3 expanded.png'))) throw new Error('R flyttede ikke filen til rejected/');
   if (await page.locator('.fase.canvas-fane .antal').count()) throw new Error('Boblen staar der stadig uden noget til review');
@@ -519,7 +524,21 @@ try {
   await page.locator('.fase', { hasText: 'Print' }).click();
   await page.waitForSelector('.kant-giga-linje >> text=blaa 1x1 canvas', { timeout: 10000 });
   await page.waitForSelector('.kant-giga-linje >> text=Not sent', { timeout: 5000 });
-  await page.waitForSelector('.kant-giga button:has-text("Enlarge in Gigapixel (1)")', { timeout: 5000 });
+  // Ingen formatknapper; Enlarge in Gigapixel er graa uden en valgt linje.
+  if (await page.locator('.kant-giga-top .kant-giga-knapper button').count() !== 1) throw new Error('Der er stadig formatknapper over canvas-linjerne');
+  if (!await page.locator('.kant-giga button:has-text("Enlarge in Gigapixel")').isDisabled()) throw new Error('Enlarge in Gigapixel er ikke graa uden en valgt linje');
+  // Én markering i hele listen: canvas-linjen, saa beskaeringen, og omvendt.
+  await page.locator('.kant-giga-linje').first().click();
+  await page.waitForSelector('.kant-giga-linje.valgt', { timeout: 5000 });
+  if (await page.locator('.kant-giga button:has-text("Enlarge in Gigapixel")').isDisabled()) throw new Error('Enlarge in Gigapixel er graa med en valgt linje');
+  await page.locator('.print-linje:not(.hoved):not(.kant-giga-linje)').first().click();
+  await page.waitForTimeout(200);
+  let valgte = await page.locator('.print-liste .print-linje.valgt').count();
+  if (valgte !== 1 || await page.locator('.kant-giga-linje.valgt').count()) throw new Error(`${valgte} markerede efter klik paa beskaeringen`);
+  await page.locator('.kant-giga-linje').first().click();
+  await page.waitForTimeout(200);
+  valgte = await page.locator('.print-liste .print-linje.valgt').count();
+  if (valgte !== 1 || !await page.locator('.kant-giga-linje.valgt').count()) throw new Error(`${valgte} markerede efter klik paa canvas-linjen`);
   // ↓ fra den sidste beskaering gaar ned i canvas-linjen, og hoejre kolonne
   // viser kanten; ↑ gaar tilbage.
   await page.locator('.print-linje:not(.hoved):not(.kant-giga-linje)').last().click();
@@ -553,7 +572,8 @@ try {
   await page.locator('.canvas-midte button', { hasText: 'Export canvas file' }).click();
   await page.waitForSelector('.canvas-midte .shop-fremdrift', { timeout: 30000 });
   const pf = join(lib, 'Approved', 'blaa', 'Print files');
-  if (!existsSync(join(pf, 'blaa 1x1 30x30cm canvas.tif'))) {
+  if (existsSync(join(pf, 'blaa 1x1 30x30cm canvas.tif'))) throw new Error('Canvas-filen blev gemt som TIFF');
+  if (!existsSync(join(pf, 'blaa 1x1 30x30cm canvas.jpg'))) {
     throw new Error(`Canvas-filen blev ikke eksporteret til Print files: ${readdirSync(pf)}`);
   }
   if (existsSync(join(kantDir, 'print'))) throw new Error('Der er stadig en print-mappe i Canvas edges');
@@ -583,7 +603,7 @@ try {
   await linje11.locator('select').selectOption('50x50');
   await linje11.locator('button', { hasText: 'Export canvas file' }).click();
   await linje11.locator('.shop-fremdrift').waitFor({ timeout: 30000 });
-  const udenKant = join(pf, 'blaa 1x1 50x50cm canvas.tif');
+  const udenKant = join(pf, 'blaa 1x1 50x50cm canvas.jpg');
   if (!existsSync(udenKant)) throw new Error('Det grafiske vaerk blev ikke eksporteret');
   const um = await sharp(udenKant).metadata();
   if (um.width !== um.height) throw new Error(`Eksporten uden kant er ${um.width} x ${um.height}`);
@@ -608,6 +628,26 @@ try {
   if (!existsSync(printfil)) throw new Error('Printfilen blev ikke lavet automatisk');
   const am = await sharp(printfil).metadata();
   if (am.width !== gm.width * 2) throw new Error(`Den automatiske printfil er ${am.width} px bred`);
+
+  // Maalt bagud: en forstoerrelse der er stoerre end maalet (her sat i
+  // kataloget, saa filen kan vaere lille) staar oeverst i Print med Next,
+  // ogsaa naar vaerket er i shoppen.
+  {
+    const { DatabaseSync } = await import('node:sqlite');
+    const db2 = new DatabaseSync(join(lib, '.art-triage', 'katalog.sqlite'));
+    const f = db2.prepare('SELECT id, mtime FROM files WHERE rel_path=?').get('Approved/blaa/Edits/blaa 1-1-giga.png');
+    if (!f) throw new Error('-giga-filen er ikke i kataloget');
+    db2.prepare('INSERT INTO pixelmaal(file_id, mtime, bredde, hoejde) VALUES(?,?,?,?) ON CONFLICT(file_id) DO UPDATE SET mtime=excluded.mtime, bredde=excluded.bredde, hoejde=excluded.hoejde')
+      .run(f.id, f.mtime, 40000, 40000);
+    db2.close();
+  }
+  await page.locator('.fase', { hasText: 'Crop' }).click();
+  await page.locator('.fase', { hasText: 'Print' }).click();
+  await page.waitForSelector('.for-store-linje >> text=1 enlargement is larger than needed', { timeout: 20000 });
+  await page.locator('.for-store-linje button', { hasText: 'Next' }).click();
+  await page.waitForSelector('.print-linje.valgt.aktiv:not(.kant-giga-linje) .badge.beskaering:has-text("1:1")', { timeout: 5000 });
+  await page.waitForSelector('.print-linje.aktiv .for-stor, .inspector >> text=Too large', { timeout: 10000 }).catch(() => {});
+  await page.screenshot({ path: join(projectRoot, 'smoke-for-store.png') });
 
   console.log('SMOKE OK: beskaering gemmer en ny fil i Master');
   succes = true;

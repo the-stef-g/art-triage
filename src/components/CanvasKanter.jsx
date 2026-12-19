@@ -211,18 +211,17 @@ export async function sendKanterTilGigapixel(items, onError) {
 
 // Print: de godkendte kanter der skal gennem Gigapixel (i alle faser, ogsaa
 // vaerker der allerede er i shoppen), og de forstoerrede for vaerkerne i
-// listen. Egen markering: klik, Cmd+klik.
+// listen. Markeringen er den aktive linje (én ad gangen, delt med listen
+// over: et klik her fjerner markeringen deroppe og omvendt).
 export function KantGigaLinjer({ rows = [], onError = null, aktiv = null, onAktiv = null, linjerRef = null }) {
   const data = useKanter();
-  const [valgt, setValgt] = useState([]);
   const [busy, setBusy] = useState(false);
   const boksRef = useRef(null);
   const aktivNoegle = aktiv ? `${aktiv.imageId}|${aktiv.format}` : null;
-  // Pilene i Print gaar fra beskaeringerne ned i linjerne: den aktive er
-  // markeret og rulles ind i billedet.
+  // Pilene i Print gaar fra beskaeringerne ned i linjerne: den aktive rulles
+  // ind i billedet.
   useEffect(() => {
     if (!aktivNoegle) return;
-    setValgt([aktivNoegle]);
     boksRef.current?.querySelector('.kant-giga-linje.aktiv')?.scrollIntoView({ block: 'nearest' });
   }, [aktivNoegle]);
   const iListen = new Set(rows.map((r) => r.image_id));
@@ -231,19 +230,12 @@ export function KantGigaLinjer({ rows = [], onError = null, aktiv = null, onAkti
   if (linjerRef) linjerRef.current = linjer.map((x) => ({ imageId: x.imageId, format: x.format }));
   if (!linjer.length) return null;
   const noegle = (x) => `${x.imageId}|${x.format}`;
-  const valgte = linjer.filter((x) => valgt.includes(noegle(x)));
+  const valgt = linjer.find((x) => noegle(x) === aktivNoegle) || null;
   const mangler = linjer.filter((x) => !x.gigapixel.forstoerret || x.gigapixel.status === 'stor' || x.gigapixel.status === 'lille');
-  const klik = (x, e) => {
-    const k = noegle(x);
-    if (e.metaKey || e.ctrlKey) setValgt((v) => (v.includes(k) ? v.filter((y) => y !== k) : [...v, k]));
-    else setValgt([k]);
-    onAktiv?.({ imageId: x.imageId, format: x.format });
-  };
-  const formater = [...new Set(mangler.map((x) => x.format))];
-  const send = async (items) => {
-    if (!items.length || busy) return;
+  const send = async () => {
+    if (!valgt || busy) return;
     setBusy(true);
-    await sendKanterTilGigapixel(items, onError);
+    await sendKanterTilGigapixel([valgt], onError);
     setBusy(false);
   };
   return (
@@ -254,16 +246,13 @@ export function KantGigaLinjer({ rows = [], onError = null, aktiv = null, onAkti
           {mangler.length ? `${mangler.length} not enlarged yet. Gigapixel saves next to them and the app makes the canvas master again.` : 'All enlarged.'}
         </span>
         <span className="kant-giga-knapper">
-          {formater.map((f) => (
-            <button key={f} className="lille" onClick={() => setValgt(mangler.filter((x) => x.format === f).map(noegle))}>{f}</button>
-          ))}
           <button
             className="primaer lille"
-            disabled={busy || !(valgte.length ? valgte : mangler).length}
-            onClick={() => send(valgte.length ? valgte : mangler)}
-            title="Open the edges in Topaz Gigapixel. The target width is copied."
+            disabled={busy || !valgt}
+            onClick={send}
+            title={valgt ? 'Open the edge in Topaz Gigapixel. The target width is copied.' : 'Select a line first'}
           >
-            {busy ? 'Opening …' : `Enlarge in Gigapixel (${(valgte.length ? valgte : mangler).length})`}
+            {busy ? 'Opening …' : 'Enlarge in Gigapixel'}
           </button>
         </span>
       </div>
@@ -274,8 +263,8 @@ export function KantGigaLinjer({ rows = [], onError = null, aktiv = null, onAkti
           <div
             key={noegle(x)}
             role="row"
-            className={`print-linje kant-giga-linje ${valgt.includes(noegle(x)) ? 'valgt' : ''} ${noegle(x) === aktivNoegle ? 'aktiv' : ''}`}
-            onClick={(e) => klik(x, e)}
+            className={`print-linje kant-giga-linje ${noegle(x) === aktivNoegle ? 'valgt aktiv' : ''}`}
+            onClick={() => onAktiv?.({ imageId: x.imageId, format: x.format })}
           >
             <img src={thumbUrl(x.thumb.fileId, x.thumb.mtime, 512, x.thumb.rotation)} alt="" draggable={false} />
             <span className="navn">
@@ -354,9 +343,9 @@ export function CanvasFane({ onError = null, tasterRef = null, start = null }) {
   }, [data, filter]);
   const alle = data ? data.liste.filter((x) => x.status !== 'notNeeded') : [];
   const synlige = filter && filter !== 'all' ? alle.filter((x) => x.status === filter) : alle;
-  // Er intet valgt (eller findes det ikke mere), vises den foerste i listen,
-  // eller den foerste i det hele, naar filteret er tomt.
-  const aktuel = (valgt && alle.find((x) => samme(x, valgt))) || synlige[0] || alle[0] || null;
+  // Kun en beskaering i filteret vises: den valgte, ellers den foerste i
+  // filteret. Er filteret tomt (Needs review 0), er midten tom.
+  const aktuel = (valgt && synlige.find((x) => samme(x, valgt))) || synlige[0] || null;
   const vaelg = (x) => { if (x) setValgt({ imageId: x.imageId, format: x.format }); };
   useEffect(() => {
     listeRef.current?.querySelector('.kant-raekke.aktiv')?.scrollIntoView({ block: 'nearest' });
@@ -443,8 +432,15 @@ export function CanvasFane({ onError = null, tasterRef = null, start = null }) {
               visning={visning}
             />
           </>
-        ) : (
+        ) : !alle.length ? (
           <p className="tom canvas-fane-tom">No canvas edges yet. Photographs with crops in Masters get them.</p>
+        ) : filter === 'review' ? (
+          <div className="canvas-fane-tom">
+            <p className="kant-faerdig">✓ All canvas edges reviewed</p>
+            {data.antal.ready > 0 && <p className="tom">{data.antal.ready} waiting for Firefly.</p>}
+          </div>
+        ) : (
+          <p className="tom canvas-fane-tom">None here.</p>
         )}
       </section>
     </>

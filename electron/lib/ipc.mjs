@@ -297,12 +297,33 @@ export class AppSession {
   // printfilen. Foerst naar filen har ligget stille et ojeblik, og kun naar
   // den er stoerre end beskaeringen: ellers er det bare kopien, der blev
   // sendt til Gigapixel.
+  // Maaler pixelmaalene paa de -giga-filer der ikke er maalt, saa for store
+  // forstoerrelser kan vises i Print (ogsaa vaerker i shoppen).
+  async _maalGigaer() {
+    const catalog = this.catalog;
+    if (!catalog) return;
+    let n = 0;
+    for (const f of catalog.gigaUdenMaal()) {
+      const maal = await pixelMaal(catalog.abs(f.rel_path));
+      if (!maal) continue;
+      catalog.gemPixelmaal(f.id, f.mtime, maal);
+      n++;
+    }
+    if (!n) return;
+    const forStore = catalog.forStoreForstoerrelser();
+    const gb = forStore.reduce((s, x) => s + x.bytes, 0) / 1e9;
+    this.log(`enlargements: measured ${n}; ${forStore.length} larger than the target (${gb.toFixed(1)} GB)`);
+    this.broadcast('changed');
+  }
+
   async _autoPrint() {
     if (this.autoPrintKoerer || !this.catalog) return;
     this.autoPrintKoerer = true;
     const catalog = this.catalog;
     let igen = false;
     try {
+      // Foerst maalene, saa en for stor forstoerrelse ikke bliver valgt.
+      await this._maalGigaer().catch((err) => this.log(`measuring enlargements failed: ${String(err?.message || err).slice(0, 200)}`));
       for (const k of catalog.autoPrintKandidater()) {
         const noegle = `${k.rel}|${k.mtime}`;
         if (this.autoPrintSet.has(noegle)) continue;
@@ -1363,6 +1384,17 @@ export class AppSession {
         await openInApp(app.appPath, filer);
         return { rel: filer[0].slice(catalog.root.length + 1), antal: filer.length, kopi: false };
       }
+      // Sendes en beskaering igen, fordi forstoerrelsen er for stor, gaar
+      // den for store i papirkurven, saa den nye kopi faar det rene navn.
+      if (suffiks === 'giga') {
+        for (const id of ids) {
+          for (const gammel of catalog.forStoreGigaerFor(id)) {
+            await shell.trashItem(gammel);
+            this.log(`gigapixel: ${gammel.slice(catalog.root.length + 1)} was larger than the target; moved to the Trash`);
+          }
+        }
+        if (ids.length) await this.runSync('for store forstoerrelser');
+      }
       const filer = ids.map((id) => catalog.kopiTilEdits(id, suffiks));
       for (const dest of filer) this.log(`edit: copy for ${program} -> ${dest.slice(catalog.root.length + 1)}`);
       await this.runSync('kopi til editor');
@@ -1382,6 +1414,11 @@ export class AppSession {
 
     // Fase 4: printfiler til Prodigi, én pr. markeret forstoerrelse i Edits.
     // Prislisten: version, dato og det stoerste print i hvert format.
+    // For store forstoerrelser: en linje pr. beskaering, og pladsen de tager.
+    handle('print:forStore', () => {
+      const liste = this.requireCatalog().forStoreForstoerrelser();
+      return { liste, bytes: liste.reduce((s, x) => s + x.bytes, 0) };
+    });
     handle('print:prisliste', () => ({ version: PRISLISTE.version, dato: PRISLISTE.date }));
     // Maalene paa filerne i pixels, og hvad Gigapixel skal forstoerre til.
     // Gemmes pr. fil og mtime, saa listen ikke laeser filerne hver gang.
@@ -1601,7 +1638,16 @@ export class AppSession {
     });
     handle('kanter:eksporter', ({ imageId, format, stoerrelse }) => this._arbejde('exporting a canvas file', async () => {
       const res = await this.requireKanter().eksporter(imageId, format, stoerrelse);
-      this.log(`canvas edges: exported ${basename(res.fil)} (${res.bredde} × ${res.hoejde}, ${res.bytes} bytes)`);
+      this.log(`canvas edges: exported ${basename(res.fil)} (${res.bredde} × ${res.hoejde}, ${res.bytes} bytes, JPEG quality ${res.kvalitet ?? 'lowest'})`);
+      // Den gamle TIFF med samme navn (foer 0.91.0) i papirkurven.
+      if (res.gammel) {
+        try {
+          await shell.trashItem(res.gammel);
+          this.log(`canvas edges: old TIFF ${basename(res.gammel)} to the Trash`);
+        } catch (err) {
+          this.log(`canvas edges: could not remove the old TIFF: ${String(err?.message || err).slice(0, 160)}`);
+        }
+      }
       return res;
     }));
     handle('kanter:kopierKlar', () => {

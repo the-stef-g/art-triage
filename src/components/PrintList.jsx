@@ -17,6 +17,8 @@ export default function PrintList({ rows, selected, active, setSelected, setActi
   // Den lange side af det stoerste print i hvert format, fra prislisten.
   const [langsider, setLangsider] = useState({});
   const listeRef = useRef(null);
+  // For store forstoerrelser (maalt bagud, ogsaa vaerker i shoppen).
+  const [forStore, setForStore] = useState(null);
 
   // Maalene paa beskaeringerne og deres -giga-filer, i pixels.
   useEffect(() => {
@@ -35,6 +37,22 @@ export default function PrintList({ rows, selected, active, setSelected, setActi
       .catch(() => {});
     return () => { aktuel = false; };
   }, [rows, dataRev]);
+
+  useEffect(() => {
+    let aktuel = true;
+    invoke('print:forStore').then((res) => { if (aktuel) setForStore(res); }).catch(() => {});
+    return () => { aktuel = false; };
+  }, [rows, dataRev]);
+  const forStoreRows = rows.filter((r) => r.for_stor);
+  // Naeste beskaering med en for stor forstoerrelse, efter den aktive.
+  const naeste = () => {
+    if (!forStoreRows.length) return;
+    const i = rows.findIndex((r) => r.version_id === active);
+    const r = rows.slice(i + 1).find((x) => x.for_stor) || forStoreRows[0];
+    ankerRef.current = rows.indexOf(r);
+    setSelected([r.version_id]);
+    setActive(r.version_id);
+  };
 
   useEffect(() => {
     listeRef.current?.querySelector('.print-linje.aktiv')?.scrollIntoView({ block: 'nearest' });
@@ -61,6 +79,16 @@ export default function PrintList({ rows, selected, active, setSelected, setActi
   return (
     <div className="print-liste" ref={listeRef}>
       {foer}
+      {forStoreRows.length > 0 && (
+        <div className="for-store-linje" role="status">
+          <span>
+            <strong>{forStoreRows.length} {forStoreRows.length === 1 ? 'enlargement is' : 'enlargements are'} larger than needed</strong>
+            {forStore?.bytes ? ` · ${formatBytes(forStore.bytes)}` : ''}
+            <span className="hint"> Send each to Gigapixel again; the too-large file goes to the Trash.</span>
+          </span>
+          <button type="button" onClick={naeste}>Next</button>
+        </div>
+      )}
       <div className="print-linje hoved" role="row">
         <span />
         <span>Crop</span>

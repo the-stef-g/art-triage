@@ -82,6 +82,29 @@ export async function pixelAreal(fil) {
   }
 }
 
+// Skriver en JPEG til Prodigi: 8 bit sRGB med sRGB-profilen i filen,
+// kvalitet 95 med fuld farveoploesning (4:4:4) og dpi skrevet i filen.
+// Er filen over maksBytes, saenkes kvaliteten et trin ad gangen; er den
+// stadig over, er kvalitet null, og filen staar med den laveste. Bruges af
+// printfilerne og af canvas-filerne til en ordre.
+export async function skrivPrintJpeg(pipe, fil, { dpi = PRINT_DPI, maksBytes = MAKS_BYTES } = {}) {
+  const sharp = (await import('sharp')).default;
+  const pixels = await pipe.toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
+  let kvalitet = null;
+  for (const q of JPEG_KVALITETER) {
+    await sharp(pixels.data, { raw: pixels.info, limitInputPixels: false })
+      .withIccProfile('srgb')
+      .withMetadata({ density: Math.max(1, Math.round(dpi)) })
+      .jpeg({ quality: q, chromaSubsampling: '4:4:4' })
+      .toFile(fil);
+    if (statSync(fil).size <= maksBytes) {
+      kvalitet = q;
+      break;
+    }
+  }
+  return { kvalitet, bredde: pixels.info.width, hoejde: pixels.info.height };
+}
+
 // base er filens navn uden format, og token formatet ("2-3"). Printfilen
 // laves af den stoerste forstoerrelse fra Edits (fx "Desert 2-3-giga.tif"
 // fra Gigapixel), og ellers af beskaeringen selv. Den er altid praecis i sit
@@ -142,18 +165,7 @@ export async function lavPrintfil({
     // Den indlejrede profil (fx Adobe RGB, ProPhoto eller en CMYK-profil)
     // bruges til at regne farverne om til sRGB, og sRGB lægges i filen.
     // Fuld farveoploesning (4:4:4), saa farvekanter ikke bliver bloede.
-    const pixels = await img.toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
-    for (const q of JPEG_KVALITETER) {
-      await sharp(pixels.data, { raw: pixels.info, limitInputPixels: false })
-        .withIccProfile('srgb')
-        .withMetadata({ density: PRINT_DPI })
-        .jpeg({ quality: q, chromaSubsampling: '4:4:4' })
-        .toFile(tmp);
-      if (statSync(tmp).size <= maksBytes) {
-        kvalitet = q;
-        break;
-      }
-    }
+    ({ kvalitet } = await skrivPrintJpeg(img, tmp, { dpi: PRINT_DPI, maksBytes }));
     if (kvalitet === null) {
       throw new Error(`it is over ${Math.round(maksBytes / 1e6)} MB even at quality ${JPEG_KVALITETER[JPEG_KVALITETER.length - 1]}`);
     }

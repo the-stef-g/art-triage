@@ -245,6 +245,73 @@ describe('printfiler i kataloget', () => {
     expect(catalog.autoPrintKandidater()).toEqual([]);
   });
 
+  it('for store forstoerrelser maales bagud: vises i Print, bruges ikke, og den rigtige vinder', async () => {
+    // Maalet i testen: 3:2 skal vaere 240 x 160.
+    catalog._gigaMaalFor = (token) => (token === '3-2' ? { bredde: 240, hoejde: 160 } : null);
+    const edits = join(root, 'Approved', 'Desert', 'Edits');
+    await p3Tiff(join(root, 'Approved', 'Desert', 'Masters', 'Desert 3-2.tif'), 60, 40);
+    await p3Tiff(join(edits, 'Desert 3-2-giga.tif'), 360, 240);
+    catalog.sync();
+    // Foer maalingen ved kataloget det ikke.
+    expect(catalog.gigaUdenMaal().map((f) => f.rel_path)).toEqual(['Approved/Desert/Edits/Desert 3-2-giga.tif']);
+    expect(catalog.forStoreForstoerrelser()).toEqual([]);
+    for (const f of catalog.gigaUdenMaal()) catalog.gemPixelmaal(f.id, f.mtime, { bredde: 360, hoejde: 240 });
+    expect(catalog.gigaUdenMaal()).toEqual([]);
+
+    const forStore = catalog.forStoreForstoerrelser();
+    expect(forStore.map((x) => [x.rel, x.giga])).toEqual([
+      ['Approved/Desert/Masters/Desert 3-2.tif', 'Approved/Desert/Edits/Desert 3-2-giga.tif'],
+    ]);
+    expect(forStore[0].bytes).toBeGreaterThan(0);
+    const krop = catalog.listVersions({ fase: 4 }).find((r) => !r.giga);
+    expect(krop.for_stor).toBe(true);
+    expect(catalog.erForStorGiga(join(edits, 'Desert 3-2-giga.tif'))).toBe(true);
+    // Den bliver aldrig til en printfil.
+    expect(catalog.autoPrintKandidater()).toEqual([]);
+    const giga = catalog.listVersions({ fase: 4 }).find((r) => r.giga);
+    expect(() => catalog.printMaal(giga.version_id)).toThrow(/larger than the target/);
+    // Sendt igen: den for store i papirkurven, den nye kopi faar det rene navn.
+    expect(catalog.forStoreGigaerFor(krop.version_id)).toEqual([join(edits, 'Desert 3-2-giga.tif')]);
+    rmSync(join(edits, 'Desert 3-2-giga.tif'));
+    catalog.sync();
+    expect(catalog.kopiTilEdits(krop.version_id, 'giga')).toBe(join(edits, 'Desert 3-2-giga.tif'));
+    // Gigapixel gemmer den rigtige stoerrelse.
+    await p3Tiff(join(edits, 'Desert 3-2-giga-gigapixel.tif'), 240, 160);
+    catalog.sync();
+    for (const f of catalog.gigaUdenMaal()) {
+      const m = await sharp(catalog.abs(f.rel_path)).metadata();
+      catalog.gemPixelmaal(f.id, f.mtime, { bredde: m.width, hoejde: m.height });
+    }
+    expect(catalog.forStoreForstoerrelser()).toEqual([]);
+    expect(catalog.listVersions({ fase: 4 }).find((r) => !r.giga).for_stor).toBe(false);
+    const ny = catalog.listVersions({ fase: 4 }).find((r) => r.giga);
+    expect(catalog.printMaal(ny.version_id).kilde).toBe(join(edits, 'Desert 3-2-giga-gigapixel.tif'));
+  });
+
+  it('et vaerk i shoppen med en for stor forstoerrelse kommer tilbage i fase 4', async () => {
+    catalog._gigaMaalFor = () => ({ bredde: 240, hoejde: 160 });
+    await p3Tiff(join(root, 'Approved', 'Desert', 'Masters', 'Desert 3-2.tif'), 60, 40);
+    await p3Tiff(join(root, 'Approved', 'Desert', 'Edits', 'Desert 3-2-giga.tif'), 240, 160);
+    catalog.sync();
+    for (const f of catalog.gigaUdenMaal()) catalog.gemPixelmaal(f.id, f.mtime, { bredde: 240, hoejde: 160 });
+    const giga = catalog.listVersions({ fase: 4 }).find((r) => r.giga);
+    await lavPrintfil(catalog.printMaal(giga.version_id));
+    const imageId = giga.image_id;
+    db.run('INSERT OR IGNORE INTO works(image_id, updated_at) VALUES(?, 0)', imageId);
+    db.run("UPDATE works SET woo_product_id=7, woo_status='publish' WHERE image_id=?", imageId);
+    // I shoppen med printfil og en forstoerrelse paa maalet: ikke i fase 4.
+    expect(catalog.forStoreForstoerrelser()).toEqual([]);
+    expect(catalog.listVersions({ fase: 4 }).filter((r) => !r.giga)).toEqual([]);
+    // Prislisten aendres (maalet halveres): nu er den for stor og staar i Print.
+    catalog._gigaMaalFor = () => ({ bredde: 120, hoejde: 80 });
+    expect(catalog.forStoreForstoerrelser()).toHaveLength(1);
+    const krop = catalog.listVersions({ fase: 4 }).filter((r) => !r.giga);
+    expect(krop.map((r) => [r.rel_path, r.for_stor])).toEqual([['Approved/Desert/Masters/Desert 3-2.tif', true]]);
+    // Maalingen gemmes: ved naeste skanning skal intet maales igen.
+    catalog.sync();
+    expect(catalog.gigaUdenMaal()).toEqual([]);
+  });
+
   it('pixeltallet til Gigapixel: den lange side i cm ved 300 DPI, og formatet', () => {
     expect(gigapixelMaal('2-3', 100)).toEqual({ bredde: 7874, hoejde: 11811 });
     expect(gigapixelMaal('3-2', 100)).toEqual({ bredde: 11811, hoejde: 7874 });

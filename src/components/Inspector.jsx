@@ -12,7 +12,7 @@ import { KantKort } from './CanvasKanter';
 // lige havde skrevet foerst dukkede op hvis man gik væk og tilbage igen.
 export default function Inspector({
   row, fase = 1, selectedCount, valgteVaerker = [], activeKeyword, editors, statusNavne = [], series, act, dataRev, tekstRev = 0, hasKey, shop, onShop, onError,
-  shopNode = null, cropNode = null, formatAntal = null, onVaelgFormat = null,
+  shopNode = null, cropNode = null,
 }) {
   const [versions, setVersions] = useState([]);
   const [keywords, setKeywords] = useState([]);
@@ -503,15 +503,6 @@ export default function Inspector({
               ? `${row.forstoerrelse.split('/').pop()} in Edits.`
               : 'Not enlarged yet. Send the crop to Gigapixel; the copy goes in Edits with -giga in its name. Save the enlargement over it, and the app makes the print file.'}
           </p>
-          {formatAntal && (
-            <div className="knapraekke format-valg" title="Select every crop in this format, to send them to Gigapixel with the same setting">
-              {formatAntal.map(([f, n]) => (
-                <button key={f} className="lille" disabled={!n} onClick={() => onVaelgFormat?.(f)}>
-                  {f}{n ? <span className="antal">{n}</span> : null}
-                </button>
-              ))}
-            </div>
-          )}
           <div className="knapraekke">
             <button
               className="primaer"
@@ -522,10 +513,10 @@ export default function Inspector({
                 act.sendToEditor('Topaz Gigapixel');
               }}
               title={installeret.has('Topaz Gigapixel')
-                ? 'Copy the crop (or all the selected crops) to Edits as …-giga, and open the copies in Gigapixel'
+                ? 'Copy the crop to Edits as …-giga, and open the copy in Gigapixel'
                 : 'Topaz Gigapixel was not found in Applications'}
             >
-              {selectedCount > 1 ? 'Enlarge the selected in Gigapixel' : 'Enlarge in Gigapixel'}
+              Enlarge in Gigapixel
             </button>
           </div>
 

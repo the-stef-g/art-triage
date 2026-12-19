@@ -909,17 +909,6 @@ button.fare { background: var(--kasseret); border-color: var(--kasseret); color:
 .print-linje .stoerrelse { display: block; font-size: 11px; color: var(--tekst-svag); }
 .print-linje .for-stor { color: var(--kasseret); }
 .print-linje .for-stor .stoerrelse { color: var(--kasseret); }
-.format-valg button { display: inline-flex; align-items: center; gap: 6px; }
-.format-valg .antal {
-  font-size: 10px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  background: rgba(255, 255, 255, 0.22);
-  color: #fff;
-  border-radius: 8px;
-  padding: 0 6px;
-  line-height: 15px;
-}
 
 /* Print: kolonnetitlerne bliver staaende oeverst, naar listen rulles. */
 .print-linje.hoved { position: sticky; top: -12px; z-index: 2; background: var(--bg); border-radius: 0; border-bottom: 1px solid var(--kant); }
@@ -1183,3 +1172,13 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 .forstoerrelse-status.for-stor { color: var(--kasseret); }
 .forstoerrelse-status.ok { color: #3a9a5b; }
 .dialog-valg { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 8px 0 4px; cursor: pointer; }
+
+/* Print: for store forstoerrelser (maalt bagud) med Next */
+.for-store-linje {
+  display: flex; align-items: center; gap: 12px; font-size: 12px;
+  border: 1px solid var(--kasseret); border-radius: var(--radius); padding: 8px 14px; margin: 0 0 12px;
+  background: var(--bg-panel);
+}
+.for-store-linje strong { color: var(--kasseret); }
+.for-store-linje .hint { color: var(--tekst-svag); }
+.for-store-linje button { margin-left: auto; cursor: pointer; }

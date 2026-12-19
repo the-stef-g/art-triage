@@ -6,7 +6,8 @@ import {
   copyFileSync, mkdirSync, renameSync, existsSync, statSync, readdirSync, rmdirSync, rmSync,
 } from 'node:fs';
 import { join, dirname, basename, extname, posix } from 'node:path';
-import { printfilNavn, gammelPrintfilNavn } from './printfil.mjs';
+import { printfilNavn, gammelPrintfilNavn, gigapixelMaal, forstoerrelseStatus } from './printfil.mjs';
+import { stoersteLangside } from './prisliste.mjs';
 import { FARVER, KATEGORI_ORD } from './keywords.mjs';
 import { CROP_FORMATS, UNIQUE_CATEGORIES } from './works.mjs';
 
@@ -156,6 +157,14 @@ CREATE TABLE IF NOT EXISTS works(
   generated TEXT,
   woo_product_id INTEGER,
   updated_at INTEGER NOT NULL
+);
+-- Pixelmaal paa -giga-filerne, maalt i baggrunden efter en skanning, saa
+-- for store forstoerrelser kan ses i alle faser (ogsaa i shoppen).
+CREATE TABLE IF NOT EXISTS pixelmaal(
+  file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+  mtime INTEGER NOT NULL,
+  bredde INTEGER,
+  hoejde INTEGER
 );
 -- Canvas-kanterne pr. beskaering (canvasKanter.mjs): input, tjekket af den
 -- udvidede fil, godkendelse og canvas-masterens kanter.
@@ -1103,11 +1112,12 @@ export class Catalog extends EventEmitter {
         r.printfil = this._printfilInfo(r.rel_path);
         r.giga = Boolean(this._gigaDele(r.rel_path));
         // Kopien til Gigapixel ligger ogsaa i Edits, men er ikke stoerre.
-        const st = r.giga ? null : this._printDele(r.rel_path)?.forstoerrelser[0];
+        const st = r.giga ? null : this._nyesteGiga(this._printDele(r.rel_path)?.forstoerrelser || []);
         r.forstoerrelse = st && st.size > r.size ? st.rel_path : null;
         // Den nyeste -giga-fil, ogsaa naar den endnu ikke er stoerre (kopien
         // der er sendt til Gigapixel): listen viser dens maal.
         r.giga_fil = st ? { id: st.id, rel: st.rel_path, mtime: st.mtime, size: st.size } : null;
+        r.for_stor = st ? this.gigaStatus(st) === 'stor' : false;
       }
     }
     // Kaeden master -> beskaering -> -giga -> printfil: er et led nyere end
@@ -1186,6 +1196,105 @@ export class Catalog extends EventEmitter {
     return { work: m[1], base: g[1], token: g[2] };
   }
 
+  // ---------- For store forstoerrelser ----------
+
+  // Det Gigapixel skal forstoerre til i formatet (token "2-3"), fra den
+  // nuvaerende prisliste: det stoerste print ved 300 DPI.
+  _gigaMaalFor(token) {
+    return gigapixelMaal(token, stoersteLangside(String(token).replace('-', ':')));
+  }
+
+  // Alle -giga-filer i Edits: { id, rel_path, mtime, size, token }.
+  gigaFiler() {
+    return this.db.all(
+      "SELECT id, rel_path, mtime, size FROM files WHERE present=1 AND rel_path LIKE 'Approved/%/Edits/%'"
+    ).map((f) => ({ ...f, token: this._gigaDele(f.rel_path)?.token })).filter((f) => f.token);
+  }
+
+  // De -giga-filer, hvis pixelmaal ikke er maalt (eller er aendret siden).
+  gigaUdenMaal() {
+    const kendt = new Map(this.db.all('SELECT file_id, mtime FROM pixelmaal').map((x) => [x.file_id, x.mtime]));
+    return this.gigaFiler().filter((f) => kendt.get(f.id) !== f.mtime);
+  }
+
+  gemPixelmaal(fileId, mtime, maal) {
+    this.db.run(
+      'INSERT INTO pixelmaal(file_id, mtime, bredde, hoejde) VALUES(?,?,?,?) ON CONFLICT(file_id) DO UPDATE SET mtime=excluded.mtime, bredde=excluded.bredde, hoejde=excluded.hoejde',
+      fileId, mtime, maal?.bredde ?? null, maal?.hoejde ?? null
+    );
+  }
+
+  // 'ok', 'lille' eller 'stor' for en -giga-fil ({ id, mtime, rel_path }),
+  // eller null naar den ikke er maalt endnu.
+  gigaStatus(f) {
+    const pm = this.db.get('SELECT mtime, bredde, hoejde FROM pixelmaal WHERE file_id=?', f.id);
+    if (!pm || pm.mtime !== f.mtime || !pm.bredde) return null;
+    const token = this._gigaDele(f.rel_path)?.token;
+    return token ? forstoerrelseStatus({ bredde: pm.bredde, hoejde: pm.hoejde }, this._gigaMaalFor(token)) : null;
+  }
+
+  // Er filen (absolut sti) en -giga, der er stoerre end maalet?
+  erForStorGiga(abs) {
+    const rel = String(abs).startsWith(`${this.root}/`) ? String(abs).slice(this.root.length + 1) : null;
+    if (!rel) return false;
+    const f = this.db.get('SELECT id, mtime, rel_path FROM files WHERE rel_path=? AND present=1', rel);
+    return f ? this.gigaStatus(f) === 'stor' : false;
+  }
+
+  _nyesteGiga(liste) {
+    return liste.reduce((m, g) => (!m || g.mtime > m.mtime ? g : m), null);
+  }
+
+  // Den -giga en printfil laves af: den nyeste, der ikke er for stor, helst
+  // en der er stoerre end beskaeringen (kopien til Gigapixel er ikke).
+  _gigaTilPrint(liste, kropBytes = 0) {
+    const brugbare = liste.filter((g) => this.gigaStatus(g) !== 'stor')
+      .sort((a, b) => b.mtime - a.mtime);
+    return brugbare.find((g) => g.size > kropBytes) || brugbare[0] || null;
+  }
+
+  // Beskaeringerne i Masters, hvis nyeste -giga er stoerre end maalet:
+  // rel_path pr. beskaering.
+  _forStoreBeskaeringer() {
+    return new Set(this.forStoreForstoerrelser().map((x) => x.rel));
+  }
+
+  // Til Print: { rel, fileId, giga, bytes } pr. beskaering med en for stor
+  // nyeste forstoerrelse. bytes er alle dens for store -giga-filer.
+  forStoreForstoerrelser() {
+    const grupper = new Map();
+    for (const g of this.gigaFiler()) {
+      const d = this._gigaDele(g.rel_path);
+      const noegle = `${d.work}|${d.base} ${d.token}`.toLowerCase();
+      if (!grupper.has(noegle)) grupper.set(noegle, { d, filer: [] });
+      grupper.get(noegle).filer.push(g);
+    }
+    const ud = [];
+    for (const { d, filer } of grupper.values()) {
+      const nyeste = this._nyesteGiga(filer);
+      if (this.gigaStatus(nyeste) !== 'stor') continue;
+      const start = `${d.base} ${d.token}`.toLowerCase();
+      const krop = this.db.all(
+        "SELECT id, rel_path FROM files WHERE present=1 AND rel_path LIKE ? ESCAPE '\\'",
+        `Approved/${escapeLike(d.work)}/Masters/%`
+      ).find((x) => stemOf(posix.basename(x.rel_path)).toLowerCase() === start);
+      if (!krop) continue;
+      const bytes = filer.filter((x) => this.gigaStatus(x) === 'stor').reduce((sum, x) => sum + x.size, 0);
+      ud.push({ rel: krop.rel_path, fileId: krop.id, giga: nyeste.rel_path, bytes });
+    }
+    return ud.sort((a, b) => daCollator.compare(a.rel, b.rel));
+  }
+
+  // De for store -giga-filer til en beskaering (absolutte stier): de gaar
+  // i papirkurven, naar beskaeringen sendes til Gigapixel igen.
+  forStoreGigaerFor(versionId) {
+    const v = this.getVersion(versionId);
+    const f = v ? this.getFile(v.effective_file_id) : null;
+    const d = f ? this._printDele(f.rel_path) : null;
+    if (!d?.token) return [];
+    return d.forstoerrelser.filter((g) => this.gigaStatus(g) === 'stor').map((g) => this.abs(g.rel_path));
+  }
+
   // Printfilen til en beskaering i Master eller en forstoerrelse i Edits:
   // { rel, bytes } eller null.
   _printfilInfo(rel) {
@@ -1206,6 +1315,8 @@ export class Catalog extends EventEmitter {
     if (!this.mappestyring) return [];
     return this.listVersions({ fase: 4 })
       .filter((r) => r.giga && (!r.printfil || r.printfil.mtime < r.mtime))
+      // En for stor forstoerrelse bliver aldrig til en printfil.
+      .filter((r) => this.gigaStatus({ id: r.file_id, mtime: r.mtime, rel_path: r.rel_path }) !== 'stor')
       .map((r) => ({ versionId: r.version_id, rel: r.rel_path, mtime: r.mtime }));
   }
 
@@ -1217,6 +1328,9 @@ export class Catalog extends EventEmitter {
     const f = v ? this.getFile(v.effective_file_id) : null;
     if (!f || !f.present) throw new Error('The file is not available right now');
     const g = this._gigaDele(f.rel_path);
+    if (g && this.gigaStatus(f) === 'stor') {
+      throw new Error(`${posix.basename(f.rel_path)} is larger than the target. Enlarge the crop again in Gigapixel to the width in the right-hand column.`);
+    }
     if (g) {
       const start = `${g.base} ${g.token}`.toLowerCase();
       const krop = this.db.all(
@@ -1237,7 +1351,11 @@ export class Catalog extends EventEmitter {
     // aldrig af beskaeringen selv.
     const d = this._printDele(f.rel_path);
     if (d?.token) {
-      const giga = d.forstoerrelser[0];
+      const giga = this._gigaTilPrint(d.forstoerrelser, statSync(this.abs(f.rel_path)).size);
+      if (!giga && d.forstoerrelser.length) {
+        const st = this._nyesteGiga(d.forstoerrelser);
+        throw new Error(`${posix.basename(st.rel_path)} is larger than the target. Enlarge the crop again in Gigapixel to the width in the right-hand column.`);
+      }
       if (!giga) throw new Error('Not enlarged yet. Enlarge the crop in Gigapixel first; the print file is made from the -giga file.');
       const v2 = this.db.get('SELECT id FROM versions WHERE file_id=?', giga.id);
       if (v2) return this.printMaal(v2.id);
@@ -1390,9 +1508,14 @@ export class Catalog extends EventEmitter {
       // Beskaeringerne i Master og forstoerrelserne af dem i Edits. Et
       // publiceret vaerk er kun med, saa laenge et format mangler sin
       // printfil, fx en ny beskaering lavet fra fase 6.
-      case 4: return rows.filter((r) => godk(r)
-        && ((iMaster(r) && r.crop && r.crop !== 'free') || this._gigaDele(r.rel_path))
-        && (!shop.has(r.image_id) || !this._printfilInfo(r.rel_path)));
+      // Ogsaa naar den nyeste forstoerrelse er stoerre end maalet (fx 1:1
+      // efter at 120 x 120 cm forsvandt fra prislisten).
+      case 4: {
+        const forStor = this._forStoreBeskaeringer();
+        return rows.filter((r) => godk(r)
+          && ((iMaster(r) && r.crop && r.crop !== 'free') || this._gigaDele(r.rel_path))
+          && (!shop.has(r.image_id) || !this._printfilInfo(r.rel_path) || forStor.has(r.rel_path)));
+      }
       default: return rows;
     }
   }

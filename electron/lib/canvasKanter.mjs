@@ -15,7 +15,7 @@ import {
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { PRISLISTE } from './prisliste.mjs';
-import { PRINT_DPI, forstoerrelseStatus } from './printfil.mjs';
+import { PRINT_DPI, forstoerrelseStatus, skrivPrintJpeg } from './printfil.mjs';
 
 const mtimeAf = (fil) => {
   try { return Math.floor(statSync(fil).mtimeMs); } catch { return null; }
@@ -132,7 +132,7 @@ export function canvasMasterNavn(base, format) {
 }
 
 export function eksportNavn(titel, format, st) {
-  return `${titel} ${formatX(format)} ${st.bredde}x${st.hoejde}cm canvas.tif`;
+  return `${titel} ${formatX(format)} ${st.bredde}x${st.hoejde}cm canvas.jpg`;
 }
 
 async function sharpMod() {
@@ -283,16 +283,18 @@ function skala(pxPrCm, dpi) {
   return { f, dpi: pxPrCm * f * 2.54, lavOpl: pxPrCm < maal - 1e-6 };
 }
 
-const tiffUd = (pipe, dpi) => pipe
-  .toColourspace('srgb')
-  .withMetadata({ density: dpi })
-  // sharp tager xres i px pr. mm (det skrives i cm i filen).
-  .tiff({ compression: 'lzw', xres: dpi / 25.4, yres: dpi / 25.4, resolutionUnit: 'cm' });
+// Canvas-filen til en ordre er en JPEG som printfilerne (printfil.mjs).
+// Over Prodigis graense selv ved den laveste kvalitet: filen staar, og
+// forStor siger det.
+const jpegUd = async (pipe, dpi, tmp) => {
+  const res = await skrivPrintJpeg(pipe, tmp, { dpi, maksBytes: PRODIGI_MAKS_BYTES });
+  return { width: res.bredde, height: res.hoejde, kvalitet: res.kvalitet };
+};
 
 // Canvas-filen til en ordre: forsiden plus kant og margen pr. side ved den
 // valgte stoerrelse, skaaret ud af canvas-masteren og skaleret ned til
 // dpi. Kanten i px er forsidens korte side x kant-cm / stoerrelsens korte
-// side i cm. Filen er 8-bit sRGB TIFF, maerket med oploesningen.
+// side i cm. Filen er en 8-bit sRGB JPEG, maerket med oploesningen.
 export async function eksporterCanvas({
   master, kantX, kantY, stoerrelse, kantCm = KANT_CM, margenCm = MARGEN_CM, ud, dpi = PRINT_DPI,
 }) {
@@ -327,13 +329,13 @@ export async function eksporterCanvas({
       .extract({ left: kantX - tagX, top: kantY - tagY, width: regW, height: regH });
     if (sk.f < 1) pipe = pipe.resize(helW - 2 * ex.x, helH - 2 * ex.y, { fit: 'fill', kernel: 'lanczos3' });
     if (ex.x || ex.y) pipe = pipe.extend({ left: ex.x, right: ex.x, top: ex.y, bottom: ex.y, extendWith: 'copy' });
-    const info = await tiffUd(pipe, sk.dpi).toFile(tmp);
+    const info = await jpegUd(pipe, sk.dpi, tmp);
     renameSync(tmp, ud);
     const bytes = statSync(ud).size;
     return {
       bredde: info.width, hoejde: info.height, kant: e, udfyldt: Math.max(udfyldX, udfyldY),
       dpi: Math.round(sk.dpi), lavOpl: sk.lavOpl, cm: { ...stoerrelse }, kantCm: kantCm + margenCm,
-      bytes, forStor: bytes > PRODIGI_MAKS_BYTES,
+      bytes, forStor: bytes > PRODIGI_MAKS_BYTES, kvalitet: info.kvalitet,
     };
   } finally {
     rmSync(tmp, { force: true });
@@ -341,7 +343,7 @@ export async function eksporterCanvas({
 }
 
 // Eksport uden ekstra kant (vaerker der ikke er fotografier): printmasteren
-// ved stoerrelsen, skaleret ned til dpi, 8-bit sRGB TIFF. Prodigis image
+// ved stoerrelsen, skaleret ned til dpi, 8-bit sRGB JPEG. Prodigis image
 // wrap bruger de yderste 4 cm som side.
 export async function eksporterUdenKant({ printmaster, stoerrelse, ud, dpi = PRINT_DPI }) {
   const sharp = await sharpMod();
@@ -353,12 +355,12 @@ export async function eksporterUdenKant({ printmaster, stoerrelse, ud, dpi = PRI
   try {
     let pipe = (await vist(sharp, printmaster.fil, printmaster.rotation)).removeAlpha();
     if (sk.f < 1) pipe = pipe.resize(Math.round(W * sk.f), Math.round(H * sk.f), { fit: 'fill', kernel: 'lanczos3' });
-    const info = await tiffUd(pipe, sk.dpi).toFile(tmp);
+    const info = await jpegUd(pipe, sk.dpi, tmp);
     renameSync(tmp, ud);
     const bytes = statSync(ud).size;
     return {
       bredde: info.width, hoejde: info.height, kant: 0, udfyldt: 0, dpi: Math.round(sk.dpi), lavOpl: sk.lavOpl,
-      cm: { ...stoerrelse }, kantCm: 0, bytes, forStor: bytes > PRODIGI_MAKS_BYTES,
+      cm: { ...stoerrelse }, kantCm: 0, bytes, forStor: bytes > PRODIGI_MAKS_BYTES, kvalitet: info.kvalitet,
     };
   } finally {
     rmSync(tmp, { force: true });
@@ -462,7 +464,10 @@ export class CanvasKanter {
           foto: work.category === KANT_KATEGORI,
           spoerg: !String(work.category || '').trim(),
           crop: this.catalog.abs(f.rel_path), cropMtime: f.mtime, rotation: f.rotation || 0, fileId: f.id,
-          gigaer: d.forstoerrelser.map((g) => this.catalog.abs(g.rel_path)),
+          // En forstoerrelse der er stoerre end maalet, bruges ikke.
+          gigaer: d.forstoerrelser
+            .filter((g) => this.catalog.gigaStatus?.(g) !== 'stor')
+            .map((g) => this.catalog.abs(g.rel_path)),
           mappe, input: join(mappe, navne.input), expanded: join(mappe, navne.expanded),
           printFiles: join(this.catalog.root, 'Approved', d.work, 'Print files'),
           canvasMaster: join(this.catalog.root, 'Approved', d.work, 'Print files', canvasMasterNavn(d.base, format)),
@@ -853,9 +858,13 @@ export class CanvasKanter {
     const st = canvasStoerrelser(format).find((x) => x.bredde === stoerrelse.bredde && x.hoejde === stoerrelse.hoejde);
     if (!st) throw new Error(`${stoerrelse.bredde} × ${stoerrelse.hoejde} cm is not a canvas size in ${format}`);
     const ud = join(b.printFiles, eksportNavn(b.titel, format, st));
+    // Foer 0.91.0 var eksporten en TIFF med samme navn: den meldes, saa
+    // kalderen kan lægge den i papirkurven.
+    const tif = ud.replace(/\.jpg$/, '.tif');
+    const gammel = () => (existsSync(tif) ? tif : null);
     if (!b.foto) {
       const pm = await this._printmaster(b);
-      return { ...(await eksporterUdenKant({ printmaster: pm, stoerrelse: st, ud })), fil: ud };
+      return { ...(await eksporterUdenKant({ printmaster: pm, stoerrelse: st, ud })), fil: ud, gammel: gammel() };
     }
     const r = this._row(imageId, format);
     if (r?.status !== 'approved' || !existsSync(b.canvasMaster)) throw new Error('Approve the canvas edges first');
@@ -863,7 +872,7 @@ export class CanvasKanter {
       master: b.canvasMaster, kantX: r.master_kant_x, kantY: r.master_kant_y, stoerrelse: st,
       kantCm: this.kantCm, margenCm: this.margenCm, ud,
     });
-    return { ...res, fil: ud };
+    return { ...res, fil: ud, gammel: gammel() };
   }
 
   // Navnene paa dem, der venter paa Claude, én pr. linje.
