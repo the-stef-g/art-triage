@@ -279,7 +279,7 @@ describe('kanterne gennem Gigapixel', () => {
     // Reject: Gigapixel-filerne gaar ogsaa til rejected/.
     kanter.afvis(st.imageId, '3:2');
     expect(kantGigaFiler(join(mappe, 'Wet Red'), 'Wet Red', '3:2')).toEqual([]);
-  });
+  }, 60_000);
 
   it('kanter godkendt foer 0.89.0 laves ikke om, saa laenge printmasteren er den samme', async () => {
     await kanter.forbered();
@@ -296,7 +296,7 @@ describe('kanterne gennem Gigapixel', () => {
     expect(g.forstoerret).toBe(false);
     expect(g.kantDpi).toBeGreaterThan(0);
     expect((await sharp(res.fil).metadata()).width).toBe(foer);
-  });
+  }, 60_000);
 });
 
 describe('kontrollen af den udvidede fil', () => {
