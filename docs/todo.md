@@ -30,6 +30,12 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
     - printmasteren lægges ovenpå som forside, pixel for pixel, som i dag;
     - bitdybde og ICC-profil følger printmasteren.
   - Loggen: *canvas edges: Burnt 3-2 canvas.tif made from Burnt 3x2 canvas-giga-gigapixel-4x.png*.
+- **Værker der allerede er i Product og Shop.**
+  - 4 Print viser i dag kun et publiceret værks beskæringer, så længe et format mangler sin printfil (`_filtrerFase`, fase 4). Uden en ændring ville canvas-linjerne for værker i Shop aldrig stå i Print.
+  - Canvas-linjerne vises derfor i Print for alle godkendte kanter, der ikke er forstørret, uanset hvilken fase værket står i, også Product og Shop. Når kanterne er forstørret, forsvinder linjen igen for et værk i Product eller Shop. Værkerne selv flytter ikke; de står stadig i deres fase.
+  - Panelet i Canvas får også knappen *Enlarge in Gigapixel* for den valgte beskæring, så det kan gøres derfra uden at skifte fane.
+  - Kanter, der allerede er godkendt (før denne version), regnes som *not enlarged* og står i Print, til de er sendt gennem Gigapixel. Deres canvas-master laves om af sig selv, når forstørrelsen kommer.
+  - Shoppen røres ikke. Canvas-filerne sendes aldrig dertil, varianterne og fingeraftrykket er de samme, og intet værk bliver vist som ændret.
 - **Canvas-masteren følger med.** Ved hver scanning og hvert tjek findes printmasteren og den største `canvas-giga`-fil igen. Er en af dem ny eller nyere end det, masteren blev lavet af (`master_kilde_mtime` og et nyt felt `master_kant_kilde`), laver appen den om af de samme godkendte kanter, uden en ny godkendelse.
 - **Panelet i Canvas** siger, hvad canvas-masteren er lavet af, og hvor skarpe kanterne er ved den største størrelse:
   - *Front: Burnt 3-2-giga.tif · Edges: enlarged in Gigapixel (300 DPI at 100 × 150 cm)*;
@@ -54,6 +60,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
   - i Print er der en linje *blaa 1-1 canvas* med målbredden;
   - *Enlarge in Gigapixel* lægger kopien i `Canvas edges/blaa/`;
   - en forstørret fil dér laver canvas-masteren om, og panelet siger *enlarged in Gigapixel*.
+  - et publiceret værk (woo_status publish) med alle printfiler: dets canvas-linje står i Print, til kanterne er forstørret; værket står stadig i 6 Shop (⌘7), og `shop:aendrede` er uændret.
 - Kør vitest, `npm run build`, `smoke:crop`, `smoke` og `smoke:previews`.
 
 ### Burnt kommer ikke videre til Product, og appen siger ikke hvorfor (Stef, 19. december 2026)
