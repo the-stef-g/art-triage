@@ -4,7 +4,23 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+### Print: forstørrelsen skal have præcis den rigtige opløsning, og rød når den er for stor
+
+**Stef:** "Den funktion der tjekker om opløsningen på forstørrelse er høj nok, skal kun acceptere den rigtige opløsning og blive rød hvis opløsningen er over det der skal bruges."
+
+**Diagnose.** I `src/components/PrintList.jsx` regnes kolonnen *Enlarged* som `nok = giga.bredde >= maal.bredde * 0.99 && giga.hoejde >= maal.hoejde * 0.99`. Der er kun en nedre grænse, så en forstørrelse på 4× (fx 23622 px, hvor målet er 11811) får et grønt ✓, selvom den er dobbelt så stor som det, der skal bruges. Så bliver printfilen større end nødvendigt (over 300 DPI ved det største print) og kan ryge over Prodigis 300 MB. Printfilen laves også af en for stor fil i dag (`lavPrintfil` i `electron/lib/printfil.mjs` tjekker kun formatet, ikke størrelsen), og panelet i højre kolonne siger ikke noget om det.
+
+**Løsning.**
+- Én fælles funktion, `forstoerrelseStatus(giga, maal)` i `src/printmaal.js` (og den samme i `printfil.mjs`): `'ok'` når bredde og højde ligger inden for ±1 % af målet (samme tolerance som printfilen bruger, når den skærer en pixel eller to til), `'lille'` under, `'stor'` over, `'ikke'` når den ikke er større end beskæringen.
+- Kolonnen *Enlarged* i Print: grøn ✓ kun ved `'ok'`; gul ○ ved for lille (som nu); **rød ✕ ved for stor**, med teksten *Too large: 23622 × 35434, should be 11811 × 17717*.
+- Højre kolonne i Print siger det samme under *Enlargement*: *Too large: enlarge the crop again to 11811 px wide*.
+- Printfilen laves ikke af en for stor forstørrelse, hverken automatisk eller med *Make print file*: beskeden siger *… is 23622 px wide; the target is 11811. Enlarge it again in Gigapixel.* (En printfil, der allerede er lavet af en for stor fil, bliver stående, men linjen er rød.)
+- Canvas-linjerne under *Canvas edges for Gigapixel* får samme regel: ✓ kun ved målet ±1 %, rød når kant-filen er for stor.
+
+**Testplan.**
+- vitest for `forstoerrelseStatus`: præcis målet → ok; 1 px for lidt og 0,5 % for stor → ok; 2 % for lille → lille; 2 % og 2× for stor → stor.
+- vitest i `printfil.test.mjs`: `lavPrintfil` af en -giga på 2× målet fejler med beskeden og skriver ingen fil; af en på målet virker som før.
+- smoke:crop: en -giga på 2× målet giver en rød *Enlarged* (`.for-stor`) med *Too large*, og der laves ingen printfil; en -giga på målet giver grøn ✓ og en printfil.
 
 ## Venter på en afklaring
 
