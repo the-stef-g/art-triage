@@ -37,6 +37,16 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 - smoke:crop: med to beskæringer i Print giver ↓ ↓ ↓ den sidste linje (ikke den første); ↑ på den første bliver stående. Med en godkendt kant uden forstørrelse går ↓ fra den sidste beskæring til canvas-linjen (`.kant-giga-linje.valgt`), og ↑ derfra går tilbage.
 - smoke: i Sort går → på det sidste billede stadig rundt til det første.
 
+### Canvas: den stiplede ramme tones 50 % ned
+
+**Stef:** "Den stiplede ramme i Canvas skal tones 50% ned."
+
+**Diagnose.** Rammen om forsiden i det flade preview i Canvas er `.kant-front` i `src/styles.css`: `border: 1px dashed #fff` og `outline: 1px dashed rgba(0, 0, 0, 0.6)`. Den hvide streg er fuldt dækkende, så den fylder meget oven på billedet.
+
+**Løsning.** `.kant-front` får `opacity: 0.5`, så både den hvide streg og den mørke kant uden om er halvt så kraftige og stadig kan ses på lyse og mørke billeder. Kun rammen i Canvas ændres; linjen i Crop (*Show canvas edge*) er en anden og bliver som den er.
+
+**Testplan.** smoke:crop: `getComputedStyle(.canvas-midte .kant-front).opacity` er `0.5`; et skærmbillede af *Needs review* viser rammen tonet ned.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
