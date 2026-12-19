@@ -4,7 +4,23 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+### Canvas edge i Crop skal kunne slås til og fra (Stef, 19. december 2026)
+
+**Ønske.** Stef har ikke brug for den stiplede canvas-kant i Crop til daglig. Den skal ikke slettes, men kunne tændes og slukkes.
+
+**Diagnose.** `CanvasKant` i `src/components/CropModal.jsx` tegnes altid inde i rammen (`<CanvasKant format={format} />`), med teksten *Canvas edge: 30 × 30 cm*. Der er ingen indstilling for den.
+
+**Løsning.**
+- Et afkrydsningsfelt **Show canvas edge** i bundlinjen i Crop, lige efter *Keep inside the picture*, i samme stil.
+- Fra som standard, da Stef ikke bruger den.
+- Valget huskes på maskinen (localStorage, `crop.visCanvasKant`, med try/catch), så det står, som det blev sat, næste gang Crop åbnes og efter genstart.
+- Når feltet er fra, tegnes `CanvasKant` slet ikke. Intet andet ændres: kantbredden under *Canvas edges* og selve canvas-kanterne i 4 Print er uberørte.
+- README: sætningen om den stiplede linje i 3 Crop får tilføjet, at den vises med *Show canvas edge* (fra som standard).
+
+**Testplan.**
+- smoke:crop: linjen `.crop-canvas-kant` findes ikke fra start; sæt hak i *Show canvas edge*, og den vises med *Canvas edge:*; fjern hakket, og den forsvinder; genindlæs, og valget er husket.
+- Tilpas den eksisterende smoke-tjek af canvas-kanten, så den slår feltet til først.
+- Kør vitest, `npm run build`, `smoke:crop` og `smoke`.
 
 ## Venter på en afklaring
 
