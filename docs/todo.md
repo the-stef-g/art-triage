@@ -4,32 +4,56 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-### Fanen Canvas flyttes ind efter Print med sin egen genvej (Stef, 19. december 2026)
+### Kanterne gennem Gigapixel, og fanen Canvas før Print (Stef, 19. december 2026)
 
-**Ønske.** Fanen Canvas skal stå mellem 4 Print og Product, ikke yderst til højre.
+**Problem.**
+- Firefly maler kanterne på inputtet, som er beskæringen i 2560 px på den lange led.
+- Ved *Approve* skaleres den udvidede fil almindeligt op til printmasterens størrelse, og kun forsiden er skarp (printmasteren lagt ovenpå).
+- Kanterne bliver derfor cirka 43 DPI på et lærred på 100 × 150 cm, og cirka 144 DPI på 30 × 45 cm.
+- Canvas-masteren laves desuden aldrig om. `master_kilde_mtime` gemmes, men bruges ikke, så kanter godkendt før Gigapixel giver en canvas-master af den lille beskæring.
 
-**Diagnose.**
-- I 0.88.0 tegnes Canvas-knappen i `src/components/Toolbar.jsx` efter løkken over `FASER`, så den står efter ⌘6 Shop og har ingen genvej.
-- Genvejene ⌘1–⌘6 står i `src/App.jsx` (`/^[1-6]$/` og `act.setFase`).
-- Faserne har numre i koden og kataloget (`fase` 5 og 6, `_filtrerFase`, `FASEFARVE`), og de skal ikke ændres: en fase følger af, hvor filerne ligger.
+**Stefs valg: løsning 1.** Den udvidede fil fra Firefly går også gennem Gigapixel. Printfilerne til papir laves som i dag og venter ikke på Firefly. Arbejdsgangen bliver Crop → Canvas (Firefly og godkendelse) → Print (Gigapixel på både beskæringen og kanterne).
 
 **Løsning.**
-- **Kun visningen ændres.** Fanerækken bliver ⌘1 Sort, ⌘2 Edit, ⌘3 Crop, ⌘4 Print, **⌘5 Canvas**, ⌘6 Product, ⌘7 Shop.
-- **Faserne i koden** beholder deres numre (Product er stadig fase 5, Shop fase 6). Kun det viste tal og genvejen følger rækkefølgen. Det gør en lille tabel i `src/faser.js` med `[fase eller 'canvas', navn, genvej]`, som Toolbar og App læser.
-- **Canvas er stadig ikke en fase.** Den flytter ingen værker og viser alle fotografier med kanter, som i dag.
-- **Genveje:** ⌘5 åbner Canvas, ⌘6 Product og ⌘7 Shop, også i et tekstfelt, som i dag. Menuen (hvis den viser faserne med genveje) følger med.
-- **Teksterne i appen**, der nævner fasernes numre, rettes: "as in 5 Product" i `CanvasKanter.jsx` bliver "as in Product".
-- **README:**
-  - faserne beskrives med de nye genveje;
-  - *5 Product* og *6 Shop* (5 steder) skrives uden tal eller med de nye;
-  - afsnittet om fanen Canvas siger, at den står efter 4 Print med ⌘5.
+- **Faneorden.** Canvas flyttes ind mellem Crop og Print: ⌘1 Sort, ⌘2 Edit, ⌘3 Crop, **⌘4 Canvas**, ⌘5 Print, ⌘6 Product, ⌘7 Shop.
+  - Kun det viste tal og genvejen ændres. Faserne i koden og kataloget beholder deres numre (Print er stadig fase 4, Product 5, Shop 6), via en tabel i `src/faser.js` med `[fase eller 'canvas', navn]` i fanernes rækkefølge.
+  - Canvas er stadig ikke en fase, der blokerer: et fotografi kan nå Print og Product uden godkendte kanter, ellers ville printfilerne til papir vente på Firefly. Værker, der allerede står i Product og Shop, vises fortsat i Canvas.
+  - ⌘4–⌘7 virker også i et tekstfelt, som i dag. Tekster i appen og README med "4 Print", "5 Product" og "6 Shop" rettes.
+- **Forstørrelsen af kanterne.** Den udvidede fil sendes til Gigapixel fra 4 Print.
+  - Ved *Approve* laver appen stadig straks en canvas-master af den udvidede fil, så der kan eksporteres. Panelet siger så *Edges not enlarged yet: enlarge them in Print*.
+  - Print-listen får en linje pr. godkendt canvas: *Burnt 3-2 canvas* med dens størrelse, målbredden til Gigapixel og om den er forstørret.
+  - Målet er det største lærred i formatet ved 300 DPI inklusive kant og margen, fx 100 × 150 cm + 2 × 4 cm = 108 × 158 cm = 12756 × 18661 px.
+  - Linjen kan vælges sammen med beskæringerne, og formatknapperne vælger begge.
+  - *Enlarge in Gigapixel* lægger en kopi af den udvidede fil i værkets mappe i `Canvas edges` som `Burnt 3x2 canvas-giga.png` og åbner den i Gigapixel. Mappen scannes aldrig, så kopien kan ikke blive forvekslet med en redigering eller med beskæringens `-giga`-filer i `Edits`.
+  - Gemmer Gigapixel ovenpå, eller ved siden af med et navn, der starter ens, laver appen selv canvas-masteren om, når filen har ligget stille et øjeblik:
+    - den forstørrede fil skaleres til printmasterens målestok;
+    - printmasteren lægges ovenpå som forside, pixel for pixel, som i dag;
+    - bitdybde og ICC-profil følger printmasteren.
+  - Loggen: *canvas edges: Burnt 3-2 canvas.tif made from Burnt 3x2 canvas-giga-gigapixel-4x.png*.
+- **Canvas-masteren følger med.** Ved hver scanning og hvert tjek findes printmasteren og den største `canvas-giga`-fil igen. Er en af dem ny eller nyere end det, masteren blev lavet af (`master_kilde_mtime` og et nyt felt `master_kant_kilde`), laver appen den om af de samme godkendte kanter, uden en ny godkendelse.
+- **Panelet i Canvas** siger, hvad canvas-masteren er lavet af, og hvor skarpe kanterne er ved den største størrelse:
+  - *Front: Burnt 3-2-giga.tif · Edges: enlarged in Gigapixel (300 DPI at 100 × 150 cm)*;
+  - eller *Edges not enlarged (43 DPI at 100 × 150 cm): enlarge them in Print*, som en advarsel.
+- **Afvisning** efter godkendelse lægger også `canvas-giga`-filerne i `rejected/`.
+- **README:** arbejdsgangen Crop → Canvas → Print, de nye genveje, Print-linjen for kanterne og at canvas-masteren laves om af sig selv.
 
 **Testplan.**
+- vitest:
+  - godkend uden `canvas-giga`: canvas-masteren findes og er markeret *not enlarged*;
+  - læg en `canvas-giga`-fil i fire gange størrelsen: `tjek()` laver canvas-masteren om, forsiden er stadig printmasteren (afvigelse ~0), kanterne kommer fra den nye fil, og status er stadig *Approved*;
+  - læg en ny, større `-giga`-forstørrelse af beskæringen: canvas-masteren laves om i den nye størrelse;
+  - et nyt `tjek()` uden ændringer laver intet;
+  - målbredden for 2:3 er 12756 px (100 + 8 cm ved 300 DPI);
+  - `canvas-giga`-filen bliver ikke en version i kataloget.
 - smoke:
-  - fanerne står i rækkefølgen Sort, Edit, Crop, Print, Canvas, Product, Shop med ⌘1–⌘7;
-  - ⌘5 åbner Canvas, ⌘6 Product og ⌘7 Shop;
-  - et værk i Product er stadig i fase 5 i kataloget (`work:get` eller listen).
-- smoke:crop: rækkefølgen af fanenavnene rettes i tjekket.
+  - fanerne står i rækkefølgen Sort, Edit, Crop, Canvas, Print, Product, Shop med ⌘1–⌘7;
+  - ⌘4 åbner Canvas, ⌘5 Print, ⌘6 Product og ⌘7 Shop;
+  - et værk i Product er stadig fase 5 i kataloget.
+- smoke:crop:
+  - efter godkendelsen står *Edges not enlarged yet*;
+  - i Print er der en linje *blaa 1-1 canvas* med målbredden;
+  - *Enlarge in Gigapixel* lægger kopien i `Canvas edges/blaa/`;
+  - en forstørret fil dér laver canvas-masteren om, og panelet siger *enlarged in Gigapixel*.
 - Kør vitest, `npm run build`, `smoke:crop`, `smoke` og `smoke:previews`.
 
 ### Burnt kommer ikke videre til Product, og appen siger ikke hvorfor (Stef, 19. december 2026)
@@ -94,30 +118,6 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
   - minus i filmstrimlen med hak: formatknappen er overstreget bagefter, og filerne er i papirkurven;
   - minus uden hak: formatet står klar igen, som før.
 - Kør vitest, `npm run build`, `smoke:crop` og `smoke`.
-
-### Canvas-masteren laves ikke om, når Gigapixel-filen kommer efter godkendelsen (19. december 2026)
-
-**Problem.** Stef spørger, om kanterne bliver lavet før eller efter Gigapixel.
-
-**Diagnose.**
-- Firefly arbejder på inputtet: beskæringen i 2560 px på den lange led. Det kan gøres før eller efter Gigapixel.
-- Ved *Approve* laver `godkend()` i `canvasKanter.mjs` canvas-masteren af den største fil på det tidspunkt (beskæringen eller dens `-giga`-filer, `vaelgPrintmaster`). Den gemmer `master_kilde_mtime`, men feltet bruges ikke.
-- Godkendes kanterne før Gigapixel, er canvas-masteren lavet af den lille beskæring og bliver aldrig lavet om. Eksporten giver så under 300 DPI og en advarsel.
-
-**Løsning.**
-- **Stort tjek** (`tjek()` og efter en scanning): for hver godkendt beskæring findes printmasteren igen. Er den en anden fil, eller er den nyere end `master_kilde_mtime`, laver appen canvas-masteren om af de samme godkendte kanter, uden ny godkendelse (de malede kanter er de samme; kun forsiden bliver skarpere). Loggen: *canvas edges: Burnt 3-2 canvas.tif made again from Burnt 3-2-giga.tif*.
-- **Panelet i Canvas** viser, hvilken fil canvas-masteren er lavet af, og dens størrelse: *Made from Burnt 3-2-giga.tif (11811 × 7874 px)*. Er den lavet af en fil under 300 DPI ved den største størrelse, står der en advarsel.
-- **README:** det står, at kanterne kan males før eller efter Gigapixel, og at canvas-masteren følger med, når forstørrelsen kommer.
-
-**Testplan.**
-- vitest:
-  - godkend uden `-giga`;
-  - læg en `-giga`-fil to gange så stor;
-  - `tjek()` laver canvas-masteren om i den nye størrelse;
-  - `master_kilde_mtime` er den nye fils;
-  - status er stadig *Approved*;
-  - et nyt `tjek()` uden ændringer laver intet.
-- Kør vitest, `npm run build` og `smoke:crop`.
 
 ## Venter på en afklaring
 
