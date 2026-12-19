@@ -48,7 +48,9 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 - Cmd- og Skift-klik i listen bliver som nu (det bruges også til andet end Gigapixel), men Gigapixel-knapperne tager kun den aktive linje.
 - README: afsnittet om formatknapperne og om at sende flere til Gigapixel med samme indstilling fjernes.
 
-**Testplan.** smoke:crop: ingen `.gigapixel-formater`/formatknapper i højre kolonne i Print og ingen i `.kant-giga-top`; *Enlarge in Gigapixel* i canvas-delen er grå uden valgt linje og aktiv, når linjen er valgt.
+**Følgefejl, Stef: "Jeg kan ikke vælge en enkelt i listen."** Klik og Cmd-klik på beskæringerne virker (prøvet i smoke: ét klik giver én markeret linje). Men canvas-linjerne under dem har deres egen markering (`valgt` i `KantGigaLinjer`), som ikke ryddes, når man klikker på en beskæring: effekten der følger den aktive linje, stopper ved `if (!aktivNoegle) return;`. Så står en canvas-linje stadig markeret sammen med beskæringen, og der ser ud til at være to valgt. Når samlet afsendelse forsvinder, har canvas-linjerne ingen egen markering mere: kun den aktive linje (`printKant` i `App.jsx`) er valgt, og den slippes, når en beskæring vælges. Så er der altid præcis én valgt i hele listen ved et almindeligt klik.
+
+**Testplan.** smoke:crop: klik på en canvas-linje og så på en beskæring giver én `.valgt` i hele `.print-liste` (beskæringen), og omvendt; ingen `.gigapixel-formater`/formatknapper i højre kolonne i Print og ingen i `.kant-giga-top`; *Enlarge in Gigapixel* i canvas-delen er grå uden valgt linje og aktiv, når linjen er valgt.
 
 ### For store forstørrelser: tjek alle bagud, også værker i shoppen
 
