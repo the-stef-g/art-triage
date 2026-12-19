@@ -26,6 +26,22 @@ Har værket ingen beskæringer med kanter tilbage (alle fjernet, eller det er ik
 - vitest: et værk der skifter kategori fra Photography til Graphic Design, får sit job ryddet på samme måde.
 - smoke:crop: efter minus på 2:3 med "slå formatet fra" står 2:3 ikke i `job.json`, og `blaa 2x3 input.jpg` ligger i `rejected/`.
 
+### Print: en roterende ring, mens appen laver printfilen
+
+Når Gigapixel har gemt en forstørrelse, går der et stykke tid, før printfilen er der, og i den tid kan man ikke se, at appen arbejder.
+
+**Diagnose.** `_autoPrint` i `ipc.mjs` finder den nye -giga-fil efter en skanning, venter til den har ligget stille i 5 sekunder (`AUTO_PRINT_RO_MS`) og laver så printfilen med `lavPrintfil`. Det kan tage lang tid for en stor fil. Først bagefter sender den `changed` og en besked i bunden. Listen ved ikke, hvilke filer der er i gang. Det samme gælder *Make print file* (`print:make`) og canvas-masteren: `opdaterMastre` laver den om efter en Gigapixel-fil, og *Approve* laver den.
+
+**Løsning.**
+- `ipc.mjs` holder styr på det, der er i gang: `{ noegle, trin }` pr. beskæring (crop-filens `rel_path`) og pr. canvas-linje (`imageId|format`). Trin er `venter` (filen er fundet, appen venter på, at Gigapixel er færdig med at gemme) eller `laver` (printfilen eller canvas-masteren laves). Det sættes i `_autoPrint`, `print:make`, `opdaterMastre` og `kanter:godkend`, og fjernes i `finally`, også når det fejler.
+- Hver ændring sender `broadcast('printIgang', { liste })`. Ny IPC `print:igang` giver listen, når Print åbnes (kommer i allowlisten i `preload.cjs`).
+- `PrintList` og `KantGigaLinjer` sætter en lille roterende ring (12 px, i fasens farve, CSS-animation) i kolonnen *Print file* efter filnavnet (`✓ Desert 2-3.jpg ◌`). Er der ingen printfil endnu, står ringen i stedet for ○. Holder man musen over den, står der *Making the print file …* eller *Waiting for Gigapixel to finish saving …* (for canvas: *Making the canvas master …*).
+- Ringen forsvinder, når filen er lavet, og linjen opdateres som nu. Ved en fejl står fejlen i beskeden i bunden som nu.
+
+**Testplan.**
+- vitest: en hjælper `igangListe()` (eller tilsvarende) tilføjer og fjerner nøgler i rigtig rækkefølge, også når opgaven kaster en fejl.
+- smoke:crop: når en -giga-fil gemmes større, står `.print-linje .arbejder` på beskæringens linje, før printfilen findes, og er væk, når den er lavet. Når en canvas-giga-fil gemmes, står ringen på canvas-linjen, til canvas-masteren er lavet om. Et screenshot af ringen gemmes (`smoke-print-ring.png`).
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
