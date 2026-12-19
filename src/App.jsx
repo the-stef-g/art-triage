@@ -13,7 +13,7 @@ import MasterDialog from './components/MasterDialog';
 import SletEditDialog from './components/SletEditDialog';
 import CropStrip from './components/CropStrip';
 import PrintList from './components/PrintList';
-import { CanvasFane, KantGigaLinjer, KantLinje } from './components/CanvasKanter';
+import { CanvasFane, CanvasKantPanel, KantGigaLinjer, KantLinje } from './components/CanvasKanter';
 import { AABN_CANVAS } from './canvasFane';
 import { PreviewOverlay, NameModal } from './components/Overlay';
 import { FASEFARVE, CANVAS_FARVE, faneForGenvej } from './faser';
@@ -127,6 +127,12 @@ export default function App() {
   // staaende bagved, og husker sig selv til naeste gang appen aabnes.
   // kantStart er den beskaering et link ("Open in Canvas") aabnede.
   const kantTasterRef = useRef(null);
+  // Print: canvas-linjen pilene eller et klik har valgt under beskaeringerne
+  // ({ imageId, format }), og linjerne i deres raekkefoelge.
+  const [printKant, setPrintKant] = useState(null);
+  const printKantRef = useRef(null);
+  printKantRef.current = printKant;
+  const kantLinjerRef = useRef([]);
   const [canvasFane, setCanvasFane] = useState(() => {
     try { return localStorage.getItem('fane') === 'canvas'; } catch { return false; }
   });
@@ -517,6 +523,9 @@ export default function App() {
   }, [library, filter, refresh]);
 
   const focusedRow = rows.find((r) => r.version_id === active) || null;
+  // En beskaering valgt i Print slipper canvas-linjen, og et faseskift ogsaa.
+  useEffect(() => { if (active != null) setPrintKant(null); }, [active]);
+  useEffect(() => { setPrintKant(null); }, [filter.fase]);
   // Product og Shop har deres eget layout: vaerkerne smalt til venstre,
   // formularen bred i midten og shoppen til hoejre.
   const produktLayout = filter.fase === 5 || filter.fase === 6;
@@ -831,6 +840,41 @@ export default function App() {
       // enderne: et ombrud dér ville pludselig markere hele biblioteket.
       const move = (delta, udvid = false) => {
         e.preventDefault();
+        // Print er en liste: pilene stopper ved enderne, og under den sidste
+        // beskaering fortsaetter de i canvas-linjerne (Canvas edges for
+        // Gigapixel), og op igen.
+        if (filterRef.current.fase === 4 && !udvid && sel.length <= 1) {
+          const kl = kantLinjerRef.current || [];
+          const pk = printKantRef.current;
+          if (pk) {
+            const i = kl.findIndex((x) => x.imageId === pk.imageId && x.format === pk.format);
+            if (delta > 0) {
+              if (i >= 0 && i < kl.length - 1) setPrintKant(kl[i + 1]);
+            } else if (i > 0) {
+              setPrintKant(kl[i - 1]);
+            } else if (rs.length) {
+              const sidste = rs.length - 1;
+              ankerRef.current = sidste;
+              setSelected([rs[sidste].version_id]);
+              setActive(rs[sidste].version_id);
+            }
+            return;
+          }
+          const til = idx < 0 ? (delta > 0 ? 0 : rs.length - 1) : idx + delta;
+          if (til >= rs.length || (!rs.length && delta > 0)) {
+            if (kl.length) {
+              setSelected([]);
+              setActive(null);
+              setPrintKant(kl[0]);
+            }
+            return;
+          }
+          if (til < 0) return;
+          ankerRef.current = til;
+          setSelected([rs[til].version_id]);
+          setActive(rs[til].version_id);
+          return;
+        }
         if (!rs.length) return;
         const fra = idx < 0 ? 0 : idx;
 
@@ -1031,7 +1075,15 @@ export default function App() {
               thumbRev={thumbRev}
               dataRev={dataRev}
               foer={<KantLinje />}
-              efter={<KantGigaLinjer rows={rows} onError={visFejl} />}
+              efter={(
+                <KantGigaLinjer
+                  rows={rows}
+                  onError={visFejl}
+                  aktiv={printKant}
+                  linjerRef={kantLinjerRef}
+                  onAktiv={(x) => { setSelected([]); setActive(null); setPrintKant(x); }}
+                />
+              )}
             />
           ) : (
           <Grid
@@ -1096,6 +1148,11 @@ export default function App() {
             />
           )}
         </div>
+        {filter.fase === 4 && printKant ? (
+          <aside className="inspector print-kant">
+            <CanvasKantPanel imageId={printKant.imageId} format={printKant.format} onError={visFejl} />
+          </aside>
+        ) : (
         <Inspector
           row={focusedRow}
           fase={filter.fase}
@@ -1130,6 +1187,7 @@ export default function App() {
             setActive(ids[0]);
           }}
         />
+        )}
         {cropLayout && <div className="crop-midte" ref={setCropNode} />}
         {/* Product og Shop: teksterne i midten, og her til hoejre billedet,
             tjeklisten og shopknapperne, som bruges til sidst. */}

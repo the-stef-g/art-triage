@@ -391,6 +391,18 @@ try {
   await skanIgen();
   await page.locator('.fase', { hasText: 'Print' }).click();
   await page.waitForFunction(() => document.querySelectorAll('.print-linje:not(.hoved):not(.kant-giga-linje)').length === 2, null, { timeout: 20000 });
+  // Listen i Print gaar ikke rundt: ↓ paa den sidste bliver staaende, ↑ paa
+  // den foerste ogsaa.
+  {
+    const linjer = page.locator('.print-linje:not(.hoved):not(.kant-giga-linje)');
+    await linjer.first().click();
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(200);
+    if (!(await linjer.nth(1).getAttribute('class')).includes('aktiv')) throw new Error('↓ gik rundt til toppen i Print');
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(200);
+    if (!(await linjer.nth(0).getAttribute('class')).includes('aktiv')) throw new Error('↑ stoppede ikke paa den foerste i Print');
+  }
   await page.locator('.fase.canvas-fane').click();
   // Appen goer selv opgaverne klar til Firefly, uden et tryk.
   const kantDir = join(kanterMappe, 'blaa');
@@ -451,6 +463,8 @@ try {
   if (!/0\.35\)$/.test(maal.streg)) throw new Error(`Stregen langs hjoernekanten er ${maal.streg}`);
   if (Math.abs(maal.side - (maal.front * 3.8) / 30) > 0.5) throw new Error(`Siden er ${maal.side} px til en forside paa ${maal.front} px`);
   if (maal.naturlig !== 2400) throw new Error(`Previewet er ${maal.naturlig} px, ikke 2400`);
+  const rammeOp = await page.evaluate(() => getComputedStyle(document.querySelector('.canvas-midte .kant-front')).opacity);
+  if (rammeOp !== '0.5') throw new Error(`Den stiplede ramme har opacity ${rammeOp}`);
   await page.screenshot({ path: join(projectRoot, 'smoke-kanter-moerk.png') });
   // Flat / 3D / Both: kun det flade fylder bredden, kun 3D, eller begge.
   await page.locator('.kant-visning button', { hasText: 'Flat' }).click();
@@ -506,6 +520,18 @@ try {
   await page.waitForSelector('.kant-giga-linje >> text=blaa 1x1 canvas', { timeout: 10000 });
   await page.waitForSelector('.kant-giga-linje >> text=Not sent', { timeout: 5000 });
   await page.waitForSelector('.kant-giga button:has-text("Enlarge in Gigapixel (1)")', { timeout: 5000 });
+  // ↓ fra den sidste beskaering gaar ned i canvas-linjen, og hoejre kolonne
+  // viser kanten; ↑ gaar tilbage.
+  await page.locator('.print-linje:not(.hoved):not(.kant-giga-linje)').last().click();
+  await page.keyboard.press('ArrowDown');
+  await page.waitForSelector('.kant-giga-linje.aktiv', { timeout: 5000 });
+  await page.waitForSelector('.inspector.print-kant .kant-status-approved', { timeout: 10000 });
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(200);
+  if (!await page.locator('.kant-giga-linje.aktiv').count()) throw new Error('↓ paa den sidste canvas-linje forlod listen');
+  await page.keyboard.press('ArrowUp');
+  await page.waitForSelector('.print-linje.aktiv:not(.kant-giga-linje)', { timeout: 5000 });
+  if (await page.locator('.kant-giga-linje.aktiv').count()) throw new Error('Canvas-linjen er stadig aktiv efter ↑');
   await page.screenshot({ path: join(projectRoot, 'smoke-kanter-giga.png') });
   // Gigapixel gemmer en forstoerret kopi ved siden af: appen laver selv
   // canvas-masteren om, med de forstoerrede kanter.

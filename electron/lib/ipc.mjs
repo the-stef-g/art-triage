@@ -6,7 +6,7 @@ import { join, basename } from 'node:path';
 import { existsSync, statSync, mkdirSync, watch as fsWatch } from 'node:fs';
 import { cropMaster } from './crop.mjs';
 import { lavMaster } from './master.mjs';
-import { lavPrintfil, pixelAreal, pixelMaal } from './printfil.mjs';
+import { gigapixelMaal, lavPrintfil, pixelAreal, pixelMaal } from './printfil.mjs';
 import { PRISLISTE, stoersteLangside } from './prisliste.mjs';
 import { openDatabase } from './db.mjs';
 import { Catalog } from './catalog.mjs';
@@ -80,6 +80,12 @@ const ARBEJDE = {
 
 // En Gigapixel-fil der stadig skrives, tjekkes igen efter saa lang tid.
 const STILLE_VENT_MS = 4000;
+
+// Det Gigapixel skal forstoerre til (det stoerste print ved 300 DPI), saa
+// printfilen ikke laves af en forstoerrelse der er stoerre end det.
+const medPrintMaal = (maal) => ({
+  ...maal, maalPx: gigapixelMaal(maal.token, stoersteLangside(maal.token.replace('-', ':'))),
+});
 
 export class AppSession {
   constructor({ settings, ai, rasterizeSvg, log = () => {} }) {
@@ -313,7 +319,7 @@ export class AppSession {
         }
         let maal;
         try {
-          maal = catalog.printMaal(k.versionId);
+          maal = medPrintMaal(catalog.printMaal(k.versionId));
         } catch {
           continue;
         }
@@ -1401,7 +1407,7 @@ export class AppSession {
       const ids = Array.isArray(versionIds) ? versionIds : [];
       const lavet = [];
       for (const id of ids) {
-        const maal = catalog.printMaal(id);
+        const maal = medPrintMaal(catalog.printMaal(id));
         const res = await lavPrintfil(maal);
         await this._fjernGammelPrintfil(res);
         this._logKlarTilProduct(id);

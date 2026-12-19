@@ -1056,7 +1056,9 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 .kant-hel { position: relative; width: 100%; max-width: 360px; }
 .kant-hel img { display: block; width: 100%; height: 100%; border-radius: 4px; }
 .kant-front {
+  /* Tonet 50 % ned, saa rammen ikke tager blikket fra kanterne. */
   position: absolute; border: 1px dashed #fff; outline: 1px dashed rgba(0, 0, 0, 0.6); outline-offset: 1px; pointer-events: none;
+  opacity: 0.5;
 }
 .laerred-scene {
   /* En lys, neutral flade, ogsaa i moerkt tema, saa en moerk kant kan ses. */
@@ -1177,4 +1179,7 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 .product-status.klar h4 { color: #3a9a5b; margin: 0; }
 .product-status ul { margin: 0; padding-left: 18px; }
 .badge.klar-product { background: #3a9a5b; color: #fff; }
+.kant-giga-status.for-stor { color: var(--kasseret); }
+.forstoerrelse-status.for-stor { color: var(--kasseret); }
+.forstoerrelse-status.ok { color: #3a9a5b; }
 .dialog-valg { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 8px 0 4px; cursor: pointer; }

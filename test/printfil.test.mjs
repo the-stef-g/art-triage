@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import sharp from 'sharp';
 import { openDatabase } from '../electron/lib/db.mjs';
 import { Catalog } from '../electron/lib/catalog.mjs';
-import { lavPrintfil, gigapixelMaal } from '../electron/lib/printfil.mjs';
-import { gigapixelMaal as gigapixelMaalUI } from '../src/printmaal.js';
+import { lavPrintfil, gigapixelMaal, forstoerrelseStatus } from '../electron/lib/printfil.mjs';
+import { gigapixelMaal as gigapixelMaalUI, forstoerrelseStatus as forstoerrelseStatusUI } from '../src/printmaal.js';
 
 let root;
 let db;
@@ -121,6 +121,29 @@ describe('lavPrintfil', () => {
     const kilde = join(root, 'k.tif');
     await p3Tiff(kilde, 60, 40);
     await expect(lavPrintfil({ kilde, mappe: root, base: 'x', token: null })).rejects.toThrow(/five print formats/);
+  });
+
+  it('forstoerrelsen skal ramme maalet: inden for 1 % er rigtig, under er for lille, over er for stor', () => {
+    const maal = { bredde: 11811, hoejde: 17717 };
+    for (const f of [forstoerrelseStatus, forstoerrelseStatusUI]) {
+      expect(f({ bredde: 11811, hoejde: 17717 }, maal)).toBe('ok');
+      expect(f({ bredde: 11810, hoejde: 17715 }, maal)).toBe('ok');
+      expect(f({ bredde: 11870, hoejde: 17805 }, maal)).toBe('ok'); // 0,5 % over
+      expect(f({ bredde: 11574, hoejde: 17362 }, maal)).toBe('lille'); // 2 % under
+      expect(f({ bredde: 12047, hoejde: 18071 }, maal)).toBe('stor'); // 2 % over
+      expect(f({ bredde: 23622, hoejde: 35434 }, maal)).toBe('stor');
+      expect(f({ bredde: 100, hoejde: 150 }, null)).toBe(null);
+    }
+  });
+
+  it('laver ingen printfil af en forstoerrelse der er stoerre end maalet', async () => {
+    const kilde = join(root, 'Desert 2-3-giga.tif');
+    await p3Tiff(kilde, 80, 120);
+    await expect(lavPrintfil({ kilde, mappe: join(root, 'Print files'), base: 'Desert', token: '2-3', maalPx: { bredde: 40, hoejde: 60 } }))
+      .rejects.toThrow(/is 80 × 120 pixels; the target is 40 × 60\. Enlarge it again in Gigapixel to 40 px wide/);
+    expect(existsSync(join(root, 'Print files', 'Desert 2-3.jpg'))).toBe(false);
+    const ok = await lavPrintfil({ kilde, mappe: join(root, 'Print files'), base: 'Desert', token: '2-3', maalPx: { bredde: 80, hoejde: 120 } });
+    expect(ok.bredde).toBe(80);
   });
 });
 

@@ -15,7 +15,7 @@ import {
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { PRISLISTE } from './prisliste.mjs';
-import { PRINT_DPI } from './printfil.mjs';
+import { PRINT_DPI, forstoerrelseStatus } from './printfil.mjs';
 
 const mtimeAf = (fil) => {
   try { return Math.floor(statSync(fil).mtimeMs); } catch { return null; }
@@ -415,8 +415,8 @@ export class CanvasKanter {
     this.catalog.db.run(
       `INSERT INTO canvas_kanter(image_id, format, status, kant_px, input_b, input_h, crop_mtime, tjek_mtime,
          afvigelse, fejl, skaleret, master_kant_x, master_kant_y, master_kilde_mtime, master_kilde, kant_kilde,
-         kant_kilde_mtime, kant_forstoerret, kant_dpi, front_dpi, updated_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         kant_kilde_mtime, kant_forstoerret, kant_dpi, front_dpi, kant_bredde, updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(image_id, format) DO UPDATE SET status=excluded.status, kant_px=excluded.kant_px,
          input_b=excluded.input_b, input_h=excluded.input_h, crop_mtime=excluded.crop_mtime,
          tjek_mtime=excluded.tjek_mtime, afvigelse=excluded.afvigelse, fejl=excluded.fejl,
@@ -424,12 +424,12 @@ export class CanvasKanter {
          master_kilde_mtime=excluded.master_kilde_mtime, master_kilde=excluded.master_kilde,
          kant_kilde=excluded.kant_kilde, kant_kilde_mtime=excluded.kant_kilde_mtime,
          kant_forstoerret=excluded.kant_forstoerret, kant_dpi=excluded.kant_dpi, front_dpi=excluded.front_dpi,
-         updated_at=excluded.updated_at`,
+         kant_bredde=excluded.kant_bredde, updated_at=excluded.updated_at`,
       imageId, format, nu.status ?? null, nu.kant_px ?? null, nu.input_b ?? null, nu.input_h ?? null,
       nu.crop_mtime ?? null, nu.tjek_mtime ?? null, nu.afvigelse ?? null, nu.fejl ?? null, nu.skaleret ? 1 : 0,
       nu.master_kant_x ?? null, nu.master_kant_y ?? null, nu.master_kilde_mtime ?? null, nu.master_kilde ?? null,
       nu.kant_kilde ?? null, nu.kant_kilde_mtime ?? null, nu.kant_forstoerret ? 1 : 0, nu.kant_dpi ?? null,
-      nu.front_dpi ?? null, nu.updated_at
+      nu.front_dpi ?? null, nu.kant_bredde ?? null, nu.updated_at
     );
   }
 
@@ -513,10 +513,19 @@ export class CanvasKanter {
   _gigaInfo(b, r) {
     const filer = kantGigaFiler(b.mappe, b.titel, b.format);
     const navn = (fil) => (fil ? String(fil).split(/[\\/]/).pop() : null);
+    // En Gigapixel-fil der er stoerre end maalet (bredden kendes, naar
+    // opdaterMastre har kigget paa den).
+    // Kun den nyeste taeller: er der gemt en rigtig efter den, er den brugt.
+    const nyeste = filer[0] ? { ...filer[0], bredde: this.breddeCache?.get(`${filer[0].fil}|${filer[0].mtime}`) } : null;
+    const forStor = nyeste && this._kantStatus(b, r, nyeste.bredde) === 'stor' ? nyeste : null;
+    const forstoerret = Boolean(r?.kant_forstoerret);
     return {
-      forstoerret: Boolean(r?.kant_forstoerret),
+      status: forStor ? 'stor' : forstoerret ? this._kantStatus(b, r, r?.kant_bredde) : null,
+      forStor: forStor ? { navn: navn(forStor.fil), bredde: forStor.bredde } : null,
+      forstoerret,
       sendt: filer.length > 0,
       kantKilde: navn(r?.kant_kilde),
+      kantBredde: r?.kant_bredde ?? null,
       frontKilde: navn(r?.master_kilde),
       kantDpi: r?.kant_dpi ?? null,
       frontDpi: r?.front_dpi ?? null,
@@ -624,7 +633,7 @@ export class CanvasKanter {
         status: null, kant_px: inputKant(input, b.format, this.kantCm), input_b: input.bredde, input_h: input.hoejde,
         crop_mtime: b.cropMtime, tjek_mtime: null, afvigelse: null, fejl: null, skaleret: 0,
         master_kant_x: null, master_kant_y: null, master_kilde_mtime: null,
-        master_kilde: null, kant_kilde: null, kant_kilde_mtime: null, kant_forstoerret: 0, kant_dpi: null, front_dpi: null,
+        master_kilde: null, kant_kilde: null, kant_kilde_mtime: null, kant_forstoerret: 0, kant_dpi: null, front_dpi: null, kant_bredde: null,
       });
       lavet += 1;
       roerte.add(b.titel);
@@ -697,9 +706,21 @@ export class CanvasKanter {
       if (Date.now() - x.mtime < STILLE_MS) { venter = true; continue; }
       const bredde = await this._bredde(x.fil, x.mtime);
       if (!bredde || bredde <= udvidetB * 1.05) continue;
+      // Stoerre end maalet (forsiden ved 300 DPI paa det stoerste lærred):
+      // bruges ikke, og linjen i Print bliver roed.
+      if (this._kantStatus(b, r, bredde) === 'stor') continue;
       if (!valgt || bredde > valgt.bredde) valgt = { ...x, bredde };
     }
     return { valgt, venter };
+  }
+
+  // Rammer en kant-fil paa bredde maalet til Gigapixel? 'ok', 'lille',
+  // 'stor', eller null uden maal.
+  _kantStatus(b, r, bredde) {
+    if (!r?.input_b || !bredde) return null;
+    const maal = kantGigaMaal(b.format, { bredde: r.input_b, hoejde: r.input_h }, r.kant_px);
+    if (!maal) return null;
+    return forstoerrelseStatus({ bredde, hoejde: Math.round((bredde * maal.hoejde) / maal.bredde) }, maal);
   }
 
   // Laver canvas-masteren af printmasteren (forsiden) og kilden til
@@ -720,7 +741,7 @@ export class CanvasKanter {
       ...felter,
       master_kant_x: res.kantX, master_kant_y: res.kantY, master_kilde: pm.fil, master_kilde_mtime: mtimeAf(pm.fil),
       kant_kilde: kilde.fil, kant_kilde_mtime: kilde.mtime, kant_forstoerret: forstoerret ? 1 : 0,
-      kant_dpi: kantDpi, front_dpi: frontDpi,
+      kant_dpi: kantDpi, front_dpi: frontDpi, kant_bredde: kildeB || null,
     });
     return { ...res, fil: b.canvasMaster, kantDpi, frontDpi, forstoerret };
   }
@@ -768,6 +789,7 @@ export class CanvasKanter {
         this._gem(b.imageId, b.format, {
           master_kilde: pm.fil, kant_kilde: kilde.fil, kant_kilde_mtime: kilde.mtime, kant_forstoerret: 0,
           front_dpi: frontDpi, kant_dpi: frontDpi != null && kildeB ? Math.round(frontDpi * Math.min(1, kildeB / W)) : null,
+          kant_bredde: kildeB || null,
         });
         continue;
       }
@@ -821,7 +843,7 @@ export class CanvasKanter {
     this._gem(imageId, format, {
       status: null, tjek_mtime: null, fejl: null, afvigelse: null, skaleret: 0,
       master_kant_x: null, master_kant_y: null, master_kilde_mtime: null,
-      master_kilde: null, kant_kilde: null, kant_kilde_mtime: null, kant_forstoerret: 0, kant_dpi: null, front_dpi: null,
+      master_kilde: null, kant_kilde: null, kant_kilde_mtime: null, kant_forstoerret: 0, kant_dpi: null, front_dpi: null, kant_bredde: null,
     });
     this._skrivJob(b.titel, this.beskaeringer());
   }

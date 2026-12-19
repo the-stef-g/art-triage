@@ -1,7 +1,7 @@
 // Canvas-kanter (Stefs spec 1.0): kantbredden, statusserne, tjekket af den
 // udvidede fil, canvas-masteren og eksporten.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, utimesSync, renameSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, utimesSync, renameSync, copyFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import sharp from 'sharp';
@@ -264,6 +264,36 @@ describe('kanterne gennem Gigapixel', () => {
       .removeAlpha().raw({ depth: 'ushort' }).toBuffer();
     expect(Buffer.compare(forside, orig)).toBe(0);
     expect((await kanter.opdaterMastre()).lavet).toEqual([]);
+    // 4 x er mindre end maalet (forsiden ved 300 DPI paa det stoerste lærred).
+    expect(st.gigapixel.status).toBe('lille');
+    expect(st.gigapixel.kantBredde).toBe(m.width * 4);
+
+    // Stoerre end maalet: bruges ikke, og linjen er roed. (Bredden laegges i
+    // cachen; et billede paa 23.000 px er for tungt til en test.)
+    const maalB = st.gigapixel.maal.bredde;
+    const forStor = join(mappe, 'Wet Red', 'Wet Red 3x2 canvas-giga-gigapixel-8x.png');
+    copyFileSync(gp, forStor);
+    const t = new Date(Date.now() - 30_000);
+    utimesSync(forStor, t, t);
+    kanter.breddeCache.set(`${forStor}|${Math.floor(statSync(forStor).mtimeMs)}`, maalB * 2);
+    expect((await kanter.opdaterMastre()).lavet).toEqual([]);
+    st = kanter.oversigt().liste[0];
+    expect(st.gigapixel.status).toBe('stor');
+    expect(st.gigapixel.forStor).toEqual({ navn: 'Wet Red 3x2 canvas-giga-gigapixel-8x.png', bredde: maalB * 2 });
+    expect(st.gigapixel.kantKilde).toBe('Wet Red 3x2 canvas-giga-gigapixel-4x.png');
+    // Paa maalet: den bruges, og linjen er groen.
+    const rigtig = join(mappe, 'Wet Red', 'Wet Red 3x2 canvas-giga-gigapixel-6x.png');
+    copyFileSync(gp, rigtig);
+    const t2 = new Date(Date.now() - 20_000);
+    utimesSync(rigtig, t2, t2);
+    kanter.breddeCache.set(`${rigtig}|${Math.floor(statSync(rigtig).mtimeMs)}`, maalB);
+    expect((await kanter.opdaterMastre()).lavet.map((x) => x.kilde)).toEqual(['Wet Red 3x2 canvas-giga-gigapixel-6x.png']);
+    st = kanter.oversigt().liste[0];
+    expect(st.gigapixel.status).toBe('ok');
+    expect(st.gigapixel.forStor).toBe(null);
+    rmSync(forStor);
+    rmSync(rigtig);
+    await kanter.opdaterMastre();
 
     // En stoerre -giga af beskaeringen: canvas-masteren laves om i den nye stoerrelse.
     const giga = join(root, 'Approved', 'Wet Red', 'Edits', 'Wet Red 3-2-giga.tif');

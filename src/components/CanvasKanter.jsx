@@ -191,6 +191,10 @@ export function KantLinje() {
 export const kantGigaTekst = (g) => {
   if (!g) return null;
   const cm = g.maal?.cm ? ` at ${g.maal.cm.bredde} × ${g.maal.cm.hoejde} cm` : '';
+  if (g.status === 'stor') {
+    const fil = g.forStor ? `${g.forStor.navn} is ${g.forStor.bredde} px wide` : `The edges are ${g.kantBredde ?? '?'} px wide`;
+    return `Too large: ${fil}; the target is ${g.maal?.bredde} px. Enlarge again in Gigapixel to ${g.maal?.bredde} px wide`;
+  }
   return g.forstoerret
     ? `Edges enlarged in Gigapixel (${g.kantDpi ?? '?'} DPI${cm})`
     : `Edges not enlarged in Gigapixel (${g.kantDpi ?? '?'} DPI${cm}; the front has ${g.frontDpi ?? '?'})`;
@@ -208,21 +212,32 @@ export async function sendKanterTilGigapixel(items, onError) {
 // Print: de godkendte kanter der skal gennem Gigapixel (i alle faser, ogsaa
 // vaerker der allerede er i shoppen), og de forstoerrede for vaerkerne i
 // listen. Egen markering: klik, Cmd+klik.
-export function KantGigaLinjer({ rows = [], onError = null }) {
+export function KantGigaLinjer({ rows = [], onError = null, aktiv = null, onAktiv = null, linjerRef = null }) {
   const data = useKanter();
   const [valgt, setValgt] = useState([]);
   const [busy, setBusy] = useState(false);
+  const boksRef = useRef(null);
+  const aktivNoegle = aktiv ? `${aktiv.imageId}|${aktiv.format}` : null;
+  // Pilene i Print gaar fra beskaeringerne ned i linjerne: den aktive er
+  // markeret og rulles ind i billedet.
+  useEffect(() => {
+    if (!aktivNoegle) return;
+    setValgt([aktivNoegle]);
+    boksRef.current?.querySelector('.kant-giga-linje.aktiv')?.scrollIntoView({ block: 'nearest' });
+  }, [aktivNoegle]);
   const iListen = new Set(rows.map((r) => r.image_id));
   const linjer = (data?.liste || []).filter((x) => x.status === 'approved' && x.gigapixel
-    && (!x.gigapixel.forstoerret || iListen.has(x.imageId)));
+    && (!x.gigapixel.forstoerret || x.gigapixel.status !== 'ok' || iListen.has(x.imageId)));
+  if (linjerRef) linjerRef.current = linjer.map((x) => ({ imageId: x.imageId, format: x.format }));
   if (!linjer.length) return null;
   const noegle = (x) => `${x.imageId}|${x.format}`;
   const valgte = linjer.filter((x) => valgt.includes(noegle(x)));
-  const mangler = linjer.filter((x) => !x.gigapixel.forstoerret);
+  const mangler = linjer.filter((x) => !x.gigapixel.forstoerret || x.gigapixel.status === 'stor' || x.gigapixel.status === 'lille');
   const klik = (x, e) => {
     const k = noegle(x);
     if (e.metaKey || e.ctrlKey) setValgt((v) => (v.includes(k) ? v.filter((y) => y !== k) : [...v, k]));
     else setValgt([k]);
+    onAktiv?.({ imageId: x.imageId, format: x.format });
   };
   const formater = [...new Set(mangler.map((x) => x.format))];
   const send = async (items) => {
@@ -232,7 +247,7 @@ export function KantGigaLinjer({ rows = [], onError = null }) {
     setBusy(false);
   };
   return (
-    <div className="kant-giga">
+    <div className="kant-giga" ref={boksRef}>
       <div className="kant-giga-top">
         <strong>Canvas edges for Gigapixel</strong>
         <span className="tom">
@@ -259,7 +274,7 @@ export function KantGigaLinjer({ rows = [], onError = null }) {
           <div
             key={noegle(x)}
             role="row"
-            className={`print-linje kant-giga-linje ${valgt.includes(noegle(x)) ? 'valgt' : ''}`}
+            className={`print-linje kant-giga-linje ${valgt.includes(noegle(x)) ? 'valgt' : ''} ${noegle(x) === aktivNoegle ? 'aktiv' : ''}`}
             onClick={(e) => klik(x, e)}
           >
             <img src={thumbUrl(x.thumb.fileId, x.thumb.mtime, 512, x.thumb.rotation)} alt="" draggable={false} />
@@ -271,8 +286,13 @@ export function KantGigaLinjer({ rows = [], onError = null }) {
             </span>
             <span className="tal">{exp ? `${exp.bredde} × ${exp.hoejde}` : '–'}</span>
             <span className="tal">{g.maal ? `${g.maal.bredde} × ${g.maal.hoejde}` : '–'}</span>
-            <span className={`tal ${g.forstoerret ? 'ok' : 'mangler'}`}>
-              {g.forstoerret ? `✓ ${g.kantDpi ?? ''} DPI` : g.sendt ? 'Not yet' : 'Not sent'}
+            <span
+              className={`tal ${g.status === 'stor' ? 'for-stor' : g.status === 'ok' ? 'ok' : g.forstoerret ? 'halv' : 'mangler'}`}
+              title={g.status === 'stor' ? kantGigaTekst(g) : undefined}
+            >
+              {g.status === 'stor' ? `✕ Too large${g.forStor ? ` (${g.forStor.bredde} px)` : ''}`
+                : g.status === 'ok' ? `✓ ${g.kantDpi ?? ''} DPI`
+                  : g.forstoerret ? `○ ${g.kantDpi ?? ''} DPI` : g.sendt ? 'Not yet' : 'Not sent'}
             </span>
             <span className={x.canvasMaster ? 'ok' : 'mangler'}>
               {x.canvasMaster ? `✓ ${x.canvasMaster.split(/[\\/]/).pop()}` : '○'}
@@ -732,10 +752,12 @@ export function CanvasKantPanel({
         <>
           <p className="tom">{st.canvasMaster ? `${st.canvasMaster.split(/[\\/]/).pop()} in Print files. Only for print, never sent to the shop.` : 'The canvas master is missing.'}</p>
           {st.gigapixel && (
-            <p className={st.gigapixel.forstoerret ? 'tom kant-giga-status' : 'kant-advarsel kant-giga-status'}>
-              {st.gigapixel.forstoerret ? '✓ ' : '⚠︎ '}{kantGigaTekst(st.gigapixel)}
+            <p className={st.gigapixel.status === 'stor' ? 'kant-advarsel kant-giga-status for-stor'
+              : st.gigapixel.forstoerret ? 'tom kant-giga-status' : 'kant-advarsel kant-giga-status'}
+            >
+              {st.gigapixel.status === 'stor' ? '✕ ' : st.gigapixel.forstoerret ? '✓ ' : '⚠︎ '}{kantGigaTekst(st.gigapixel)}
               {st.gigapixel.frontKilde ? ` · Front: ${st.gigapixel.frontKilde}` : ''}
-              {!st.gigapixel.forstoerret && (
+              {(!st.gigapixel.forstoerret || st.gigapixel.status === 'stor') && (
                 <>
                   {' '}
                   <button className="link" disabled={busy} onClick={() => sendKanterTilGigapixel([st], onError)}>Enlarge in Gigapixel</button>

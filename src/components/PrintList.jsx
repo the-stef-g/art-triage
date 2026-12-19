@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke, thumbUrl } from '../api';
 import { fileName, foraeldetTekster, formatBytes } from '../util';
-import { gigapixelMaal } from '../printmaal';
+import { forstoerrelseStatus, gigapixelMaal } from '../printmaal';
 
 const px = (m) => (m ? `${m.bredde} × ${m.hoejde}` : '…');
 // Prodigis graense for en printfil (1 MB = 1.000.000 bytes, som i Finder).
@@ -76,7 +76,10 @@ export default function PrintList({ rows, selected, active, setSelected, setActi
         const krop = maal[r.file_id];
         const giga = r.giga_fil ? maal[r.giga_fil.id] : null;
         const stor = giga && krop && giga.bredde * giga.hoejde > krop.bredde * krop.hoejde;
-        const nok = stor && maalet && giga.bredde >= maalet.bredde * 0.99 && giga.hoejde >= maalet.hoejde * 0.99;
+        // Kun maalet (±1 %) er rigtigt: for lille er gul, for stor er roed.
+        const status = stor ? forstoerrelseStatus(giga, maalet) : null;
+        const nok = status === 'ok';
+        const forStor = status === 'stor';
         return (
           <div
             key={r.version_id}
@@ -95,8 +98,12 @@ export default function PrintList({ rows, selected, active, setSelected, setActi
             </span>
             <span className="tal">{px(krop)}{str(r.size)}</span>
             <span className="tal">{maalet ? px(maalet) : '–'}</span>
-            <span className={`tal ${!r.giga_fil ? 'mangler' : nok ? 'ok' : stor ? 'halv' : 'mangler'}`}>
-              {!r.giga_fil ? 'Not sent' : !stor ? 'Not yet' : `${nok ? '✓' : '○'} ${px(giga)}`}
+            <span
+              className={`tal ${!r.giga_fil ? 'mangler' : nok ? 'ok' : forStor ? 'for-stor' : stor ? 'halv' : 'mangler'}`}
+              title={forStor ? `Too large: should be ${px(maalet)}` : undefined}
+            >
+              {!r.giga_fil ? 'Not sent' : !stor ? 'Not yet' : `${nok ? '✓' : forStor ? '✕' : '○'} ${px(giga)}`}
+              {forStor && <span className="stoerrelse">Too large: should be {px(maalet)}</span>}
               {r.giga_fil && str(r.giga_fil.size)}
             </span>
             <span className={!r.printfil ? 'mangler' : r.printfil.bytes > MAKS_PRINT ? 'for-stor' : 'ok'}>

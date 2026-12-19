@@ -49,6 +49,17 @@ export function gigapixelMaal(token, langsideCm, dpi = PRINT_DPI) {
     : { bredde: Math.round(lang * forhold), hoejde: lang };
 }
 
+// Rammer forstoerrelsen maalet? Inden for 1 % (Gigapixel runder hoejden en
+// pixel eller to, og printfilen skaerer saa meget til) er den rigtig: 'ok'.
+// Mindre er 'lille', stoerre er 'stor': saa bliver printfilen stoerre end
+// noedvendigt (over 300 DPI ved det stoerste print). Uden maal: null.
+export function forstoerrelseStatus(fil, maal, tolerance = 0.01) {
+  if (!fil || !maal) return null;
+  if (fil.bredde > maal.bredde * (1 + tolerance) || fil.hoejde > maal.hoejde * (1 + tolerance)) return 'stor';
+  if (fil.bredde < maal.bredde * (1 - tolerance) || fil.hoejde < maal.hoejde * (1 - tolerance)) return 'lille';
+  return 'ok';
+}
+
 // Billedets maal i pixels som det vises (EXIF-retning med), eller null.
 export async function pixelMaal(fil) {
   try {
@@ -80,7 +91,7 @@ export async function pixelAreal(fil) {
 // navn erstattes. Returnerer { path, bytes, token, kilde, bredde, hoejde,
 // kvalitet, gammel }; gammel er en PNG fra foer, som kalderen fjerner.
 export async function lavPrintfil({
-  kilde, mappe, base, token, forstoerrelser = [], rotation = 0, maksBytes = MAKS_BYTES,
+  kilde, mappe, base, token, forstoerrelser = [], rotation = 0, maksBytes = MAKS_BYTES, maalPx = null,
 }) {
   if (!PRINTFORMATER[token]) {
     throw new Error('Only a crop in one of the five print formats (1:1, 3:2, 2:1, 2:3, 1:2) can be printed');
@@ -101,6 +112,11 @@ export async function lavPrintfil({
     }
   }
   if (!valgt.b || !valgt.h) throw new Error('Could not read the size of the file');
+  // En forstoerrelse der er stoerre end maalet, bruges ikke: printfilen
+  // skal have praecis den oploesning det stoerste print skal bruge.
+  if (forstoerrelseStatus({ bredde: valgt.b, hoejde: valgt.h }, maalPx) === 'stor') {
+    throw new Error(`${basename(valgt.fil)} is ${valgt.b} × ${valgt.h} pixels; the target is ${maalPx.bredde} × ${maalPx.hoejde}. Enlarge it again in Gigapixel to ${maalPx.bredde} px wide.`);
+  }
 
   // Praecist i formatet.
   const [p, q] = token.split('-').map(Number);

@@ -31,3 +31,14 @@ export function gigapixelMaal(token, langsideCm, dpi = 300) {
     ? { bredde: lang, hoejde: Math.round(lang / forhold) }
     : { bredde: Math.round(lang * forhold), hoejde: lang };
 }
+
+// Rammer forstoerrelsen maalet? Inden for 1 % (Gigapixel runder hoejden en
+// pixel eller to, og printfilen skaerer saa meget til) er den rigtig: 'ok'.
+// Mindre er 'lille', stoerre er 'stor': saa bliver printfilen stoerre end
+// noedvendigt (over 300 DPI ved det stoerste print). Uden maal: null.
+export function forstoerrelseStatus(fil, maal, tolerance = 0.01) {
+  if (!fil || !maal) return null;
+  if (fil.bredde > maal.bredde * (1 + tolerance) || fil.hoejde > maal.hoejde * (1 + tolerance)) return 'stor';
+  if (fil.bredde < maal.bredde * (1 - tolerance) || fil.hoejde < maal.hoejde * (1 - tolerance)) return 'lille';
+  return 'ok';
+}

@@ -4,7 +4,7 @@ import { invoke, thumbUrl } from '../api';
 import { formatBytes, formatDate, fileName, foraeldetTekster, erEditFil } from '../util';
 import WorkPanel, { VaerkNavn } from './WorkPanel';
 import CropModal from './CropModal';
-import { gigapixelMaal } from '../printmaal';
+import { forstoerrelseStatus, gigapixelMaal } from '../printmaal';
 import { KantKort } from './CanvasKanter';
 
 // dataRev taeller op hver gang kataloget melder en aendring. Uden den
@@ -605,14 +605,16 @@ function GigapixelMaal({ row, dataRev, onBredde, onError }) {
   useEffect(() => {
     let aktuel = true;
     setInfo(null);
-    invoke('print:maal', { filer: [{ id: row.file_id, mtime: row.mtime }] })
+    const g = row.giga_fil;
+    const filer = [{ id: row.file_id, mtime: row.mtime }, ...(g ? [{ id: g.id, mtime: g.mtime }] : [])];
+    invoke('print:maal', { filer })
       .then((res) => {
         const token = row.crop ? row.crop.replace(':', '-') : null;
-        if (aktuel) setInfo({ krop: res.maal?.[row.file_id], cm: token ? res.langsider?.[token] : null });
+        if (aktuel) setInfo({ krop: res.maal?.[row.file_id], giga: g ? res.maal?.[g.id] : null, cm: token ? res.langsider?.[token] : null });
       })
       .catch(() => {});
     return () => { aktuel = false; };
-  }, [row.file_id, row.mtime, dataRev]);
+  }, [row.file_id, row.mtime, row.giga_fil?.id, row.giga_fil?.mtime, dataRev]);
   const maal = info ? gigapixelMaal(row.crop ? row.crop.replace(':', '-') : null, info.cm) : null;
   useEffect(() => { onBredde?.(maal ? maal.bredde : null); }, [maal?.bredde]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!maal) {
@@ -624,13 +626,30 @@ function GigapixelMaal({ row, dataRev, onBredde, onError }) {
       .catch(onError);
   };
   const gange = info.krop ? maal.bredde / info.krop.bredde : null;
+  // Er forstoerrelsen i Edits stoerre end beskaeringen, rammer den saa maalet?
+  const g = info.giga;
+  const forstoerret = g && info.krop && g.bredde * g.hoejde > info.krop.bredde * info.krop.hoejde;
+  const status = forstoerret ? forstoerrelseStatus(g, maal) : null;
   return (
+    <>
+    {status === 'stor' && (
+      <p className="kant-advarsel forstoerrelse-status for-stor">
+        ✕ Too large: the enlargement is {g.bredde} × {g.hoejde}. Enlarge the crop again to {maal.bredde} px wide; no print file is made from it.
+      </p>
+    )}
+    {status === 'lille' && (
+      <p className="kant-advarsel forstoerrelse-status">
+        ○ Too small: the enlargement is {g.bredde} × {g.hoejde}. Enlarge the crop again to {maal.bredde} px wide.
+      </p>
+    )}
+    {status === 'ok' && <p className="tom forstoerrelse-status ok">✓ Enlarged to the target ({g.bredde} × {g.hoejde}).</p>}
     <p className="gigapixel-maal">
       Set the width to{' '}
       <button className="kopier-tal" onClick={kopier} title="Copy the number">{maal.bredde}</button>
       {' '}px{kopieret && <span className="kopieret"> Copied</span>} ({maal.bredde} × {maal.hoejde}
       {gange ? `, ×${gange.toFixed(2)}` : ''}) for the largest print, {info.cm} cm on the long side, at 300 DPI.
     </p>
+    </>
   );
 }
 

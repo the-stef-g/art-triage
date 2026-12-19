@@ -356,7 +356,7 @@ export class Catalog extends EventEmitter {
     const kantKolonner = this.db.all('PRAGMA table_info(canvas_kanter)').map((c) => c.name);
     for (const [navn, type] of [
       ['master_kilde', 'TEXT'], ['kant_kilde', 'TEXT'], ['kant_kilde_mtime', 'INTEGER'],
-      ['kant_forstoerret', 'INTEGER'], ['kant_dpi', 'INTEGER'], ['front_dpi', 'INTEGER'],
+      ['kant_forstoerret', 'INTEGER'], ['kant_dpi', 'INTEGER'], ['front_dpi', 'INTEGER'], ['kant_bredde', 'INTEGER'],
     ]) {
       if (!kantKolonner.includes(navn)) this.db.exec(`ALTER TABLE canvas_kanter ADD COLUMN ${navn} ${type}`);
     }
