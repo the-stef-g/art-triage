@@ -69,6 +69,56 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 - smoke:crop: i 4 Print viser panelet *Not in Product yet* med "neither cropped nor turned off", mens blaa kun har 1:1. Når de andre formater er slået fra, og printfilen er lavet, står der *Ready for Product*.
 - Kør vitest, `npm run build`, `smoke:crop` og `smoke`.
 
+### At fjerne en beskæring slår også formatet fra (Stef, 19. december 2026)
+
+**Problem.** Når Stef fjerner en beskæring med minus i filmstrimlen i Crop, skal han bagefter også slå formatet fra i Crop-vinduet. Ellers står formatet klar igen og bliver foreslået.
+
+**Diagnose.**
+- Begge minus-knapper (filmstrimlen i `src/App.jsx` og formatknappen i `CropModal.jsx`) åbner `SletCropDialog` i `src/components/Inspector.jsx`.
+- Dialogen kalder kun `crop:delete`. Den lægger kæden i papirkurven (beskæringen, dens `-giga`-filer og printfilen) og rører ikke `formater_fra`. Teksten siger også *The 2:1 format can then be cropped again*.
+- At slå et format fra er `work:saetFormatFra` (`works.saetFormatFra(imageId, format, true)`), som formatknappen i Crop bruger.
+
+**Løsning.**
+- **Dialogen** får et afkrydsningsfelt *Turn off 2:1 for this work (it is not suggested again)*, som er slået til fra start.
+  - Med hak: efter `crop:delete` kalder appen `work:saetFormatFra` med `fra: true`.
+  - Uden hak: som i dag, så formatet kan beskæres igen.
+- Teksten under listen følger feltet: *2:1 is turned off; click it in Crop to turn it on again* eller *The 2:1 format can then be cropped again*.
+- Det gælder begge minus-knapper, da de bruger samme dialog.
+- Crop-vinduet henter de slåede-fra formater igen bagefter (`formaterFra` i Inspector følger allerede `dataRev`; der skal også sendes en `changed`-besked fra `work:saetFormatFra`, hvis den ikke gør det).
+- Loggen: *crop: blaa 2-1.png … to the Trash; 2:1 turned off*.
+- README: afsnittet om minus i 3 Crop.
+
+**Testplan.**
+- vitest: `saetFormatFra` efter at kæden er fjernet giver formatet i `formaterFra`, og det tæller som færdigt i `_faerdigeTilProduct`.
+- smoke:crop:
+  - minus i filmstrimlen med hak: formatknappen er overstreget bagefter, og filerne er i papirkurven;
+  - minus uden hak: formatet står klar igen, som før.
+- Kør vitest, `npm run build`, `smoke:crop` og `smoke`.
+
+### Canvas-masteren laves ikke om, når Gigapixel-filen kommer efter godkendelsen (19. december 2026)
+
+**Problem.** Stef spørger, om kanterne bliver lavet før eller efter Gigapixel.
+
+**Diagnose.**
+- Firefly arbejder på inputtet: beskæringen i 2560 px på den lange led. Det kan gøres før eller efter Gigapixel.
+- Ved *Approve* laver `godkend()` i `canvasKanter.mjs` canvas-masteren af den største fil på det tidspunkt (beskæringen eller dens `-giga`-filer, `vaelgPrintmaster`). Den gemmer `master_kilde_mtime`, men feltet bruges ikke.
+- Godkendes kanterne før Gigapixel, er canvas-masteren lavet af den lille beskæring og bliver aldrig lavet om. Eksporten giver så under 300 DPI og en advarsel.
+
+**Løsning.**
+- **Stort tjek** (`tjek()` og efter en scanning): for hver godkendt beskæring findes printmasteren igen. Er den en anden fil, eller er den nyere end `master_kilde_mtime`, laver appen canvas-masteren om af de samme godkendte kanter, uden ny godkendelse (de malede kanter er de samme; kun forsiden bliver skarpere). Loggen: *canvas edges: Burnt 3-2 canvas.tif made again from Burnt 3-2-giga.tif*.
+- **Panelet i Canvas** viser, hvilken fil canvas-masteren er lavet af, og dens størrelse: *Made from Burnt 3-2-giga.tif (11811 × 7874 px)*. Er den lavet af en fil under 300 DPI ved den største størrelse, står der en advarsel.
+- **README:** det står, at kanterne kan males før eller efter Gigapixel, og at canvas-masteren følger med, når forstørrelsen kommer.
+
+**Testplan.**
+- vitest:
+  - godkend uden `-giga`;
+  - læg en `-giga`-fil to gange så stor;
+  - `tjek()` laver canvas-masteren om i den nye størrelse;
+  - `master_kilde_mtime` er den nye fils;
+  - status er stadig *Approved*;
+  - et nyt `tjek()` uden ændringer laver intet.
+- Kør vitest, `npm run build` og `smoke:crop`.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
