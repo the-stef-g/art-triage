@@ -22,6 +22,21 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 - vitest i `printfil.test.mjs`: `lavPrintfil` af en -giga på 2× målet fejler med beskeden og skriver ingen fil; af en på målet virker som før.
 - smoke:crop: en -giga på 2× målet giver en rød *Enlarged* (`.for-stor`) med *Too large*, og der laves ingen printfil; en -giga på målet giver grøn ✓ og en printfil.
 
+### Print: pil ned springer op til toppen efter 13 tryk
+
+**Stef:** "Når jeg trykker på pil ned 13 gange så fungerer det normalt, men 14. gang så hopper den op til toppen."
+
+**Diagnose.** Pilene i `src/App.jsx` (`move`, `const next = ((fra + delta) % rs.length + rs.length) % rs.length`) går rundt ved enderne. Det er bevidst i grid'et (README: "right arrow on the last image lands on the first"), og listen i Print bruger den samme kode med ét skridt ad gangen (`columnsRef.current = 1`). Med 14 beskæringer i listen står man på den sidste efter 13 tryk, og det 14. tryk går rundt til den første. `rs` er kun beskæringslinjerne. Siden 0.89.0 står *Canvas edges for Gigapixel* lige under dem med samme slags linjer, så listen ser ud til at fortsætte, men pilene kan ikke komme derned, og springet til toppen ligner en fejl. Kolonnetallet er ikke årsagen: det er 1 i Print, så ellers ville hvert tryk springe flere linjer.
+
+**Løsning.**
+- I Print stopper ↓ på den sidste linje og ↑ på den første, i stedet for at gå rundt, som en liste i Finder. Skift+pil gør allerede sådan. I grid'et (Sort, Edit, Product, Shop) og i filmstriben i Crop går pilene stadig rundt som nu.
+- ↓ på den sidste beskæring går videre ned i canvas-linjerne under den (de vælges så i deres egen markering, og højre kolonne viser kanten med *Enlarge in Gigapixel*), og ↑ fra den første canvas-linje går tilbage til den sidste beskæring. Ved den sidste canvas-linje stopper den.
+- Den valgte linje rulles ind i billedet, også i canvas-delen.
+
+**Testplan.**
+- smoke:crop: med to beskæringer i Print giver ↓ ↓ ↓ den sidste linje (ikke den første); ↑ på den første bliver stående. Med en godkendt kant uden forstørrelse går ↓ fra den sidste beskæring til canvas-linjen (`.kant-giga-linje.valgt`), og ↑ derfra går tilbage.
+- smoke: i Sort går → på det sidste billede stadig rundt til det første.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
