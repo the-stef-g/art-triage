@@ -4,7 +4,27 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+### Canvas: en fjernet beskæring bliver stadig sendt til Firefly
+
+Stef lavede alle fem formater på Withered Fern og fjernede så to af dem (2:3 og 1:2). Cowork-sessionen sendte alligevel alle fem til Firefly. Først undervejs stod der kun tre i `job.json`, så 2:3 og 1:2 blev lavet i Firefly og smidt væk.
+
+**Diagnose.** Når en beskæring fjernes (minus i Crop, med eller uden "slå formatet fra") eller et format slås fra, skanner appen og kører `forbered()` i `canvasKanter.mjs`. Den laver kun input til nye eller forældede beskæringer og skriver kun `job.json` for de værker, den har lavet noget til (`roerte`). En beskæring, der er væk, er ikke med i `beskaeringer()`, så ingen rydder op efter den:
+- `<titel> 2x3 input.jpg` og `1x2 input.jpg` bliver liggende i værkets mappe i `Canvas edges`;
+- `job.json` står stadig med fem formater, til noget andet rører værket. Her var det 1:1's udvidede fil, der kom tilbage og blev tjekket (`tjek()` skriver `job.json` med de nuværende beskæringer); derfor skiftede den midt i kørslen.
+
+Har værket ingen beskæringer med kanter tilbage (alle fjernet, eller det er ikke længere et fotografi), springer `_skrivJob` over (`if (!mine.length) return`), og den gamle `job.json` bliver liggende med alle formaterne. Canvas-fanen viser dem ikke, fordi den læser fra `beskaeringer()`, så det kan ikke ses i appen.
+
+**Løsning.**
+- Ny `ryd()` i `canvasKanter.mjs`, som `_kanterAuto` kører efter `forbered()` (også ved `kunTjek`). For hver værkmappe i `Canvas edges` sammenligner den filerne med de nuværende beskæringer. Et format, der ikke er med længere, får sin `input.jpg`, `expanded.png` og sine `canvas-giga`-filer flyttet til `rejected/` (som ved Reject, så intet går tabt), og dets række i `canvas_kanter` slettes, så en ny beskæring starter forfra.
+- `job.json` skrives om for hvert værk, hvor noget blev ryddet. Er der ingen formater tilbage, flyttes `job.json` til `rejected/`, så Cowork ikke finder et job.
+- `crop:delete` og `work:formaterFra`/slå fra kalder `_kanterAuto()` med det samme efter skanningen. Så er `job.json` rigtig, før Stef starter Cowork.
+- Loggen skriver `canvas edges: Withered Fern 2:3 removed; input to rejected/`.
+- Skillen `stefg-canvas-kanter` tager kun formater med i `job.json` med status *Ready for AI*, og den tjekker `job.json` igen lige før hvert format sendes til Firefly. Er formatet væk, springes det over. (Skillen ligger på Stefs Mac; teksten til den skrives her, og Stef lægger den ind.)
+
+**Testplan.**
+- vitest i `canvaskanter.test.mjs`: et fotografi med to beskæringer får input og `job.json` med to formater; den ene beskæring slettes, og efter `ryd()` ligger dens input i `rejected/`, `job.json` har kun ét format, og `oversigt()` har det heller ikke; slettes den sidste, er `job.json` væk; en beskæring, der kommer tilbage, får et nyt input og status *Ready for AI*.
+- vitest: et værk der skifter kategori fra Photography til Graphic Design, får sit job ryddet på samme måde.
+- smoke:crop: efter minus på 2:3 med "slå formatet fra" står 2:3 ikke i `job.json`, og `blaa 2x3 input.jpg` ligger i `rejected/`.
 
 ## Venter på en afklaring
 
