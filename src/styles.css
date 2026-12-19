@@ -1182,3 +1182,11 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 .for-store-linje strong { color: var(--kasseret); }
 .for-store-linje .hint { color: var(--tekst-svag); }
 .for-store-linje button { margin-left: auto; cursor: pointer; }
+
+/* Print: en roterende ring efter filnavnet, mens appen laver printfilen
+   eller canvas-masteren (eller venter paa, at Gigapixel er faerdig). */
+.print-linje .arbejder {
+  display: inline-block; vertical-align: -2px; width: 12px; height: 12px; margin-left: 6px; box-sizing: border-box;
+  border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: drej 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { .print-linje .arbejder { animation: none; } }

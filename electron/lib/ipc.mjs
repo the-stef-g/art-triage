@@ -7,6 +7,7 @@ import { existsSync, statSync, mkdirSync, watch as fsWatch } from 'node:fs';
 import { cropMaster } from './crop.mjs';
 import { lavMaster } from './master.mjs';
 import { gigapixelMaal, lavPrintfil, pixelAreal, pixelMaal } from './printfil.mjs';
+import { Igang } from './igang.mjs';
 import { PRISLISTE, stoersteLangside } from './prisliste.mjs';
 import { openDatabase } from './db.mjs';
 import { Catalog } from './catalog.mjs';
@@ -89,6 +90,8 @@ const medPrintMaal = (maal) => ({
 
 export class AppSession {
   constructor({ settings, ai, rasterizeSvg, log = () => {} }) {
+    // Printfiler og canvas-mastre i gang: en ring paa linjen i Print.
+    this.printIgang = new Igang((liste) => this.broadcast('printIgang', { liste }));
     this.settings = settings;
     this.log = log;
     this.ai = ai;
@@ -324,6 +327,7 @@ export class AppSession {
     try {
       // Foerst maalene, saa en for stor forstoerrelse ikke bliver valgt.
       await this._maalGigaer().catch((err) => this.log(`measuring enlargements failed: ${String(err?.message || err).slice(0, 200)}`));
+      const venter = new Set();
       for (const k of catalog.autoPrintKandidater()) {
         const noegle = `${k.rel}|${k.mtime}`;
         if (this.autoPrintSet.has(noegle)) continue;
@@ -333,27 +337,34 @@ export class AppSession {
         } catch {
           continue;
         }
-        // Filen er aendret siden skanningen, eller den er lige gemt.
-        if (nu !== k.mtime || Date.now() - nu < AUTO_PRINT_RO_MS) {
-          igen = true;
-          continue;
-        }
         let maal;
         try {
           maal = medPrintMaal(catalog.printMaal(k.versionId));
         } catch {
           continue;
         }
+        // Linjen i Print er beskaeringens.
+        const linje = maal.beskaering ? maal.beskaering.slice(catalog.root.length + 1) : k.rel;
+        // Filen er aendret siden skanningen, eller den er lige gemt.
+        if (nu !== k.mtime || Date.now() - nu < AUTO_PRINT_RO_MS) {
+          igen = true;
+          venter.add(linje);
+          this.printIgang.saet(linje, 'venter');
+          continue;
+        }
         const areal = await pixelAreal(maal.kilde);
         if (!areal) {
           igen = true;
+          venter.add(linje);
+          this.printIgang.saet(linje, 'venter');
           continue;
         }
+        this.printIgang.saet(linje, null);
         this.autoPrintSet.add(noegle);
         if (maal.beskaering && areal <= await pixelAreal(maal.beskaering)) continue;
         const navn = k.rel.split('/').pop();
         try {
-          const res = await this._arbejde('making print files', () => lavPrintfil(maal));
+          const res = await this._arbejde('making print files', () => this.printIgang.koer(linje, () => lavPrintfil(maal)));
           await this._fjernGammelPrintfil(res);
           const rel = res.path.slice(catalog.root.length + 1);
           this.log(`auto print: ${rel} from ${navn}`);
@@ -366,6 +377,8 @@ export class AppSession {
           this.broadcast('besked', { tekst: `No print file made from ${navn}: ${tekst}` });
         }
       }
+      // Det der ikke venter laengere (slettet, eller lavet), faar ingen ring.
+      this.printIgang.rydVenter(venter, (n) => !n.includes('|'));
     } finally {
       this.autoPrintKoerer = false;
     }
@@ -424,6 +437,7 @@ export class AppSession {
     this.works = new Works(this.catalog);
     this._flytKanterMappe();
     this.kanter = new CanvasKanter({ catalog: this.catalog, works: this.works, indstillinger: this.settings.data.canvasKanter || {} });
+    this.kanter.igang = this.printIgang;
     this._kanterFlytIndhold();
     this._kanterWatch();
     this.undoMgr = new UndoManager(this.catalog, {
@@ -632,6 +646,9 @@ export class AppSession {
     const kanter = this.kanter;
     try {
       const lavet = kunTjek ? 0 : await kanter.forbered();
+      // Beskaeringer der er vaek, sendes ikke til Firefly.
+      const ryddet = kanter.ryd();
+      for (const x of ryddet) this.log(`canvas edges: ${x.titel} ${x.format} removed; its files to rejected/`);
       const tjekket = await kanter.tjek();
       // Canvas-mastre laves om, naar forsiden eller kanterne er blevet nye
       // (Gigapixel). En fil der stadig skrives, tages om lidt.
@@ -639,7 +656,7 @@ export class AppSession {
       if (lavet) this.log(`canvas edges: ${lavet} input file${lavet === 1 ? '' : 's'} made`);
       if (tjekket) this.log(`canvas edges: ${tjekket} expanded file${tjekket === 1 ? '' : 's'} checked`);
       for (const m of mastre.lavet) this.log(`canvas edges: ${m.navn} made from ${m.kilde}`);
-      if (lavet || tjekket || mastre.lavet.length) this.broadcast('kanter');
+      if (lavet || tjekket || ryddet.length || mastre.lavet.length) this.broadcast('kanter');
       if (mastre.venter) {
         clearTimeout(this.kanterVentTimer);
         this.kanterVentTimer = setTimeout(() => this._kanterAuto({ kunTjek: true }), STILLE_VENT_MS);
@@ -1419,6 +1436,8 @@ export class AppSession {
       const liste = this.requireCatalog().forStoreForstoerrelser();
       return { liste, bytes: liste.reduce((s, x) => s + x.bytes, 0) };
     });
+    // Det der er i gang lige nu (ringen i Print).
+    handle('print:igang', () => ({ liste: this.printIgang.liste() }));
     handle('print:prisliste', () => ({ version: PRISLISTE.version, dato: PRISLISTE.date }));
     // Maalene paa filerne i pixels, og hvad Gigapixel skal forstoerre til.
     // Gemmes pr. fil og mtime, saa listen ikke laeser filerne hver gang.
@@ -1445,7 +1464,8 @@ export class AppSession {
       const lavet = [];
       for (const id of ids) {
         const maal = medPrintMaal(catalog.printMaal(id));
-        const res = await lavPrintfil(maal);
+        const linje = maal.beskaering ? maal.beskaering.slice(catalog.root.length + 1) : maal.kilde.slice(catalog.root.length + 1);
+        const res = await this.printIgang.koer(linje, () => lavPrintfil(maal));
         await this._fjernGammelPrintfil(res);
         this._logKlarTilProduct(id);
         lavet.push({
@@ -1856,7 +1876,13 @@ export class AppSession {
     // Ny titel: hvad der vil blive omdoebt, og selve omdoebningen.
     // Crop: formater der er slaaet fra for et vaerk.
     handle('work:formaterFra', ({ imageId }) => this.requireWorks().formaterFra(imageId));
-    handle('work:saetFormatFra', ({ imageId, format, fra }) => this.requireWorks().saetFormatFra(imageId, format, Boolean(fra)));
+    handle('work:saetFormatFra', ({ imageId, format, fra }) => {
+      const ud = this.requireWorks().saetFormatFra(imageId, format, Boolean(fra));
+      // job.json skal vaere rigtig, foer Cowork startes.
+      this._kanterAuto();
+      this.broadcast('kanter');
+      return ud;
+    });
     handle('work:omdoebPlan', ({ imageId, title }) => this.requireCatalog().omdoebPlan(imageId, title));
     handle('work:omdoeb', async ({ imageId, title }) => {
       this.undoMgr?.beforeOmdoebVaerk(imageId);

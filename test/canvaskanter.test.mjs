@@ -206,6 +206,49 @@ describe('fra input til canvas-master', () => {
   });
 });
 
+describe('en beskaering der er vaek', () => {
+  it('sendes ikke til Firefly: input til rejected/, job.json uden den, og den kommer igen forfra', async () => {
+    await p3Tiff(join(root, 'Approved', 'Wet Red', 'Masters', 'Wet Red 2-3.tif'), 200, 300);
+    catalog.sync();
+    expect(await kanter.forbered()).toBe(2);
+    const vm = join(mappe, 'Wet Red');
+    expect(kanter.laesJob('Wet Red').crops.map((c) => c.format).sort()).toEqual(['2:3', '3:2']);
+    const imageId = kanter.oversigt().liste[0].imageId;
+    // Intet at rydde, saa laenge begge er med.
+    expect(kanter.ryd()).toEqual([]);
+
+    works.saetFormatFra(imageId, '2:3', true);
+    expect(kanter.ryd()).toEqual([{ titel: 'Wet Red', format: '2:3' }]);
+    expect(existsSync(join(vm, 'Wet Red 2x3 input.jpg'))).toBe(false);
+    expect(readdirSync(join(vm, 'rejected')).some((n) => n.startsWith('Wet Red 2x3 input'))).toBe(true);
+    expect(kanter.laesJob('Wet Red').crops.map((c) => c.format)).toEqual(['3:2']);
+    expect(kanter.oversigt().liste.map((x) => x.format)).toEqual(['3:2']);
+    expect(kanter.ryd()).toEqual([]);
+
+    // Slaaet til igen: nyt input, Ready for AI.
+    works.saetFormatFra(imageId, '2:3', false);
+    expect(await kanter.forbered()).toBe(1);
+    expect(kanter.oversigt().liste.find((x) => x.format === '2:3').status).toBe('ready');
+    expect(kanter.laesJob('Wet Red').crops.map((c) => c.format).sort()).toEqual(['2:3', '3:2']);
+
+    // Ikke laengere et fotografi: alt ryddes, og job.json er vaek.
+    works.save(imageId, { category: 'Graphic Design' });
+    expect(kanter.ryd().map((x) => x.format).sort()).toEqual(['2:3', '3:2']);
+    expect(existsSync(join(vm, 'job.json'))).toBe(false);
+    expect(readdirSync(vm)).toEqual(['rejected']);
+  });
+
+  it('en mappe appen ikke kender, roeres ikke', async () => {
+    await kanter.forbered();
+    const fremmed = join(mappe, 'Gammelt navn');
+    mkdirSync(fremmed, { recursive: true });
+    writeFileSync(join(fremmed, 'Gammelt navn 3x2 input.jpg'), 'x');
+    writeFileSync(join(fremmed, 'job.json'), '{}');
+    expect(kanter.ryd()).toEqual([]);
+    expect(readdirSync(fremmed).sort()).toEqual(['Gammelt navn 3x2 input.jpg', 'job.json']);
+  });
+});
+
 describe('en for stor forstoerrelse', () => {
   it('bruges ikke som forside paa canvas-masteren; en paa maalet goer', async () => {
     const edits = join(root, 'Approved', 'Wet Red', 'Edits');

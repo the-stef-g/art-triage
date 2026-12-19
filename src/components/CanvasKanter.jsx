@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { invoke, onEvent, thumbUrl } from '../api';
 import { aabnCanvas } from '../canvasFane';
 import { naesteTilGodkendelse } from '../kantNav';
+import { IGANG_TEKST, usePrintIgang } from '../printIgang';
 
 // Canvas-kanter (electron/lib/canvasKanter.mjs): fanen Canvas med listen og
 // den valgte beskaering stort, linjen i 4 Print og Canvas file i Product
@@ -215,6 +216,7 @@ export async function sendKanterTilGigapixel(items, onError) {
 // over: et klik her fjerner markeringen deroppe og omvendt).
 export function KantGigaLinjer({ rows = [], onError = null, aktiv = null, onAktiv = null, linjerRef = null }) {
   const data = useKanter();
+  const igang = usePrintIgang();
   const [busy, setBusy] = useState(false);
   const boksRef = useRef(null);
   const aktivNoegle = aktiv ? `${aktiv.imageId}|${aktiv.format}` : null;
@@ -258,6 +260,7 @@ export function KantGigaLinjer({ rows = [], onError = null, aktiv = null, onAkti
       </div>
       {linjer.map((x) => {
         const g = x.gigapixel;
+        const trin = igang.get(noegle(x));
         const exp = x.input && x.kant ? { bredde: x.input.bredde + 2 * x.kant, hoejde: x.input.hoejde + 2 * x.kant } : null;
         return (
           <div
@@ -284,7 +287,8 @@ export function KantGigaLinjer({ rows = [], onError = null, aktiv = null, onAkti
                   : g.forstoerret ? `○ ${g.kantDpi ?? ''} DPI` : g.sendt ? 'Not yet' : 'Not sent'}
             </span>
             <span className={x.canvasMaster ? 'ok' : 'mangler'}>
-              {x.canvasMaster ? `✓ ${x.canvasMaster.split(/[\\/]/).pop()}` : '○'}
+              {x.canvasMaster ? `✓ ${x.canvasMaster.split(/[\\/]/).pop()}` : (trin ? null : '○')}
+              {trin && <span className="arbejder" role="status" title={trin === 'laver' ? IGANG_TEKST.laverCanvas : IGANG_TEKST.venter} aria-label={trin === 'laver' ? IGANG_TEKST.laverCanvas : IGANG_TEKST.venter} />}
             </span>
           </div>
         );

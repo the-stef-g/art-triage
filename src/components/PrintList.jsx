@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { invoke, thumbUrl } from '../api';
 import { fileName, foraeldetTekster, formatBytes } from '../util';
 import { forstoerrelseStatus, gigapixelMaal } from '../printmaal';
+import { IGANG_TEKST, usePrintIgang } from '../printIgang';
 
 const px = (m) => (m ? `${m.bredde} × ${m.hoejde}` : '…');
 // Prodigis graense for en printfil (1 MB = 1.000.000 bytes, som i Finder).
@@ -17,6 +18,7 @@ export default function PrintList({ rows, selected, active, setSelected, setActi
   // Den lange side af det stoerste print i hvert format, fra prislisten.
   const [langsider, setLangsider] = useState({});
   const listeRef = useRef(null);
+  const igang = usePrintIgang();
   // For store forstoerrelser (maalt bagud, ogsaa vaerker i shoppen).
   const [forStore, setForStore] = useState(null);
 
@@ -108,6 +110,7 @@ export default function PrintList({ rows, selected, active, setSelected, setActi
         const status = stor ? forstoerrelseStatus(giga, maalet) : null;
         const nok = status === 'ok';
         const forStor = status === 'stor';
+        const trin = igang.get(r.rel_path);
         return (
           <div
             key={r.version_id}
@@ -135,7 +138,8 @@ export default function PrintList({ rows, selected, active, setSelected, setActi
               {r.giga_fil && str(r.giga_fil.size)}
             </span>
             <span className={!r.printfil ? 'mangler' : r.printfil.bytes > MAKS_PRINT ? 'for-stor' : 'ok'}>
-              {r.printfil ? `${r.printfil.bytes > MAKS_PRINT ? '✕' : '✓'} ${fileName(r.printfil.rel)}` : '○'}
+              {r.printfil ? `${r.printfil.bytes > MAKS_PRINT ? '✕' : '✓'} ${fileName(r.printfil.rel)}` : (trin ? null : '○')}
+              {trin && <span className="arbejder" role="status" title={IGANG_TEKST[trin]} aria-label={IGANG_TEKST[trin]} />}
               {r.printfil && str(r.printfil.bytes)}
               {r.printfil && r.printfil.bytes > MAKS_PRINT && <span className="stoerrelse">Over Prodigi&apos;s 300 MB</span>}
             </span>

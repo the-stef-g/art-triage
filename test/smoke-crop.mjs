@@ -559,9 +559,10 @@ try {
   const um0 = await sharp(udv).metadata();
   const gigaKant = join(kantDir, 'blaa 1x1 canvas-giga-gigapixel-2x.png');
   await sharp(udv).resize(um0.width * 2, um0.height * 2).png().toFile(gigaKant);
-  const lidt = new Date(Date.now() - 10_000);
-  utimesSync(gigaKant, lidt, lidt);
+  // Lige gemt: appen venter, til filen har ligget stille, og canvas-linjen
+  // har ringen imens.
   await skanIgen();
+  await page.waitForSelector('.kant-giga-linje .arbejder', { timeout: 20000 });
   await page.waitForSelector('.kant-giga-linje >> text=DPI', { timeout: 30000 });
   if ((await sharp(canvasMaster).metadata()).width !== cmFoer) throw new Error('Canvas-masteren skiftede stoerrelse, men forsiden er den samme');
   await page.locator('.fase.canvas-fane').click();
@@ -608,6 +609,15 @@ try {
   const um = await sharp(udenKant).metadata();
   if (um.width !== um.height) throw new Error(`Eksporten uden kant er ${um.width} x ${um.height}`);
   if (!existsSync(canvasMaster)) throw new Error('Canvas-masteren blev roert, da vaerket blev grafisk');
+  // Ikke laengere et fotografi: intet til Firefly. Input og job.json ligger i
+  // rejected/, saa Cowork ikke finder dem.
+  {
+    const slut = Date.now() + 15000;
+    while (existsSync(join(kantDir, 'job.json')) && Date.now() < slut) await page.waitForTimeout(250);
+    if (existsSync(join(kantDir, 'job.json'))) throw new Error('job.json ligger der stadig for et grafisk vaerk');
+    if (existsSync(join(kantDir, 'blaa 2x3 input.jpg'))) throw new Error('2:3-input ligger der stadig for et grafisk vaerk');
+    if (!readdirSync(join(kantDir, 'rejected')).some((n) => n.startsWith('blaa 2x3 input'))) throw new Error('2:3-input kom ikke i rejected/');
+  }
   await page.locator('.canvas-fil').scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(projectRoot, 'smoke-kanter-grafisk.png') });
   await page.locator('.fase', { hasText: 'Print' }).click();
@@ -620,14 +630,18 @@ try {
   const gm = await sharp(giga).metadata();
   await sharp(giga).resize(gm.width * 2, gm.height * 2).png().toFile(`${giga}.tmp`);
   renameSync(`${giga}.tmp`, giga);
-  const lidtSiden = new Date(Date.now() - 10_000);
-  utimesSync(giga, lidtSiden, lidtSiden);
+  // Lige gemt: beskaeringens linje har ringen, til printfilen er lavet.
   await skanIgen();
+  const ring = page.locator('.print-linje:not(.kant-giga-linje) .arbejder');
+  await ring.first().waitFor({ timeout: 20000 });
+  await page.screenshot({ path: join(projectRoot, 'smoke-print-ring.png') });
+  if (existsSync(printfil)) throw new Error('Printfilen fandtes allerede, mens ringen stod der');
   const slut = Date.now() + 30_000;
   while (!existsSync(printfil) && Date.now() < slut) await page.waitForTimeout(250);
   if (!existsSync(printfil)) throw new Error('Printfilen blev ikke lavet automatisk');
   const am = await sharp(printfil).metadata();
   if (am.width !== gm.width * 2) throw new Error(`Den automatiske printfil er ${am.width} px bred`);
+  await page.waitForFunction(() => !document.querySelector('.print-linje .arbejder'), null, { timeout: 15000 });
 
   // Maalt bagud: en forstoerrelse der er stoerre end maalet (her sat i
   // kataloget, saa filen kan vaere lille) staar oeverst i Print med Next,

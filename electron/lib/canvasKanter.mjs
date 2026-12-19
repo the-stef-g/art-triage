@@ -761,7 +761,7 @@ export class CanvasKanter {
     const pm = await this._printmaster(b);
     const { valgt } = await this._bedsteKantGiga(b, r);
     const kilde = valgt || { fil: b.expanded, mtime: mtimeAf(b.expanded) };
-    const res = await this._lavMaster(b, r, pm, kilde, { status: 'approved' });
+    const res = await this._koer(b, () => this._lavMaster(b, r, pm, kilde, { status: 'approved' }));
     this._skrivJob(b.titel, this.beskaeringer());
     return res;
   }
@@ -771,9 +771,72 @@ export class CanvasKanter {
   // Gigapixel. Kanter godkendt foer 0.89.0 (uden master_kilde) laves kun om,
   // naar printmasteren er en anden end dengang. Returnerer
   // { lavet: [{ navn, fil, kilde }], venter }.
+  // Rydder op efter beskaeringer der er vaek (fjernet i Crop, formatet slaaet
+  // fra, eller vaerket er ikke laengere et fotografi): deres input, udvidede
+  // fil og canvas-giga-filer flyttes til rejected/, raekken slettes, og
+  // job.json skrives om (eller flyttes til rejected/, naar intet er tilbage).
+  // Kun mapper for vaerker appen kender med en kategori; en mappe den ikke
+  // kender (et gammelt navn, et bibliotek der ikke er tilgaengeligt) roeres ikke.
+  // Returnerer [{ titel, format }] for det der blev ryddet.
+  ryd() {
+    if (!this.mappe || !existsSync(this.mappe)) return [];
+    const alle = this.beskaeringer();
+    const vaerker = new Map();
+    const ids = this.catalog.db.all(
+      `SELECT DISTINCT v.image_id AS id FROM versions v JOIN images i ON i.id=v.image_id
+       JOIN files f ON f.id=COALESCE(v.file_id, i.master_file_id)
+       WHERE f.present=1 AND f.rel_path LIKE 'Approved/%/Masters/%'`
+    ).map((r) => r.id);
+    for (const imageId of ids) {
+      let work;
+      try { work = this.works.get(imageId); } catch { continue; }
+      const titel = work?.effective?.title;
+      if (!titel || !String(work.category || '').trim()) continue;
+      if (!vaerker.has(titel)) vaerker.set(titel, imageId);
+    }
+    const aktive = new Set(alle.filter((b) => b.foto).map((b) => `${b.titel}|${formatX(b.format)}`));
+    const ryddet = [];
+    let mapper;
+    try { mapper = readdirSync(this.mappe, { withFileTypes: true }).filter((d) => d.isDirectory()); } catch { return []; }
+    for (const d of mapper) {
+      const titel = d.name;
+      if (!vaerker.has(titel)) continue;
+      const mappe = join(this.mappe, titel);
+      let filer;
+      try { filer = readdirSync(mappe); } catch { continue; }
+      const praefiks = `${titel} `;
+      const vaek = new Map();
+      for (const navn of filer) {
+        if (!navn.startsWith(praefiks)) continue;
+        const m = /^(\d+x\d+) (input\.jpg|expanded\.png|canvas-giga.*\.png)$/i.exec(navn.slice(praefiks.length));
+        if (!m || aktive.has(`${titel}|${m[1]}`)) continue;
+        if (!vaek.has(m[1])) vaek.set(m[1], []);
+        vaek.get(m[1]).push(join(mappe, navn));
+      }
+      if (!vaek.size) continue;
+      const imageId = vaerker.get(titel);
+      for (const [fx, liste] of vaek) {
+        for (const fil of liste) tilRejected(fil, mappe);
+        const format = fx.replace('x', ':');
+        this.catalog.db.run('DELETE FROM canvas_kanter WHERE image_id=? AND format=?', imageId, format);
+        ryddet.push({ titel, format });
+      }
+      const job = join(mappe, 'job.json');
+      if (alle.some((b) => b.titel === titel && b.foto)) this._skrivJob(titel, alle);
+      else tilRejected(job, mappe);
+    }
+    return ryddet;
+  }
+
+  // Laver canvas-masteren med en ring paa linjen i Print.
+  _koer(b, fn) {
+    return this.igang ? this.igang.koer(`${b.imageId}|${b.format}`, fn) : fn();
+  }
+
   async opdaterMastre() {
     const lavet = [];
     let venter = false;
+    const venterNu = new Set();
     for (const b of this.beskaeringer()) {
       if (!b.foto) continue;
       const r = this._row(b.imageId, b.format);
@@ -782,6 +845,9 @@ export class CanvasKanter {
       try { pm = await this._printmaster(b); } catch { continue; }
       const g = await this._bedsteKantGiga(b, r);
       venter ||= g.venter;
+      // Ringen i Print, mens Gigapixel stadig gemmer.
+      this.igang?.saet(`${b.imageId}|${b.format}`, g.venter ? 'venter' : null);
+      if (g.venter) venterNu.add(`${b.imageId}|${b.format}`);
       const kilde = g.valgt || { fil: b.expanded, mtime: mtimeAf(b.expanded) };
       const pmMtime = mtimeAf(pm.fil);
       if (r.master_kilde == null && existsSync(b.canvasMaster) && r.master_kilde_mtime === pmMtime && kilde.fil === b.expanded) {
@@ -801,9 +867,10 @@ export class CanvasKanter {
       const ens = existsSync(b.canvasMaster) && r.master_kilde === pm.fil && r.master_kilde_mtime === pmMtime
         && r.kant_kilde === kilde.fil && r.kant_kilde_mtime === kilde.mtime;
       if (ens) continue;
-      const res = await this._lavMaster(b, r, pm, kilde);
+      const res = await this._koer(b, () => this._lavMaster(b, r, pm, kilde));
       lavet.push({ navn: canvasMasterNavn(b.base, b.format), fil: res.fil, kilde: kilde.fil.split(/[\\/]/).pop() });
     }
+    this.igang?.rydVenter(venterNu, (n) => n.includes('|'));
     return { lavet, venter };
   }
 
