@@ -172,12 +172,12 @@ export default function Inspector({
           )}
         </div>
       )}
-      {/* Stort i Sort, hvor billederne bedoemmes; ellers er en lille
-          forhaandsvisning nok. */}
+      {/* Stort i Edit (Sort har ingen inspektoer, men bjaelken); ellers er
+          en lille forhaandsvisning nok. */}
       {/* I Product staar forhaandsvisningen i hoejre kolonne, ved shoppen. */}
       {!shopNode && (
-      <div className={fase === 1 ? 'stor-preview' : 'stor-preview lille-preview'}>
-        <img src={thumbUrl(row.file_id, row.mtime, fase === 1 ? 2048 : 512, row.rotation)} alt={fileName(row.rel_path)} />
+      <div className={fase <= 2 ? 'stor-preview' : 'stor-preview lille-preview'}>
+        <img src={thumbUrl(row.file_id, row.mtime, fase === 1 ? 2048 : fase === 2 ? 1024 : 512, row.rotation)} alt={fileName(row.rel_path)} />
       </div>
       )}
       {/* Manuel drejning er fjernet (0.81.0). Et billede der allerede er

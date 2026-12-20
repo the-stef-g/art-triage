@@ -421,6 +421,11 @@ function buildMenu() {
 
 app.whenReady().then(() => {
   nativeTheme.themeSource = 'dark';
+  // Under udvikling har Dock'en ellers Electrons ikon; den byggede app har
+  // sit eget (build/icon.png bliver til icon.icns).
+  if (!app.isPackaged && process.platform === 'darwin') {
+    try { app.dock?.setIcon(join(here, '..', 'build', 'icon.png')); } catch { /* kun pynt */ }
+  }
   settings = new Settings(app.getPath('userData'));
   aiLogPath = join(app.getPath('userData'), 'art-triage-ai.log');
   ai = new AiBridge(null);

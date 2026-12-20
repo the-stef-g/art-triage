@@ -7,15 +7,9 @@ import { useKanter } from './CanvasKanter';
 // naar der ikke var noget at bruge dem paa. Her er de fremme hele tiden,
 // og tasten staar paa knappen, saa genvejene laeres af sig selv.
 //
-// Hver fase har sine egne: bedoemmelsen hoerer til fase 1, og i fase 2
-// kan et vaerk kun kasseres. De andre faser arbejdes i inspektoeren.
+// Hver fase har sine egne. Bedoemmelsen i fase 1 har sin egen bjaelke
+// (SortBjaelke); i de andre faser kan et vaerk kun kasseres.
 const HANDLINGER = {
-  1: [
-    { tast: 'A', navn: 'approve' },
-    { tast: 'C', navn: 'candidate' },
-    { tast: 'X', navn: 'discard' },
-    { tast: 'U', navn: 'unrated' },
-  ],
   2: [{ tast: 'X', navn: 'discard work' }],
   3: [{ tast: 'X', navn: 'discard work' }],
   4: [{ tast: 'X', navn: 'discard work' }],

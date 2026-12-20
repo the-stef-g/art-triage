@@ -15,6 +15,7 @@ import CropStrip from './components/CropStrip';
 import PrintList from './components/PrintList';
 import { CanvasFane, CanvasKantPanel, KantGigaLinjer, KantLinje } from './components/CanvasKanter';
 import { AABN_CANVAS } from './canvasFane';
+import SortBjaelke from './components/SortBjaelke';
 import { PreviewOverlay, NameModal } from './components/Overlay';
 import { FASEFARVE, CANVAS_FARVE, faneForGenvej } from './faser';
 import { formatBytes, erEditFil } from './util';
@@ -1017,12 +1018,16 @@ export default function App() {
         canvasAktiv={canvasFane}
         onCanvas={() => { setShowPreview(false); setCanvasFane(true); }}
       />
+      {/* Sort: bedoemmelsen, filen og titlen i en bjaelke under fanerne. */}
+      {!canvasFane && filter.fase === 1 && (
+        <SortBjaelke row={focusedRow} selectedCount={selected.length} act={act} onError={visFejl} />
+      )}
       {canvasFane ? (
         <div className="hoved canvas-hoved">
           <CanvasFane onError={visFejl} tasterRef={kantTasterRef} start={kantStart} />
         </div>
       ) : (
-      <div className={produktLayout ? 'hoved produkt' : cropLayout ? 'hoved beskaer' : filter.fase === 4 ? 'hoved print' : 'hoved'}>
+      <div className={produktLayout ? 'hoved produkt' : cropLayout ? 'hoved beskaer' : filter.fase === 4 ? 'hoved print' : filter.fase === 1 ? 'hoved sort' : filter.fase === 2 ? 'hoved edit' : 'hoved'}>
         <Sidebar
           tree={tree}
           series={series}
@@ -1145,7 +1150,7 @@ export default function App() {
             />
           )}
         </div>
-        {filter.fase === 4 && printKant ? (
+        {filter.fase === 1 ? null : filter.fase === 4 && printKant ? (
           <aside className="inspector print-kant">
             <CanvasKantPanel imageId={printKant.imageId} format={printKant.format} onError={visFejl} />
           </aside>

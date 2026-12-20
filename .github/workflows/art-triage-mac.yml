@@ -186,6 +186,12 @@ jobs:
           node scripts/check-packaged-sharp.mjs "release/check/Stef G Art.app/Contents/Resources" darwin-arm64
           lipo -archs "release/check/Stef G Art.app/Contents/MacOS/Stef G Art" | grep -qx arm64
           codesign --verify --deep --strict --verbose=2 "release/check/Stef G Art.app"
+          # Appens eget ikon (Stef G Art-logoet), ikke Electrons.
+          ik=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "release/check/Stef G Art.app/Contents/Info.plist")
+          case "$ik" in *.icns) ;; *) ik="$ik.icns" ;; esac
+          echo "icon: $ik"
+          test "$ik" != "electron.icns"
+          test -s "release/check/Stef G Art.app/Contents/Resources/$ik"
       # Appen lægges som en GitHub Release, én pr. version (v0.15.0 osv.).
       # Release-filer tæller ikke med i Actions-kvoten, som de gamle
       # artifacts fyldte op. En bygning fra en gren er en pre-release til

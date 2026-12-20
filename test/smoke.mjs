@@ -217,10 +217,9 @@ try {
   const daekker = await page.evaluate(() => {
     const stor = document.querySelector('.forstoerret').getBoundingClientRect();
     const side = document.querySelector('.sidebar').getBoundingClientRect();
-    const insp = document.querySelector('.inspector').getBoundingClientRect();
-    return stor.left < side.right - 1 || stor.right > insp.left + 1;
+    return stor.left < side.right - 1 || stor.right > window.innerWidth + 1;
   });
-  if (daekker) throw new Error('Forstoerrelsen daekker sidepanelet eller inspektoeren');
+  if (daekker) throw new Error('Forstoerrelsen daekker sidepanelet');
   await page.keyboard.press(' ');
   await page.waitForSelector('.forstoerret', { state: 'detached', timeout: 10000 });
 
@@ -334,14 +333,38 @@ try {
   const beholdt = await page.locator('.tile.valgt').count();
   if (beholdt !== 1) throw new Error(`Escape ryddede markeringen sammen med forstoerrelsen (${beholdt})`);
 
-  // Handlingsknapperne i vaerktoejslinjen goer det samme som tasterne.
-  await page.locator('.handling', { hasText: 'candidate' }).click();
+  // Sort: smal mappekolonne, ingen hoejre kolonne, og bedoemmelsen,
+  // filen og titlen i bjaelken under fanerne.
+  {
+    const maal = await page.evaluate(() => ({
+      side: document.querySelector('.hoved.sort > .sidebar')?.getBoundingClientRect().width ?? 0,
+      midte: document.querySelector('.hoved.sort > .midte')?.getBoundingClientRect().width ?? 0,
+      insp: document.querySelectorAll('.inspector').length,
+    }));
+    if (maal.side < 180 || maal.side > 230) throw new Error(`Mappekolonnen i Sort er ${maal.side}px bred`);
+    if (maal.insp) throw new Error('Sort viser stadig inspektoeren');
+    if (maal.midte < 900) throw new Error(`Billedfeltet i Sort er kun ${maal.midte}px bredt`);
+    const knapper = (await page.locator('.sort-bjaelke .sort-knapper .handlingsnavn').allInnerTexts()).map((t) => t.trim());
+    for (const n of ['Candidate', 'Clear']) if (!knapper.includes(n)) throw new Error(`Sort-bjaelken mangler ${n}: ${knapper.join(', ')}`);
+    if (!knapper.includes('Approve') && !knapper.includes('Approved')) throw new Error(`Sort-bjaelken mangler Approve: ${knapper.join(', ')}`);
+    if (!(await page.locator('.sort-bjaelke button', { hasText: 'Show in Finder' }).count())) throw new Error('Sort-bjaelken mangler Show in Finder');
+    const navn = await page.locator('.tile.valgt .tile-navn').first().getAttribute('title');
+    const filnavn = await page.locator('.sort-bjaelke .sort-filnavn').getAttribute('title');
+    if (filnavn !== navn) throw new Error(`Sort-bjaelken viser ${filnavn}, ikke det aktive ${navn}`);
+    if (!/Last edit/.test(await page.locator('.sort-bjaelke .sort-info').innerText())) throw new Error('Sort-bjaelken viser ikke Last edit');
+    await page.waitForSelector('.sort-bjaelke .vaerk-navn input', { timeout: 10000 });
+  }
+
+  // Knapperne i Sort-bjaelken goer det samme som tasterne. Knappen
+  // siger hvad den goer, og naar billedet har bedoemmelsen, hvad det er.
+  await page.locator('.sort-bjaelke .handling', { hasText: 'Candidate' }).click();
+  await page.waitForSelector('.sort-bjaelke .handling.aktiv-kandidat', { timeout: 10000 });
   await page.waitForFunction(
     () => document.querySelectorAll('.tile.kandidat').length === 2,
     null,
     { timeout: 10000 }
   );
-  await page.locator('.handling', { hasText: 'unrated' }).click();
+  await page.locator('.sort-bjaelke .handling', { hasText: 'Clear' }).click();
   await page.waitForFunction(
     () => document.querySelectorAll('.tile.kandidat').length === 1,
     null,
@@ -399,21 +422,16 @@ try {
     null,
     { timeout: 10000 }
   );
-  // Sidepanelet viser vaerkernes mapper i fase 2, og ikke Import.
-  // Traeet hentes for sig, saa der ventes paa det.
-  const mapperOk = await page.waitForFunction(
-    () => {
-      const m = [...document.querySelectorAll('.mappe .mappenavn')].map((e) => e.textContent.trim());
-      return m[0] === 'All works' && m.includes('blaa') && !m.some((x) => /undermappe|Candidate/.test(x));
-    },
-    null,
-    { timeout: 10000 }
-  ).then(() => true, () => false);
-  if (!mapperOk) {
-    const mapper = await page.locator('.mappe .mappenavn').allInnerTexts();
-    throw new Error(`Mapperne i fase 2: ${mapper.join(', ')}`);
-  }
+  // Edit har ingen mappekolonne; vaerkerne findes i grid'et.
+  if (await page.locator('.hoved.edit > .sidebar').isVisible()) throw new Error('Edit viser stadig mappekolonnen');
   await page.locator('.tile').first().click();
+  // Forhaandsvisningen i Edit er lige saa hoej som den var i Sort.
+  {
+    await page.waitForFunction(() => document.querySelector('.inspector .stor-preview img')?.complete, null, { timeout: 10000 });
+    const h = await page.evaluate(() => document.querySelector('.inspector .stor-preview').getBoundingClientRect().height);
+    if (h < 158) throw new Error(`Forhaandsvisningen i Edit er ${h}px hoej`);
+    if (await page.locator('.inspector .lille-preview').count()) throw new Error('Edit bruger stadig den lille forhaandsvisning');
+  }
   // Filmstriben i Edit: samme billeder som grid'et, det aktive markeret.
   await page.waitForSelector('.edit-strip .film-billede.aktiv', { timeout: 10000 });
   if (await page.locator('.edit-strip .film-billede').count() !== await page.locator('.tile').count()) {
@@ -619,7 +637,6 @@ try {
   if (!kandidatId) throw new Error('Ingen kandidat at teste med');
   await page.keyboard.press('Control+2');
   await page.waitForSelector('.fase.aktiv:has-text("Edit")', { timeout: 5000 });
-  await page.locator('.mappe', { hasText: 'All works' }).click().catch(() => {});
   await page.waitForSelector('.tile.kandidat', { timeout: 10000 });
   await page.locator('.tile.kandidat').first().click();
   await page.waitForSelector('.inspector button:has-text("Approve")', { timeout: 10000 });
@@ -669,7 +686,6 @@ try {
     await page.keyboard.press('Control+1');
     await page.keyboard.press('Control+2');
     await page.waitForSelector('.fase.aktiv:has-text("Edit")', { timeout: 5000 });
-    await page.locator('.mappe', { hasText: 'All works' }).click().catch(() => {});
     await page.waitForFunction(() => [...document.querySelectorAll('.tile-navn')].some((e) => (e.title || '').includes('Golden Hour-denoise')), null, { timeout: 10000 })
       .catch(() => { throw new Error('Golden Hour-redigeringerne kom ikke i Edit'); });
   }
@@ -690,7 +706,6 @@ try {
   // edits bliver, og vaerket staar stadig i Edit.
   {
     const gh = join(lib, 'Approved', 'Golden Hour');
-    await page.locator('.mappe', { hasText: 'All works' }).click().catch(() => {});
     const lumi = page.locator('.tile', { has: page.locator('.tile-navn[title$="Golden Hour-denoise-lumi.png"]') });
     await lumi.first().click();
     await page.waitForSelector('.inspector button:has-text("Delete this edit")', { timeout: 10000 });

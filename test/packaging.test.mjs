@@ -96,3 +96,33 @@ describe('den pakkede app', () => {
     try { expect(checkPackagedSharp(res, 'darwin-x64').join('|')).toMatch(/libvips/); } finally { rmSync(res, { recursive: true, force: true }); }
   });
 });
+
+describe('app-ikonet', () => {
+  it('er Stef G Art-logoet paa en sort, afrundet firkant, 1024 x 1024 med alfa, og scriptet laver det samme', async () => {
+    const sharp = (await import('sharp')).default;
+    const { lavIkon } = await import('../scripts/lav-ikon.mjs');
+    const fil = join(process.cwd(), 'build', 'icon.png');
+    const m = await sharp(fil).metadata();
+    expect([m.width, m.height, m.hasAlpha]).toEqual([1024, 1024, true]);
+    const { data } = await sharp(fil).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const px = (x, y) => [...data.subarray((y * 1024 + x) * 4, (y * 1024 + x) * 4 + 4)];
+    expect(px(10, 10)[3]).toBe(0);
+    expect(px(150, 512)).toEqual([0, 0, 0, 255]);
+    // Papirfarvede pixels i logoet.
+    let papir = 0;
+    for (let y = 212; y < 812; y += 4) for (let x = 212; x < 812; x += 4) {
+      const [r, g, b] = px(x, y);
+      if (r > 230 && g > 225 && b > 215) papir += 1;
+    }
+    expect(papir).toBeGreaterThan(1000);
+    const dir = mkdtempSync(join(tmpdir(), 'sga-ikon-'));
+    try {
+      const ny = await lavIkon(join(dir, 'icon.png'));
+      const a = await sharp(ny).raw().toBuffer();
+      const b = await sharp(fil).raw().toBuffer();
+      expect(Buffer.compare(a, b)).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

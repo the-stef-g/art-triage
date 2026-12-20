@@ -132,6 +132,29 @@ button:focus, button:focus-visible, [tabindex]:focus, [tabindex]:focus-visible {
   min-height: 0;
 }
 
+/* Sort: mappekolonnen er smal, og bedoemmelsen staar i bjaelken under
+   fanerne i stedet for i en hoejre kolonne, saa billedet faar pladsen. */
+.hoved.sort > .sidebar { width: 205px; min-width: 180px; }
+/* Edit: mappekolonnen bruges ikke; vaerkerne findes i grid'et. */
+.hoved.edit > .sidebar { display: none; }
+.sort-bjaelke {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--kant);
+  background: var(--bg-panel);
+  font-size: 12px;
+}
+.sort-knapper { display: flex; gap: 4px; align-items: center; flex: none; }
+.sort-knapper .handling.uden-tast { padding: 3px 9px; }
+.sort-knapper .handling[class*='aktiv-'] .tast { background: rgba(0, 0, 0, 0.2); color: inherit; }
+.sort-info { flex: 1; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--tekst-svag); }
+.sort-filnavn { color: var(--tekst); font-weight: 600; }
+.sort-titel { flex: none; }
+.sort-titel .vaerk-navn { display: flex; align-items: baseline; gap: 6px; margin: 0; }
+.sort-titel .vaerk-navn input { width: 16em; }
+
 /* ---------- Sidebar ---------- */
 .sidebar {
   /* Samme bredde som inspektoeren, saa de to kolonner staar symmetrisk
