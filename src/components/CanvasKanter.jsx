@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { invoke, onEvent, thumbUrl } from '../api';
 import { aabnCanvas } from '../canvasFane';
 import { naesteTilGodkendelse } from '../kantNav';
-import { IGANG_TEKST, usePrintIgang } from '../printIgang';
+import { IGANG_TEKST } from '../printIgang';
 
 // Canvas-kanter (electron/lib/canvasKanter.mjs): fanen Canvas med listen og
 // den valgte beskaering stort, linjen i 4 Print og Canvas file i Product
@@ -18,15 +18,17 @@ const SIDE_CM = 3.8;
 const fejlTekst = (err) => String(err?.message || err).replace(/^Error: (Error invoking remote method '[^']+': )?(Error: )?/, '');
 
 // Oversigten, hentet igen naar kanterne eller kataloget aendres.
-export function useKanter() {
+// Med hentNu = false hentes intet (App bruger den kun i Print).
+export function useKanter(hentNu = true) {
   const [data, setData] = useState(null);
   useEffect(() => {
+    if (!hentNu) return undefined;
     let live = true;
     const hent = () => invoke('kanter:oversigt').then((d) => { if (live) setData(d); }).catch(() => {});
     hent();
     const af = onEvent((evt) => { if (evt.type === 'kanter' || evt.type === 'changed') hent(); });
     return () => { live = false; af?.(); };
-  }, []);
+  }, [hentNu]);
   return data;
 }
 
@@ -210,89 +212,38 @@ export async function sendKanterTilGigapixel(items, onError) {
   }
 }
 
-// Print: de godkendte kanter der skal gennem Gigapixel (i alle faser, ogsaa
-// vaerker der allerede er i shoppen), og de forstoerrede for vaerkerne i
-// listen. Markeringen er den aktive linje (én ad gangen, delt med listen
-// over: et klik her fjerner markeringen deroppe og omvendt).
-export function KantGigaLinjer({ rows = [], onError = null, aktiv = null, onAktiv = null, linjerRef = null }) {
-  const data = useKanter();
-  const igang = usePrintIgang();
-  const [busy, setBusy] = useState(false);
-  const boksRef = useRef(null);
-  const aktivNoegle = aktiv ? `${aktiv.imageId}|${aktiv.format}` : null;
-  // Pilene i Print gaar fra beskaeringerne ned i linjerne: den aktive rulles
-  // ind i billedet.
-  useEffect(() => {
-    if (!aktivNoegle) return;
-    boksRef.current?.querySelector('.kant-giga-linje.aktiv')?.scrollIntoView({ block: 'nearest' });
-  }, [aktivNoegle]);
-  const iListen = new Set(rows.map((r) => r.image_id));
-  const linjer = (data?.liste || []).filter((x) => x.status === 'approved' && x.gigapixel
-    && (!x.gigapixel.forstoerret || x.gigapixel.status !== 'ok' || iListen.has(x.imageId)));
-  if (linjerRef) linjerRef.current = linjer.map((x) => ({ imageId: x.imageId, format: x.format }));
-  if (!linjer.length) return null;
-  const noegle = (x) => `${x.imageId}|${x.format}`;
-  const valgt = linjer.find((x) => noegle(x) === aktivNoegle) || null;
-  const mangler = linjer.filter((x) => !x.gigapixel.forstoerret || x.gigapixel.status === 'stor' || x.gigapixel.status === 'lille');
-  const send = async () => {
-    if (!valgt || busy) return;
-    setBusy(true);
-    await sendKanterTilGigapixel([valgt], onError);
-    setBusy(false);
-  };
+// Print: én godkendt kant, som en linje under sit vaerks beskaeringer.
+export function KantGigaLinje({ x, aktiv = false, trin = null, onAktiv = null }) {
+  const g = x.gigapixel;
+  const exp = x.input && x.kant ? { bredde: x.input.bredde + 2 * x.kant, hoejde: x.input.hoejde + 2 * x.kant } : null;
+  const trinTekst = trin === 'laver' ? IGANG_TEKST.laverCanvas : IGANG_TEKST.venter;
   return (
-    <div className="kant-giga" ref={boksRef}>
-      <div className="kant-giga-top">
-        <strong>Canvas edges for Gigapixel</strong>
-        <span className="tom">
-          {mangler.length ? `${mangler.length} not enlarged yet. Gigapixel saves next to them and the app makes the canvas master again.` : 'All enlarged.'}
+    <div
+      role="row"
+      className={`print-linje kant-giga-linje ${aktiv ? 'valgt aktiv' : ''}`}
+      onClick={() => onAktiv?.({ imageId: x.imageId, format: x.format })}
+    >
+      <img src={thumbUrl(x.thumb.fileId, x.thumb.mtime, 512, x.thumb.rotation)} alt="" draggable={false} />
+      <span className="navn">
+        <span className="navn-linje">
+          {x.navn} canvas
+          <span className="badge beskaering">{x.format}</span>
         </span>
-        <span className="kant-giga-knapper">
-          <button
-            className="primaer lille"
-            disabled={busy || !valgt}
-            onClick={send}
-            title={valgt ? 'Open the edge in Topaz Gigapixel. The target width is copied.' : 'Select a line first'}
-          >
-            {busy ? 'Opening …' : 'Enlarge in Gigapixel'}
-          </button>
-        </span>
-      </div>
-      {linjer.map((x) => {
-        const g = x.gigapixel;
-        const trin = igang.get(noegle(x));
-        const exp = x.input && x.kant ? { bredde: x.input.bredde + 2 * x.kant, hoejde: x.input.hoejde + 2 * x.kant } : null;
-        return (
-          <div
-            key={noegle(x)}
-            role="row"
-            className={`print-linje kant-giga-linje ${noegle(x) === aktivNoegle ? 'valgt aktiv' : ''}`}
-            onClick={() => onAktiv?.({ imageId: x.imageId, format: x.format })}
-          >
-            <img src={thumbUrl(x.thumb.fileId, x.thumb.mtime, 512, x.thumb.rotation)} alt="" draggable={false} />
-            <span className="navn">
-              <span className="navn-linje">
-                {x.navn} canvas
-                <span className="badge beskaering">{x.format}</span>
-              </span>
-            </span>
-            <span className="tal">{exp ? `${exp.bredde} × ${exp.hoejde}` : '–'}</span>
-            <span className="tal">{g.maal ? `${g.maal.bredde} × ${g.maal.hoejde}` : '–'}</span>
-            <span
-              className={`tal ${g.status === 'stor' ? 'for-stor' : g.status === 'ok' ? 'ok' : g.forstoerret ? 'halv' : 'mangler'}`}
-              title={g.status === 'stor' ? kantGigaTekst(g) : undefined}
-            >
-              {g.status === 'stor' ? `✕ Too large${g.forStor ? ` (${g.forStor.bredde} px)` : ''}`
-                : g.status === 'ok' ? `✓ ${g.kantDpi ?? ''} DPI`
-                  : g.forstoerret ? `○ ${g.kantDpi ?? ''} DPI` : g.sendt ? 'Not yet' : 'Not sent'}
-            </span>
-            <span className={x.canvasMaster ? 'ok' : 'mangler'}>
-              {x.canvasMaster ? `✓ ${x.canvasMaster.split(/[\\/]/).pop()}` : (trin ? null : '○')}
-              {trin && <span className="arbejder" role="status" title={trin === 'laver' ? IGANG_TEKST.laverCanvas : IGANG_TEKST.venter} aria-label={trin === 'laver' ? IGANG_TEKST.laverCanvas : IGANG_TEKST.venter} />}
-            </span>
-          </div>
-        );
-      })}
+      </span>
+      <span className="tal">{exp ? `${exp.bredde} × ${exp.hoejde}` : '–'}</span>
+      <span className="tal">{g.maal ? `${g.maal.bredde} × ${g.maal.hoejde}` : '–'}</span>
+      <span
+        className={`tal ${g.status === 'stor' ? 'for-stor' : g.status === 'ok' ? 'ok' : g.forstoerret ? 'halv' : 'mangler'}`}
+        title={g.status === 'stor' ? kantGigaTekst(g) : undefined}
+      >
+        {g.status === 'stor' ? `✕ Too large${g.forStor ? ` (${g.forStor.bredde} px)` : ''}`
+          : g.status === 'ok' ? `✓ ${g.kantDpi ?? ''} DPI`
+            : g.forstoerret ? `○ ${g.kantDpi ?? ''} DPI` : g.sendt ? 'Not yet' : 'Not sent'}
+      </span>
+      <span className={x.canvasMaster ? 'ok' : 'mangler'}>
+        {x.canvasMaster ? `✓ ${x.canvasMaster.split(/[\\/]/).pop()}` : (trin ? null : '○')}
+        {trin && <span className="arbejder" role="status" title={trinTekst} aria-label={trinTekst} />}
+      </span>
     </div>
   );
 }
@@ -578,6 +529,7 @@ export function KantEksport({ st, onError }) {
 // godkendes. onGaaTil faar den naeste i Needs review.
 export function CanvasKantPanel({
   row = null, imageId = null, format = null, onError, onGaaTil = null, tasterRef = null, stor = false, visning = 'begge',
+  gigaKnap = false,
 }) {
   const data = useKanter();
   const [vis, setVis] = useState(null);
@@ -757,13 +709,26 @@ export function CanvasKantPanel({
             >
               {st.gigapixel.status === 'stor' ? '✕ ' : st.gigapixel.forstoerret ? '✓ ' : '⚠︎ '}{kantGigaTekst(st.gigapixel)}
               {st.gigapixel.frontKilde ? ` · Front: ${st.gigapixel.frontKilde}` : ''}
-              {(!st.gigapixel.forstoerret || st.gigapixel.status === 'stor') && (
+              {!gigaKnap && (!st.gigapixel.forstoerret || st.gigapixel.status === 'stor') && (
                 <>
                   {' '}
                   <button className="link" disabled={busy} onClick={() => sendKanterTilGigapixel([st], onError)}>Enlarge in Gigapixel</button>
                 </>
               )}
             </p>
+          )}
+          {/* I Print staar knappen som ved en beskaering. */}
+          {gigaKnap && st.gigapixel && (
+            <div className="knapraekke">
+              <button
+                className="primaer"
+                disabled={busy}
+                onClick={async () => { setBusy(true); await sendKanterTilGigapixel([st], onError); setBusy(false); }}
+                title="Open the edge in Topaz Gigapixel. The target width is copied."
+              >
+                Enlarge in Gigapixel
+              </button>
+            </div>
           )}
           {eksport}
         </>

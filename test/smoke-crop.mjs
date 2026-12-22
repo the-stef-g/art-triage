@@ -524,13 +524,68 @@ try {
   await page.locator('.fase', { hasText: 'Print' }).click();
   await page.waitForSelector('.kant-giga-linje >> text=blaa 1x1 canvas', { timeout: 10000 });
   await page.waitForSelector('.kant-giga-linje >> text=Not sent', { timeout: 5000 });
-  // Ingen formatknapper; Enlarge in Gigapixel er graa uden en valgt linje.
-  if (await page.locator('.kant-giga-top .kant-giga-knapper button').count() !== 1) throw new Error('Der er stadig formatknapper over canvas-linjerne');
-  if (!await page.locator('.kant-giga button:has-text("Enlarge in Gigapixel")').isDisabled()) throw new Error('Enlarge in Gigapixel er ikke graa uden en valgt linje');
+  // Print er samlet pr. vaerk: et vaerk mere, med en master i 2:3, saa 2:3
+  // er dets originale beskaering og staar foerst.
+  const zebra = join(lib, 'Approved', 'zebra');
+  mkdirSync(join(zebra, 'Original'), { recursive: true });
+  mkdirSync(join(zebra, 'Masters'), { recursive: true });
+  const flade = (w, h, fil) => sharp({ create: { width: w, height: h, channels: 3, background: '#c06020' } }).png().toFile(fil);
+  await flade(400, 600, join(zebra, 'Original', 'zebra.png'));
+  await flade(400, 600, join(zebra, 'Masters', 'zebra.png'));
+  await flade(400, 400, join(zebra, 'Masters', 'zebra 1-1.png'));
+  await flade(400, 600, join(zebra, 'Masters', 'zebra 2-3.png'));
+  await skanIgen();
+  await page.waitForFunction(async () => {
+    const { rows } = await window.artTriage.invoke('img:list', { fase: 1, sort: 'navn', search: '' });
+    const ids = rows.filter((r) => r.rel_path.startsWith('Approved/zebra/')).map((r) => r.version_id);
+    if (!ids.length) return false;
+    await window.artTriage.invoke('img:setRating', { versionIds: ids, rating: 'godkendt' });
+    return true;
+  }, null, { timeout: 20000, polling: 500 });
+  await page.waitForFunction(() => document.querySelectorAll('.print-vaerk').length === 2, null, { timeout: 20000 });
+  await page.waitForFunction(() => document.querySelectorAll('.print-vaerk .print-linje').length === 4, null, { timeout: 20000 });
+  const vaerker = await page.evaluate(() => [...document.querySelectorAll('.print-vaerk')].map((v) => ({
+    navn: v.querySelector('.print-vaerk-top strong').textContent,
+    top: v.querySelector('.print-vaerk-top').textContent,
+    linjer: [...v.querySelectorAll('.print-linje')].map((l) => `${l.querySelector('.badge.beskaering').textContent}${l.classList.contains('kant-giga-linje') ? ' kant' : ''}`),
+  })));
+  if (vaerker.map((v) => v.navn).join() !== 'blaa,zebra') throw new Error(`Vaerkerne i Print: ${JSON.stringify(vaerker)}`);
+  if (vaerker[0].linjer.join() !== '2:3,1:1 kant') throw new Error(`blaa er ikke samlet: ${vaerker[0].linjer}`);
+  if (vaerker[1].linjer.join() !== '2:3,1:1') throw new Error(`zebras originale beskaering staar ikke foerst: ${vaerker[1].linjer}`);
+  if (!/0 of 2 enlarged/.test(vaerker[0].top) || !/1 canvas edge not ready/.test(vaerker[0].top)) throw new Error(`Overskriften: ${vaerker[0].top}`);
+  if (await page.locator('.kant-giga').count()) throw new Error('Afsnittet Canvas edges for Gigapixel staar der stadig');
+  // ↓ gennem hele listen rammer hver linje én gang, og ↑ samme vej tilbage.
+  {
+    const alle = page.locator('.print-vaerk .print-linje');
+    const aktive = () => page.evaluate(() => [...document.querySelectorAll('.print-vaerk .print-linje')]
+      .map((l, i) => (l.classList.contains('aktiv') ? i : null)).filter((i) => i != null).join());
+    await alle.first().click();
+    const vej = [await aktive()];
+    for (const t of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp']) {
+      await page.keyboard.press(t);
+      await page.waitForTimeout(150);
+      vej.push(await aktive());
+    }
+    if (vej.join(' ') !== '0 1 2 3 3 2 1 0 0') throw new Error(`Pilene gik ${vej.join(' ')}`);
+  }
+  // En opdatering af listen flytter ikke markeringen vaek fra kanten.
+  await page.locator('.kant-giga-linje').first().click();
+  await page.screenshot({ path: join(projectRoot, 'smoke-print-vaerker.png') });
+  await skanIgen();
+  await page.waitForTimeout(1500);
+  if (!await page.locator('.kant-giga-linje.aktiv').count()) throw new Error('Kanten mistede markeringen, da listen blev hentet igen');
+  // Enlarge in Gigapixel staar i hoejre kolonne, som for en beskaering.
+  if (await page.locator('.inspector.print-kant button:has-text("Enlarge in Gigapixel")').count() !== 1) throw new Error('Enlarge in Gigapixel mangler for kanten');
+  // Uden Gigapixel paa maskinen siger appen det; med den aabnes kanten.
+  await page.locator('.inspector.print-kant button:has-text("Enlarge in Gigapixel")').click();
+  await page.waitForFunction(() => !document.querySelector('.inspector.print-kant button.primaer')?.disabled, null, { timeout: 15000 });
+  await page.locator('.print-vaerk', { hasText: 'zebra' }).locator('.print-linje').first().click();
+  rmSync(zebra, { recursive: true, force: true });
+  await skanIgen();
+  await page.waitForFunction(() => document.querySelectorAll('.print-vaerk').length === 1, null, { timeout: 20000 });
   // Én markering i hele listen: canvas-linjen, saa beskaeringen, og omvendt.
   await page.locator('.kant-giga-linje').first().click();
   await page.waitForSelector('.kant-giga-linje.valgt', { timeout: 5000 });
-  if (await page.locator('.kant-giga button:has-text("Enlarge in Gigapixel")').isDisabled()) throw new Error('Enlarge in Gigapixel er graa med en valgt linje');
   await page.locator('.print-linje:not(.hoved):not(.kant-giga-linje)').first().click();
   await page.waitForTimeout(200);
   let valgte = await page.locator('.print-liste .print-linje.valgt').count();

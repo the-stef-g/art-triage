@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke, onEvent, harBro, setThumbRetry, thumbUrl } from './api';
 import Welcome from './components/Welcome';
 import Toolbar from './components/Toolbar';
@@ -13,7 +13,8 @@ import MasterDialog from './components/MasterDialog';
 import SletEditDialog from './components/SletEditDialog';
 import CropStrip from './components/CropStrip';
 import PrintList from './components/PrintList';
-import { CanvasFane, CanvasKantPanel, KantGigaLinjer, KantLinje } from './components/CanvasKanter';
+import { CanvasFane, CanvasKantPanel, KantLinje, useKanter } from './components/CanvasKanter';
+import { FORMAT_ORDEN, kantNoegle, lavPrintGrupper, printLinjer } from './printGrupper';
 import { AABN_CANVAS } from './canvasFane';
 import SortBjaelke from './components/SortBjaelke';
 import { PreviewOverlay, NameModal } from './components/Overlay';
@@ -33,9 +34,6 @@ const defaultFilter = {
   kunKandidater: false, kunAendrede: false, serieId: null, keyword: null, sort: 'navn', fase: 1,
 };
 const startFilter = () => ({ ...defaultFilter, fase: gemtFase() });
-
-// Bred- og hoejformat staar sammen: 3:2 og 2:1, saa 2:3 og 1:2.
-const FORMAT_ORDEN = ['1:1', '3:2', '2:1', '2:3', '1:2'];
 
 // Crop: stakkene der er lukket (vaerkernes image_id), husket mellem
 // sessionerne. Uden adgang til localStorage er alle aabne.
@@ -133,7 +131,7 @@ export default function App() {
   const [printKant, setPrintKant] = useState(null);
   const printKantRef = useRef(null);
   printKantRef.current = printKant;
-  const kantLinjerRef = useRef([]);
+  const printLinjerRef = useRef([]);
   const [canvasFane, setCanvasFane] = useState(() => {
     try { return localStorage.getItem('fane') === 'canvas'; } catch { return false; }
   });
@@ -228,7 +226,12 @@ export default function App() {
       const gamleRows = rowsRef.current;
       const gammeltIdx = gamleRows.findIndex((r) => r.version_id === activeRef.current);
       // I Print staar forstoerrelserne paa beskaeringens linje, ikke for sig.
-      if (filterRef.current.fase === 4) res.rows = res.rows.filter((r) => !r.giga);
+      // Vaerkerne staar samlet, saa Skift+klik og Skift+pil foelger listen.
+      if (filterRef.current.fase === 4) {
+        const f = filterRef.current;
+        res.rows = lavPrintGrupper(res.rows.filter((r) => !r.giga), [], { sort: f.sort, soeger: Boolean(f.search?.trim()) })
+          .flatMap((g) => g.rows);
+      }
       // I Crop er hver master en stak med sine beskaeringer lige efter sig,
       // i formaternes raekkefoelge. Masteren viser formaterne, roede hvis
       // beskaeringen er aeldre end den.
@@ -281,7 +284,9 @@ export default function App() {
       }
       // Er intet markeret, markeres det foerste billede, saa der altid er
       // noget i kolonnen til hoejre.
-      if (!nyValg.length && !nyAktiv && res.rows.length) {
+      // En aktiv canvas-kant i Print er ogsaa en markering.
+      const kantAktiv = filterRef.current.fase === 4 && printKantRef.current;
+      if (!nyValg.length && !nyAktiv && res.rows.length && !kantAktiv) {
         nyValg = [res.rows[0].version_id];
         nyAktiv = nyValg[0];
         ankerRef.current = 0;
@@ -527,6 +532,15 @@ export default function App() {
   // En beskaering valgt i Print slipper canvas-linjen, og et faseskift ogsaa.
   useEffect(() => { if (active != null) setPrintKant(null); }, [active]);
   useEffect(() => { setPrintKant(null); }, [filter.fase]);
+  // Print: vaerkerne samlet, og linjerne i den viste raekkefoelge til pilene.
+  const kanter = useKanter(filter.fase === 4);
+  const printGrupper = useMemo(
+    () => (filter.fase === 4
+      ? lavPrintGrupper(rows, kanter?.liste, { sort: filter.sort, soeger: Boolean(filter.search?.trim()), aktivKant: printKant })
+      : []),
+    [filter.fase, filter.sort, filter.search, rows, kanter, printKant]
+  );
+  printLinjerRef.current = printLinjer(printGrupper);
   // Product og Shop har deres eget layout: vaerkerne smalt til venstre,
   // formularen bred i midten og shoppen til hoejre.
   const produktLayout = filter.fase === 5 || filter.fase === 6;
@@ -837,40 +851,33 @@ export default function App() {
       // enderne: et ombrud dér ville pludselig markere hele biblioteket.
       const move = (delta, udvid = false) => {
         e.preventDefault();
-        // Print er en liste: pilene stopper ved enderne, og under den sidste
-        // beskaering fortsaetter de i canvas-linjerne (Canvas edges for
-        // Gigapixel), og op igen.
-        if (filterRef.current.fase === 4 && !udvid && sel.length <= 1) {
-          const kl = kantLinjerRef.current || [];
-          // En aktiv beskaering og en aktiv canvas-linje udelukker hinanden.
-          const pk = activeRef.current == null ? printKantRef.current : null;
-          if (pk) {
-            const i = kl.findIndex((x) => x.imageId === pk.imageId && x.format === pk.format);
-            if (delta > 0) {
-              if (i >= 0 && i < kl.length - 1) setPrintKant(kl[i + 1]);
-            } else if (i > 0) {
-              setPrintKant(kl[i - 1]);
-            } else if (rs.length) {
-              const sidste = rs.length - 1;
-              ankerRef.current = sidste;
-              setSelected([rs[sidste].version_id]);
-              setActive(rs[sidste].version_id);
-            }
-            return;
+        // Print er en liste: pilene foelger den, som den ses (vaerkets
+        // beskaeringer, dets canvas-kanter, det naeste vaerk), og stopper
+        // ved enderne.
+        const iPrint = filterRef.current.fase === 4;
+        // En canvas-kant kan ikke vaere del af en markering med flere.
+        if (iPrint && udvid && activeRef.current == null) return;
+        if (iPrint && !udvid && sel.length <= 1) {
+          const linjer = printLinjerRef.current;
+          if (!linjer.length) return;
+          // En aktiv beskaering og en aktiv canvas-kant udelukker hinanden.
+          const pk = activeRef.current == null ? kantNoegle(printKantRef.current) : null;
+          const nu = linjer.findIndex((l) => (pk
+            ? l.kant && kantNoegle(l.kant) === pk
+            : l.row && l.row.version_id === activeRef.current));
+          const til = nu < 0 ? (delta > 0 ? 0 : linjer.length - 1) : nu + delta;
+          if (til < 0 || til >= linjer.length) return;
+          const { row, kant } = linjer[til];
+          if (kant) {
+            setSelected([]);
+            setActive(null);
+            setPrintKant({ imageId: kant.imageId, format: kant.format });
+          } else {
+            ankerRef.current = Math.max(0, rs.findIndex((r) => r.version_id === row.version_id));
+            setPrintKant(null);
+            setSelected([row.version_id]);
+            setActive(row.version_id);
           }
-          const til = idx < 0 ? (delta > 0 ? 0 : rs.length - 1) : idx + delta;
-          if (til >= rs.length || (!rs.length && delta > 0)) {
-            if (kl.length) {
-              setSelected([]);
-              setActive(null);
-              setPrintKant(kl[0]);
-            }
-            return;
-          }
-          if (til < 0) return;
-          ankerRef.current = til;
-          setSelected([rs[til].version_id]);
-          setActive(rs[til].version_id);
           return;
         }
         if (!rs.length) return;
@@ -1069,6 +1076,7 @@ export default function App() {
           ) : filter.fase === 4 ? (
             <PrintList
               rows={rows}
+              grupper={printGrupper}
               selected={selected}
               active={active}
               setSelected={setSelected}
@@ -1077,15 +1085,8 @@ export default function App() {
               thumbRev={thumbRev}
               dataRev={dataRev}
               foer={<KantLinje />}
-              efter={(
-                <KantGigaLinjer
-                  rows={rows}
-                  onError={visFejl}
-                  aktiv={printKant}
-                  linjerRef={kantLinjerRef}
-                  onAktiv={(x) => { setSelected([]); setActive(null); setPrintKant(x); }}
-                />
-              )}
+              aktivKant={active == null ? printKant : null}
+              onAktivKant={(x) => { setSelected([]); setActive(null); setPrintKant(x); }}
             />
           ) : (
           <Grid
@@ -1152,7 +1153,7 @@ export default function App() {
         </div>
         {filter.fase === 1 ? null : filter.fase === 4 && printKant ? (
           <aside className="inspector print-kant">
-            <CanvasKantPanel imageId={printKant.imageId} format={printKant.format} onError={visFejl} />
+            <CanvasKantPanel imageId={printKant.imageId} format={printKant.format} onError={visFejl} gigaKnap />
           </aside>
         ) : (
         <Inspector

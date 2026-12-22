@@ -498,7 +498,7 @@ export class CanvasKanter {
       else status = 'ready';
     }
     return {
-      imageId: b.imageId, titel: b.titel, format: b.format, versionId: b.versionId, status,
+      imageId: b.imageId, titel: b.titel, vaerk: b.vaerkMappe, format: b.format, versionId: b.versionId, status,
       thumb: { fileId: b.fileId, mtime: b.cropMtime, rotation: b.rotation },
       navn: `${b.titel} ${formatX(b.format)}`,
       fejl: status === 'ready' && existsSync(b.expanded) && r?.tjek_mtime === mtimeAf(b.expanded) ? r?.fejl ?? null : null,

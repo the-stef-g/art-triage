@@ -4,27 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-### Print: hvert værk samlet, med beskæringer og canvas-kanter
-
-Stef skal bruge den samme model i Gigapixel til alle værkets filer, og kan ikke huske hvilken, når de står hver for sig.
-
-**Diagnose.** Print er to lister. Først alle værkers beskæringer (`PrintList`), og nederst alle værkers canvas-kanter for sig (`KantGigaLinjer`, "Canvas edges for Gigapixel"). Et værk med tre beskæringer og to kanter står derfor to steder med alle de andre værker imellem. Med *Modified* som sortering kan også værkets beskæringer ligge spredt, for de sorteres hver for sig efter filens dato.
-
-**Løsning.**
-- Én liste, delt op efter værk. Hvert værk får en overskrift med navnet og hvor langt det er (*Withered Fern · 3 of 5 enlarged*). Under den står beskæringerne, og så værkets canvas-kanter i samme rækkefølge.
-- Værkets **originale beskæring** står først: den, hvis format ligger tættest på masterens egne proportioner (en master i 2:3 giver 2:3 først). Resten følger i formaternes rækkefølge (`FORMAT_ORDEN`). Ligger to formater lige tæt på, afgør `FORMAT_ORDEN` det. Appen gemmer ikke i dag, hvilket format der er det originale, så det regnes ud fra masterens mål i pixels (`print:maal` udvides med masteren). Kendes målene ikke endnu, bruges `FORMAT_ORDEN`.
-- Afsnittet "Canvas edges for Gigapixel" nederst forsvinder. En kant, hvis værk ikke har beskæringer i listen, får sit eget værk i listen, så intet falder ud.
-- Værkerne sorteres efter navn. Med *Modified* står værket med den nyeste beskæring først, men værket holdes altid samlet.
-- Mangler en kant stadig at blive lavet eller godkendt i Canvas, skriver overskriften det (*1 canvas edge not ready*), så Stef kan vente og tage hele værket på én gang.
-- *Enlarge in Gigapixel* for en valgt kant flytter fra afsnittets top til højre kolonne, samme sted som for en beskæring.
-- Piletasterne følger listen, som den ses: beskæringer, kanter, næste værk. De stopper ved enderne. Overskrifter kan ikke vælges. Der er stadig kun én markering, og Skift+klik og Skift+pil markerer kun beskæringer.
-- Rækkefølgen laves ét sted, en ren funktion (`src/printGrupper.js`), som både listen og piletasterne bruger. Ellers kan de komme ud af trit, som da pilen hoppede til toppen.
-
-Appen gemmer ikke, hvilken model der blev brugt. Det er ikke en del af opgaven.
-
-**Test.**
-- Unit (`printGrupper`): to værker med beskæringer og kanter bliver to samlede grupper; en master i 2:3, 3:2, 1:1 og en skæv (4:5) får det nærmeste format først, både for beskæringer og kanter, og resten i formaternes rækkefølge; ukendte mål giver formaternes rækkefølge; en kant uden beskæringer i listen er med; *Modified* splitter ikke et værk; tællingen i overskriften, hvor for små og for store forstørrelser ikke tæller som færdige.
-- smoke:crop: med to værker står hvert værks kanter før det næste værks overskrift; ↓ gennem hele listen rammer hver linje én gang i den viste rækkefølge og stopper på den sidste, ↑ går samme vej tilbage; *Enlarge in Gigapixel* i højre kolonne virker for en kant; de eksisterende tjek af én markering, ringen og *Too large* består.
+Intet lige nu.
 
 ## Venter på en afklaring
 

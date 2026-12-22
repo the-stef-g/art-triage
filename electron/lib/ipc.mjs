@@ -296,6 +296,28 @@ export class AppSession {
     if (v3) this.log(`shop fingerprints: ${v3} no longer count the price list`);
   }
 
+  // En fils maal i pixels, husket saa laenge filen ikke aendres.
+  async _filMaal(catalog, id, mtime) {
+    this.maalCache ??= new Map();
+    const noegle = `${id}|${mtime}`;
+    if (!this.maalCache.has(noegle)) {
+      const f = catalog.getFile(id);
+      this.maalCache.set(noegle, f ? await pixelMaal(catalog.abs(f.rel_path)) : null);
+    }
+    return this.maalCache.get(noegle);
+  }
+
+  // Masterens bredde / hoejde, som billedet vises. null uden en master der
+  // ikke selv er en beskaering, eller naar den ikke kan laeses.
+  async _masterForhold(imageId) {
+    const catalog = this.requireCatalog();
+    const f = catalog.masterFil(imageId);
+    if (!f || beskaeringFraSti(f.rel_path)) return null;
+    const m = await this._filMaal(catalog, f.id, f.mtime);
+    if (!m?.bredde || !m?.hoejde) return null;
+    return (f.rotation || 0) % 180 ? m.hoejde / m.bredde : m.bredde / m.hoejde;
+  }
+
   // Fase 4: naar Gigapixel har gemt en forstoerrelse, laver appen selv
   // printfilen. Foerst naar filen har ligget stille et ojeblik, og kun naar
   // den er stoerre end beskaeringen: ellers er det bare kopien, der blev
@@ -1291,6 +1313,9 @@ export class AppSession {
         for (const r of rows) if (aendrede.has(r.image_id)) r.shopAendret = true;
         if (filter.kunAendrede) rows = rows.filter((r) => aendrede.has(r.image_id));
       }
+      // Print: masterens proportioner, saa vaerkets originale beskaering
+      // kan staa foerst.
+      if (fase === 4) for (const r of rows) r.master_forhold = await this._masterForhold(r.image_id);
       return {
         rows,
         counts: catalog.counts(),
@@ -1443,16 +1468,8 @@ export class AppSession {
     // Gemmes pr. fil og mtime, saa listen ikke laeser filerne hver gang.
     handle('print:maal', async ({ filer = [] }) => {
       const catalog = this.requireCatalog();
-      this.maalCache ??= new Map();
       const ud = {};
-      for (const { id, mtime } of filer) {
-        const noegle = `${id}|${mtime}`;
-        if (!this.maalCache.has(noegle)) {
-          const f = catalog.getFile(id);
-          this.maalCache.set(noegle, f ? await pixelMaal(catalog.abs(f.rel_path)) : null);
-        }
-        ud[id] = this.maalCache.get(noegle);
-      }
+      for (const { id, mtime } of filer) ud[id] = await this._filMaal(catalog, id, mtime);
       // Den lange side af det stoerste print i hvert format, fra prislisten.
       const langsider = Object.fromEntries(['1-1', '2-3', '3-2', '1-2', '2-1']
         .map((t) => [t, stoersteLangside(t.replace('-', ':'))]));
@@ -1579,7 +1596,11 @@ export class AppSession {
     });
     // Aabner en af arbejdsmappens undermapper i Finder.
     // Canvas-kanter (canvasKanter.mjs).
-    handle('kanter:oversigt', () => this.requireKanter().oversigt());
+    handle('kanter:oversigt', async () => {
+      const ud = this.requireKanter().oversigt();
+      for (const x of ud.liste) if (x.gigapixel) x.masterForhold = await this._masterForhold(x.imageId);
+      return ud;
+    });
     handle('kanter:mangler', ({ imageId }) => (this.kanter ? this.kanter.mangler(imageId) : []));
     handle('kanter:vaerk', ({ imageId }) => (this.kanter ? this.kanter.vaerk(imageId) : []));
     handle('kanter:hvorfor', ({ imageId }) => (this.kanter ? this.kanter.hvorfor(imageId) : []));
