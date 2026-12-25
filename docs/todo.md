@@ -35,6 +35,16 @@ Stef vil have listen i Print kortere: et værk, hvor alt er forstørret, skal ku
 - Unit (`printgrupper`): komplet eller ikke (for lille, for stor, fri beskæring, kanter); linjerne til piletasterne uden lukkede værker; lukker ved skift fra et komplet værk, men ikke fra et der mangler; åbner igen ved en ny linje; valget huskes.
 - smoke:crop med to værker: gør det ene komplet, gå videre med pil ned, og det er lukket; pil op springer det over; klik på overskriften åbner det; det andet værk, der mangler noget, bliver åbent.
 
+### Product: Canvas file nederst
+
+Stef vil have *Canvas file* nederst i højre kolonne, så knapperne kommer op.
+
+**Diagnose.** I `shopDel` (`WorkPanel.jsx`) står `CanvasFil` med en linje, størrelsesvalg og eksport pr. format lige under *Shop*, over shopstatus og *Send to shop*. Et værk med fem formater skubber derfor knapperne langt ned.
+
+**Løsning.** `CanvasFil` flyttes til sidst i kolonnen, under seriefelterne. Rækkefølgen bliver tjeklisten, *Shop* med status og knapperne, køen, *Show in Finder*, serien og så *Canvas file*. Advarslen *Canvas edges missing for …* er én linje og bliver oppe ved knapperne, da den skal ses, før der sendes. Panelet er det samme i Shop, så det flyttes også der.
+
+**Test.** smoke:crop: i Product og Shop står *Canvas file* under *Send to shop*/*Update shop* og *Show in Finder* som det sidste i kolonnen, og eksporten virker stadig.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
