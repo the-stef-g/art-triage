@@ -151,6 +151,21 @@ export default function Inspector({
   const PROGRAMMER = [['Luminar Neo', 'neo'], ['Topaz Photo AI', 'tp'], ['Photoshop', 'ps']];
   const installeret = new Set(editors.map((e) => e.label));
 
+  const finderKnap = (
+    <div className="knapraekke">
+      {iArbejde ? (
+        <button
+          onClick={() => invoke('img:openWorkFolder', { versionId: row.version_id }).catch(onError)}
+          title="Open the work's folder with Original, Edits, Master and Print files"
+        >
+          Show in Finder
+        </button>
+      ) : (
+        <button onClick={act.reveal}>Show in Finder</button>
+      )}
+    </div>
+  );
+
   return (
     <aside className="inspector">
       {/* Inspektoeren viser det aktive billede og kun de vaerktoejer, den
@@ -449,7 +464,6 @@ export default function Inspector({
             navn={<VaerkNavn key={row.image_id} imageId={row.image_id} onError={onError} />}
             row={row}
             crop={crops.find((c) => c.versionId === row.version_id)}
-            onFinder={() => invoke('img:openWorkFolder', { versionId: row.version_id }).catch(onError)}
           />
         ) : master
           ? (
@@ -460,7 +474,6 @@ export default function Inspector({
               row={master}
               crops={crops}
               meta={meta}
-              onFinder={() => invoke('img:openWorkFolder', { versionId: master.version_id }).catch(onError)}
               onSletCrop={sletCrop}
               fra={formaterFra}
               onFra={(f, af) => {
@@ -493,9 +506,6 @@ export default function Inspector({
           beskaeringen, og printfilen laves af den, af sig selv. */}
       {fase === 4 && (
         <>
-          <div className="vaerk">
-            <VaerkNavn key={row.image_id} imageId={row.image_id} onError={onError} />
-          </div>
           <h4>Enlargement</h4>
           <GigapixelMaal row={row} dataRev={dataRev} onBredde={setGigaBredde} onError={onError} />
           <p className="tom">
@@ -519,6 +529,10 @@ export default function Inspector({
               Enlarge in Gigapixel
             </button>
           </div>
+
+          {row.crop && row.crop !== 'free' && !row.giga && <KantKort row={row} />}
+          <ProductStatus imageId={row.image_id} dataRev={dataRev} />
+          {finderKnap}
 
           <h4>Print file</h4>
           <p className="tom">
@@ -545,27 +559,12 @@ export default function Inspector({
               </button>
             )}
           </div>
-          {row.crop && row.crop !== 'free' && !row.giga && <KantKort row={row} />}
-          <ProductStatus imageId={row.image_id} dataRev={dataRev} />
         </>
       )}
 
       {/* I Edit staar Show in Finder ved programmerne under Edits, og i Product og Shop
-          under shopknapperne i hoejre kolonne. */}
-      {fase !== 2 && !shopNode && (
-      <div className="knapraekke">
-        {iArbejde ? (
-          <button
-            onClick={() => invoke('img:openWorkFolder', { versionId: row.version_id }).catch(onError)}
-            title="Open the work's folder with Original, Edits, Master and Print files"
-          >
-            Show in Finder
-          </button>
-        ) : (
-          <button onClick={act.reveal}>Show in Finder</button>
-        )}
-      </div>
-      )}
+          under shopknapperne i hoejre kolonne. I Print staar den over Print file. */}
+      {fase !== 2 && fase !== 4 && !shopNode && finderKnap}
     </aside>
   );
 }
@@ -798,20 +797,10 @@ export function SletCropDialog({ slet, onCancel, onOk }) {
 
 // Crop: en beskaering valgt i filmstriben vises stort, uden ramme og greb.
 // Formaterne og Save crop hoerer til masteren.
-function CropVisning({ row, crop, onFinder, navn = null }) {
+function CropVisning({ row, crop, navn = null }) {
   return (
     <div className="crop-inline crop-visning">
       <div className="crop-vindue">
-        <div className="crop-top">
-          {navn}
-          <strong title={row.rel_path}>{fileName(row.rel_path)}</strong>
-          <span className={`badge beskaering ${crop?.foraeldet ? 'foraeldet' : ''}`}>{row.crop}</span>
-          <span className="detaljer crop-meta">
-            {formatBytes(row.size)} · Last edit {formatDate(row.mtime)}
-            {row.series_name ? ` · Series: ${row.series_name}` : ''}
-          </span>
-          <button className="crop-finder" onClick={onFinder}>Show in Finder</button>
-        </div>
         {crop?.foraeldet && (
           <p className="crop-visning-advarsel">
             This crop is older than the master. Remove it with the minus on the master&apos;s {row.crop} button and crop it again.
@@ -820,9 +809,19 @@ function CropVisning({ row, crop, onFinder, navn = null }) {
         <div className="crop-scene crop-visning-scene">
           <img src={thumbUrl(row.file_id, row.mtime, 2048, row.rotation)} alt={fileName(row.rel_path)} draggable={false} />
         </div>
-        <p className="tom crop-visning-hjaelp">Select the master in the filmstrip to crop again.</p>
+        <div className="crop-bund">
+          <div className="crop-info">
+            {navn}
+            <strong title={row.rel_path}>{fileName(row.rel_path)}</strong>
+            <span className="detaljer crop-meta">
+              {formatBytes(row.size)} · Last edit {formatDate(row.mtime)}
+              {row.series_name ? ` · Series: ${row.series_name}` : ''}
+            </span>
+          </div>
+          <span className={`badge beskaering ${crop?.foraeldet ? 'foraeldet' : ''}`}>{row.crop}</span>
+          <span className="tom crop-visning-hjaelp">Select the master in the filmstrip to crop again.</span>
+        </div>
       </div>
     </div>
   );
 }
-

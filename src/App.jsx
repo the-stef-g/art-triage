@@ -13,8 +13,10 @@ import MasterDialog from './components/MasterDialog';
 import SletEditDialog from './components/SletEditDialog';
 import CropStrip from './components/CropStrip';
 import PrintList from './components/PrintList';
-import { CanvasFane, CanvasKantPanel, KantLinje, useKanter } from './components/CanvasKanter';
+import { CanvasFane, CanvasKantPanel, useKanter } from './components/CanvasKanter';
 import { FORMAT_ORDEN, kantNoegle, lavPrintGrupper, printLinjer } from './printGrupper';
+import { START as FOLD_START, linjeEfterLuk, naesteFold, vaerkTilstand } from './printFold';
+import { usePrintMaal } from './usePrintMaal';
 import { AABN_CANVAS } from './canvasFane';
 import SortBjaelke from './components/SortBjaelke';
 import { PreviewOverlay, NameModal } from './components/Overlay';
@@ -50,6 +52,16 @@ function gemLukkede(saet) {
     localStorage.setItem(LUKKEDE_STAKKE, JSON.stringify([...saet]));
   } catch {
     // ignoreres; stakken er bare aaben naeste gang
+  }
+}
+
+// Print: vaerkerne der er klappet sammen, med de linjer der manglede da.
+const PRINT_LUKKEDE = 'printLukkede';
+function hentPrintLukkede() {
+  try {
+    return new Map(JSON.parse(localStorage.getItem(PRINT_LUKKEDE) || '[]'));
+  } catch {
+    return new Map();
   }
 }
 
@@ -132,6 +144,12 @@ export default function App() {
   const printKantRef = useRef(null);
   printKantRef.current = printKant;
   const printLinjerRef = useRef([]);
+  // Vaerkerne der er klappet sammen, og beskaeringerne der kan ses.
+  const [printLukkede, setPrintLukkede] = useState(hentPrintLukkede);
+  const printLukkedeRef = useRef(printLukkede);
+  printLukkedeRef.current = printLukkede;
+  const printFoldRef = useRef(FOLD_START);
+  const printRowsRef = useRef([]);
   const [canvasFane, setCanvasFane] = useState(() => {
     try { return localStorage.getItem('fane') === 'canvas'; } catch { return false; }
   });
@@ -272,12 +290,16 @@ export default function App() {
       setSearchInfo(res.searchInfo);
       const valid = new Set(res.rows.map((r) => r.version_id));
       const beholdt = selectedRef.current.filter((id) => valid.has(id));
+      const kanSes = (r) => filterRef.current.fase !== 4 || !printLukkedeRef.current.has(r.image_id);
       let nyValg = beholdt;
       let nyAktiv = valid.has(activeRef.current) ? activeRef.current : null;
       if (!beholdt.length && gammeltIdx >= 0 && res.rows.length) {
+        // I Print vaelges kun en linje, der kan ses: ellers ville et vaerk,
+        // der er klappet sammen, aabne sig.
         const idx = Math.min(gammeltIdx, res.rows.length - 1);
-        nyValg = [res.rows[idx].version_id];
-        nyAktiv = nyValg[0];
+        const r = [...res.rows.slice(idx), ...res.rows.slice(0, idx).reverse()].find(kanSes);
+        nyValg = r ? [r.version_id] : [];
+        nyAktiv = r ? r.version_id : null;
       } else if (!nyAktiv && beholdt.length) {
         // Det aktive billede forsvandt, men resten af markeringen staar.
         nyAktiv = beholdt[0];
@@ -286,8 +308,9 @@ export default function App() {
       // noget i kolonnen til hoejre.
       // En aktiv canvas-kant i Print er ogsaa en markering.
       const kantAktiv = filterRef.current.fase === 4 && printKantRef.current;
-      if (!nyValg.length && !nyAktiv && res.rows.length && !kantAktiv) {
-        nyValg = [res.rows[0].version_id];
+      const foerste = res.rows.find(kanSes);
+      if (!nyValg.length && !nyAktiv && foerste && !kantAktiv) {
+        nyValg = [foerste.version_id];
         nyAktiv = nyValg[0];
         ankerRef.current = 0;
       }
@@ -540,7 +563,67 @@ export default function App() {
       : []),
     [filter.fase, filter.sort, filter.search, rows, kanter, printKant]
   );
-  printLinjerRef.current = printLinjer(printGrupper);
+  const printTilstand = usePrintMaal(rows, dataRev, filter.fase === 4);
+  const printAabne = useMemo(() => printGrupper.filter((g) => !printLukkede.has(g.imageId)), [printGrupper, printLukkede]);
+  const printRows = useMemo(() => printAabne.flatMap((g) => g.rows), [printAabne]);
+  printLinjerRef.current = printLinjer(printAabne);
+  printRowsRef.current = printRows;
+  const printVaerker = useMemo(
+    () => printGrupper.map((g) => vaerkTilstand(g, (r) => printTilstand(r).status)),
+    [printGrupper, printTilstand]
+  );
+  // Vaerkerne markeringen er i: de klappes aldrig sammen af sig selv.
+  const printAktive = useMemo(() => {
+    if (filter.fase !== 4) return new Set();
+    const valgte = new Set([...selected, active]);
+    const ud = new Set(rows.filter((r) => valgte.has(r.version_id)).map((r) => r.image_id));
+    if (active == null && printKant) ud.add(printKant.imageId);
+    return ud;
+  }, [filter.fase, rows, selected, active, printKant]);
+  // Et faerdigt vaerk klapper sammen, naar markeringen gaar fra det, og
+  // aabner igen, naar der kommer en linje, der skal laves.
+  useEffect(() => {
+    if (filter.fase !== 4) {
+      printFoldRef.current = FOLD_START;
+      return;
+    }
+    const ny = naesteFold({ ...printFoldRef.current, lukkede: printLukkede }, printVaerker, printAktive);
+    printFoldRef.current = ny;
+    if (ny.lukkede !== printLukkede) setPrintLukkede(ny.lukkede);
+  }, [filter.fase, printVaerker, printAktive, printLukkede]);
+  useEffect(() => {
+    try { localStorage.setItem(PRINT_LUKKEDE, JSON.stringify([...printLukkede])); } catch { /* aabne naeste gang */ }
+    // Skift+klik og Skift+pil regner fra den aktive linje, som den staar nu.
+    if (filterRef.current.fase === 4) ankerRef.current = Math.max(0, printRowsRef.current.findIndex((r) => r.version_id === activeRef.current));
+  }, [printLukkede]);
+  const vaelgPrintLinje = (linje) => {
+    setPrintKant(linje?.kant ? { imageId: linje.kant.imageId, format: linje.kant.format } : null);
+    setSelected(linje?.row ? [linje.row.version_id] : []);
+    setActive(linje?.row ? linje.row.version_id : null);
+  };
+  // Luk vaerker i haanden. Er markeringen i et af dem, gaar den til den
+  // naeste linje, der kan ses.
+  const lukPrint = (ids) => {
+    const saet = new Set(ids);
+    if (!saet.size) return;
+    const aktivId = active == null ? printKant?.imageId : focusedRow?.image_id;
+    if (saet.has(aktivId)) {
+      const linje = linjeEfterLuk(printGrupper, printLukkede, saet, aktivId);
+      vaelgPrintLinje(linje);
+    } else {
+      const skjult = new Set(rows.filter((r) => saet.has(r.image_id)).map((r) => r.version_id));
+      setSelected((sel) => sel.filter((id) => !skjult.has(id)));
+    }
+    setPrintLukkede((l) => {
+      const ny = new Map(l);
+      for (const v of printVaerker) if (saet.has(v.id)) ny.set(v.id, v.mangler);
+      return ny;
+    });
+  };
+  const skiftPrint = (id) => {
+    if (!printLukkede.has(id)) { lukPrint([id]); return; }
+    setPrintLukkede((l) => { const ny = new Map(l); ny.delete(id); return ny; });
+  };
   // Product og Shop har deres eget layout: vaerkerne smalt til venstre,
   // formularen bred i midten og shoppen til hoejre.
   const produktLayout = filter.fase === 5 || filter.fase === 6;
@@ -666,7 +749,7 @@ export default function App() {
           : `${res.length} print files saved in Print files (${formatBytes(bytes)} in all)`) + advarsel, ikke.length ? 10000 : 7000);
       } catch (err) { visFejl(err); }
     },
-    // Fase 2-5: kassér hele vaerket, ogsaa et med en master. En dialog viser
+    // Edit, Crop og Product: kassér hele vaerket, ogsaa et med en master. En dialog viser
     // foerst, hvad der sker: originalen til Discarded, resten af vaerkmappen
     // i papirkurven, og produktet ud af shoppen.
     discardWork: async () => {
@@ -824,6 +907,7 @@ export default function App() {
         const fane = faneForGenvej(Number(e.key));
         if (fane === 'canvas') {
           setShowPreview(false);
+          setKantStart(null);
           setCanvasFane(true);
         } else if (fane != null) act.setFase(fane);
         return;
@@ -835,7 +919,8 @@ export default function App() {
         if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && kantTasterRef.current?.(e.key)) e.preventDefault();
         return;
       }
-      const rs = rowsRef.current;
+      // I Print er det kun de linjer, der kan ses.
+      const rs = filterRef.current.fase === 4 ? printRowsRef.current : rowsRef.current;
       const sel = selectedRef.current;
       const idx = rs.findIndex((r) => r.version_id === activeRef.current);
       // Markering og aktivt billede er to ting, som i Lightroom. Pilene
@@ -967,7 +1052,7 @@ export default function App() {
           // X paa én edit-fil sletter kun den, ikke originalen og de andre.
           if (fase <= 2 && idx >= 0 && selectedRef.current.length <= 1 && erEditFil(rs[idx].rel_path)) act.sletEdit();
           else if (fase === 1 || (fase === 2 && rs[idx]?.rating === 'kandidat')) act.setRating('kasseret');
-          else if (fase >= 2 && fase <= 5) act.discardWork();
+          else if (fase === 2 || fase === 3 || fase === 5) act.discardWork();
           break;
         case 'u': if (fase === 1) act.setRating('ubedomt'); break;
         // S aabner og lukker stakken i Crop, som i Lightroom.
@@ -1023,11 +1108,11 @@ export default function App() {
         harValg={selected.length > 0}
         version={appInfo?.version}
         canvasAktiv={canvasFane}
-        onCanvas={() => { setShowPreview(false); setCanvasFane(true); }}
+        onCanvas={() => { setShowPreview(false); setKantStart(null); setCanvasFane(true); }}
       />
       {/* Sort: bedoemmelsen, filen og titlen i en bjaelke under fanerne. */}
       {!canvasFane && filter.fase === 1 && (
-        <SortBjaelke row={focusedRow} selectedCount={selected.length} act={act} onError={visFejl} />
+        <SortBjaelke row={focusedRow} selectedCount={selected.length} act={act} onError={visFejl} filter={filter} setFilter={setFilter} />
       )}
       {canvasFane ? (
         <div className="hoved canvas-hoved">
@@ -1084,7 +1169,13 @@ export default function App() {
               ankerRef={ankerRef}
               thumbRev={thumbRev}
               dataRev={dataRev}
-              foer={<KantLinje />}
+              synlige={printRows}
+              lukkede={printLukkede}
+              tilstand={printTilstand}
+              onFold={skiftPrint}
+              onLukFaerdige={() => lukPrint(printVaerker.filter((v) => v.faerdig && !printLukkede.has(v.id)).map((v) => v.id))}
+              onAabnAlle={() => setPrintLukkede(new Map())}
+              kanLukke={printVaerker.some((v) => v.faerdig && !printLukkede.has(v.id))}
               aktivKant={active == null ? printKant : null}
               onAktivKant={(x) => { setSelected([]); setActive(null); setPrintKant(x); }}
             />

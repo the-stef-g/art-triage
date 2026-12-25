@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke, onEvent, thumbUrl } from '../api';
 import { aabnCanvas } from '../canvasFane';
-import { naesteTilGodkendelse } from '../kantNav';
+import { naesteKantFilter, naesteTilGodkendelse } from '../kantNav';
 import { IGANG_TEKST } from '../printIgang';
 
 // Canvas-kanter (electron/lib/canvasKanter.mjs): fanen Canvas med listen og
@@ -30,17 +30,6 @@ export function useKanter(hentNu = true) {
     return () => { live = false; af?.(); };
   }, [hentNu]);
   return data;
-}
-
-// Kantbredden i cm, som Crop tegner lærredets kant med.
-export function useKantCm() {
-  const [cm, setCm] = useState(4);
-  useEffect(() => {
-    const hent = () => invoke('kanter:indstillinger').then((s) => setCm(s.kantCm)).catch(() => {});
-    hent();
-    return onEvent((evt) => { if (evt.type === 'kanter') hent(); });
-  }, []);
-  return cm;
 }
 
 // Spoergsmaalet til et vaerk uden kategori: Yes gemmer Photography, No
@@ -168,25 +157,6 @@ function KantDetaljer({ data }) {
   );
 }
 
-// Print: kun en linje, og et link til fanen Canvas.
-export function KantLinje() {
-  const data = useKanter();
-  if (!data) return null;
-  const a = data.antal || {};
-  const spoerg = new Set(data.liste.filter((x) => x.status === 'ask').map((x) => x.imageId)).size;
-  const dele = [
-    a.review ? `${a.review} to review` : null,
-    a.ready ? `${a.ready} waiting for Firefly` : null,
-    spoerg ? `${spoerg} to answer (is it a photograph?)` : null,
-  ].filter(Boolean);
-  return (
-    <p className="kant-linje">
-      <span><strong>Canvas edges:</strong> {dele.length ? dele.join(' · ') : 'all done'}</span>
-      <button className="link" onClick={() => aabnCanvas()}>Open Canvas</button>
-    </p>
-  );
-}
-
 // Kanterne gennem Gigapixel. Kanterne til en canvas-master er Firefly-
 // udvidelsen af beskaeringen i 2560 px; Gigapixel forstoerrer dem, saa
 // kanterne faar samme oploesning som forsiden. Appen laver canvas-masteren
@@ -281,7 +251,11 @@ const samme = (a, b) => a && b && a.imageId === b.imageId && a.format === b.form
 // valgte beskaering stort. start er en beskaering et link aabnede.
 export function CanvasFane({ onError = null, tasterRef = null, start = null }) {
   const data = useKanter();
-  const [filter, setFilter] = useState(null);
+  // Listen skifter selv mellem Ready for AI og Needs review (kantNav.js).
+  // Et filter man selv vaelger, bliver staaende, til der kommer nye.
+  const [liste, setListe] = useState(start ? { filter: 'all', auto: false, review: null } : null);
+  const filter = liste?.filter ?? null;
+  const setFilter = (f) => setListe((l) => ({ review: null, ...l, filter: f, auto: false }));
   const [valgt, setValgt] = useState(start ? { imageId: start.imageId, format: start.format } : null);
   const [visning, setVisning] = useState(() => laesGemt('canvas.visning', 'begge'));
   const panelTaster = useRef(null);
@@ -292,16 +266,24 @@ export function CanvasFane({ onError = null, tasterRef = null, start = null }) {
       setFilter('all');
     }
   }, [start]);
-  // Fra start: Needs review, naar der er nogen.
-  useEffect(() => {
-    if (data && filter == null) setFilter(data.antal?.review ? 'review' : 'all');
-  }, [data, filter]);
   const alle = data ? data.liste.filter((x) => x.status !== 'notNeeded') : [];
   const synlige = filter && filter !== 'all' ? alle.filter((x) => x.status === filter) : alle;
   // Kun en beskaering i filteret vises: den valgte, ellers den foerste i
   // filteret. Er filteret tomt (Needs review 0), er midten tom.
   const aktuel = (valgt && synlige.find((x) => samme(x, valgt))) || synlige[0] || null;
   const vaelg = (x) => { if (x) setValgt({ imageId: x.imageId, format: x.format }); };
+  useEffect(() => {
+    if (!data) return;
+    const ny = naesteKantFilter(liste, alle);
+    if (ny === liste) return;
+    setListe(ny);
+    vaelg(ny.valg);
+  }, [data, liste]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Den viste er den valgte: saa bliver den staaende, naar der kommer nye
+  // foer den i listen.
+  useEffect(() => {
+    if (aktuel && !samme(aktuel, valgt)) vaelg(aktuel);
+  }, [aktuel?.imageId, aktuel?.format]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     listeRef.current?.querySelector('.kant-raekke.aktiv')?.scrollIntoView({ block: 'nearest' });
   }, [aktuel?.imageId, aktuel?.format]);
@@ -617,9 +599,39 @@ export function CanvasKantPanel({
       </div>
     );
   }
+  const skalForstoerres = st.gigapixel && (!st.gigapixel.forstoerret || st.gigapixel.status === 'stor');
+  const gigaLinje = st.status === 'approved' && st.gigapixel && (
+    <p className={st.gigapixel.status === 'stor' ? 'kant-advarsel kant-giga-status for-stor'
+      : st.gigapixel.forstoerret ? 'tom kant-giga-status' : 'kant-advarsel kant-giga-status'}
+    >
+      {st.gigapixel.status === 'stor' ? '✕ ' : st.gigapixel.forstoerret ? '✓ ' : '⚠︎ '}{kantGigaTekst(st.gigapixel)}
+      {st.gigapixel.frontKilde ? ` · Front: ${st.gigapixel.frontKilde}` : ''}
+      {!gigaKnap && skalForstoerres && (
+        <>
+          {' '}
+          <button className="link" disabled={busy} onClick={() => sendKanterTilGigapixel([st], onError)}>Enlarge in Gigapixel</button>
+        </>
+      )}
+    </p>
+  );
   return (
     <div className="kant-panel">
       {!stor && <h4>Canvas edges</h4>}
+      {/* I Print staar linjen og knappen oeverst, som ved en beskaering, saa
+          man ikke skal scrolle forbi billederne. */}
+      {gigaKnap && gigaLinje}
+      {gigaKnap && gigaLinje && (
+        <div className="knapraekke">
+          <button
+            className="primaer"
+            disabled={busy}
+            onClick={async () => { setBusy(true); await sendKanterTilGigapixel([st], onError); setBusy(false); }}
+            title="Open the edge in Topaz Gigapixel. The target width is copied."
+          >
+            Enlarge in Gigapixel
+          </button>
+        </div>
+      )}
       <p className={`kant-status kant-status-${st.status}`}>
         {STATUS_NAVN[st.status]}
         {st.kant ? ` · ${st.kant} px on each side of the ${st.input?.bredde} × ${st.input?.hoejde} px input (${st.mindste.bredde} × ${st.mindste.hoejde} cm)` : ''}
@@ -703,33 +715,7 @@ export function CanvasKantPanel({
       {st.status === 'approved' && (
         <>
           <p className="tom">{st.canvasMaster ? `${st.canvasMaster.split(/[\\/]/).pop()} in Print files. Only for print, never sent to the shop.` : 'The canvas master is missing.'}</p>
-          {st.gigapixel && (
-            <p className={st.gigapixel.status === 'stor' ? 'kant-advarsel kant-giga-status for-stor'
-              : st.gigapixel.forstoerret ? 'tom kant-giga-status' : 'kant-advarsel kant-giga-status'}
-            >
-              {st.gigapixel.status === 'stor' ? '✕ ' : st.gigapixel.forstoerret ? '✓ ' : '⚠︎ '}{kantGigaTekst(st.gigapixel)}
-              {st.gigapixel.frontKilde ? ` · Front: ${st.gigapixel.frontKilde}` : ''}
-              {!gigaKnap && (!st.gigapixel.forstoerret || st.gigapixel.status === 'stor') && (
-                <>
-                  {' '}
-                  <button className="link" disabled={busy} onClick={() => sendKanterTilGigapixel([st], onError)}>Enlarge in Gigapixel</button>
-                </>
-              )}
-            </p>
-          )}
-          {/* I Print staar knappen som ved en beskaering. */}
-          {gigaKnap && st.gigapixel && (
-            <div className="knapraekke">
-              <button
-                className="primaer"
-                disabled={busy}
-                onClick={async () => { setBusy(true); await sendKanterTilGigapixel([st], onError); setBusy(false); }}
-                title="Open the edge in Topaz Gigapixel. The target width is copied."
-              >
-                Enlarge in Gigapixel
-              </button>
-            </div>
-          )}
+          {!gigaKnap && gigaLinje}
           {eksport}
         </>
       )}

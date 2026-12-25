@@ -12,7 +12,7 @@ import {
   CanvasKanter, kantPx, mindsteCanvasCm, canvasStoerrelser, inputKant, formatX, filnavne, KANT_CM, eksporterCanvas, eksporterUdenKant, MAPPENAVN,
   kantGigaMaal, kantGigaFiler,
 } from '../electron/lib/canvasKanter.mjs';
-import { naesteTilGodkendelse } from '../src/kantNav.js';
+import { naesteKantFilter, naesteTilGodkendelse } from '../src/kantNav.js';
 import { PRISLISTE } from '../electron/lib/prisliste.mjs';
 
 let root;
@@ -933,5 +933,46 @@ describe('kategorien af sig selv', () => {
     expect(kanter.hvorfor(id)).toEqual([]);
     works.save(id, { category: 'Graphic Design' });
     expect(kanter.hvorfor(id)).toEqual(['The work is Graphic Design, not Photography, so it needs no edges']);
+  });
+});
+
+describe('naesteKantFilter: listen i Canvas skifter selv', () => {
+  const x = (imageId, status) => ({ imageId, format: '1:1', status });
+  const trin = (t, ...l) => naesteKantFilter(t, l);
+  it('vaelger ved aabning Needs review, saa Ready for AI, saa All', () => {
+    expect(trin(null, x(1, 'ready'), x(2, 'review')).filter).toBe('review');
+    expect(trin(null, x(1, 'ready'), x(2, 'approved')).filter).toBe('ready');
+    expect(trin(null, x(2, 'approved')).filter).toBe('all');
+    expect(trin(null).filter).toBe('all');
+  });
+  it('skifter til Needs review, naar der kommer nye, og viser den foerste nye', () => {
+    const t = trin(null, x(1, 'ready'), x(2, 'ready'));
+    const ny = trin(t, x(1, 'ready'), x(2, 'review'));
+    expect([ny.filter, ny.valg.imageId]).toEqual(['review', 2]);
+    // Er man der allerede, vaelges der ikke en anden.
+    const flere = trin(ny, x(1, 'review'), x(2, 'review'));
+    expect([flere.filter, flere.valg]).toEqual(['review', null]);
+  });
+  it('gaar tilbage til Ready for AI efter den sidste, ellers staar der, at alt er gjort', () => {
+    const t = trin(null, x(1, 'review'), x(2, 'ready'));
+    expect(trin(t, x(1, 'approved'), x(2, 'ready')).filter).toBe('ready');
+    const faerdig = trin(trin(null, x(1, 'review')), x(1, 'approved'));
+    expect(faerdig.filter).toBe('review');
+    expect(trin(faerdig, x(1, 'approved'), x(2, 'ready')).filter).toBe('ready');
+  });
+  it('lader et eget valg staa, til der kommer nye', () => {
+    const eget = { ...trin(null, x(1, 'ready')), filter: 'approved', auto: false };
+    const t = trin(eget, x(1, 'ready'), x(2, 'ready'));
+    expect(t.filter).toBe('approved');
+    expect(trin(t, x(1, 'review'), x(2, 'ready')).filter).toBe('review');
+    const tom = { ...trin(null, x(1, 'ready')), filter: 'review', auto: false };
+    expect(trin(tom, x(1, 'ready')).filter).toBe('review');
+  });
+  it('Open in Canvas bliver staaende i All, og ens data skifter intet', () => {
+    const t = trin({ filter: 'all', auto: false, review: null }, x(1, 'review'), x(2, 'ready'));
+    expect(t.filter).toBe('all');
+    expect(trin(t, x(1, 'review'), x(2, 'ready'))).toBe(t);
+    const auto = trin(null, x(1, 'approved'));
+    expect(trin(auto, x(1, 'approved'), x(2, 'ready')).filter).toBe('ready');
   });
 });

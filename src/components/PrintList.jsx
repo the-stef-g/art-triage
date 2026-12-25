@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke, thumbUrl } from '../api';
 import { fileName, foraeldetTekster, formatBytes } from '../util';
-import { forstoerrelseStatus, gigapixelMaal } from '../printmaal';
 import { IGANG_TEKST, usePrintIgang } from '../printIgang';
 import { kantNoegle, taelForstoerrede } from '../printGrupper';
 import { KantGigaLinje } from './CanvasKanter';
@@ -20,35 +19,18 @@ const str = (bytes) => (bytes ? <span className="stoerrelse">{formatBytes(bytes)
 // beskaeringerne, saa vaerkets canvas-kanter. rows er de samme beskaeringer
 // i samme raekkefoelge. En kant er enten den aktive linje eller ej; der er
 // kun én markering i hele listen.
+//
+// Et vaerk kan klappes sammen til sin overskrift (lukkede, se printFold.js).
+// synlige er beskaeringerne i de aabne vaerker; markeringen regner i dem.
 export default function PrintList({
   rows, grupper, selected, active, setSelected, setActive, ankerRef, thumbRev, dataRev,
-  foer = null, aktivKant = null, onAktivKant = null,
+  aktivKant = null, onAktivKant = null,
+  synlige, lukkede, tilstand, onFold, onLukFaerdige, onAabnAlle, kanLukke = false,
 }) {
-  const [maal, setMaal] = useState({});
-  // Den lange side af det stoerste print i hvert format, fra prislisten.
-  const [langsider, setLangsider] = useState({});
   const listeRef = useRef(null);
   const igang = usePrintIgang();
   // For store forstoerrelser (maalt bagud, ogsaa vaerker i shoppen).
   const [forStore, setForStore] = useState(null);
-
-  // Maalene paa beskaeringerne og deres -giga-filer, i pixels.
-  useEffect(() => {
-    const filer = [];
-    for (const r of rows) {
-      filer.push({ id: r.file_id, mtime: r.mtime });
-      if (r.giga_fil) filer.push({ id: r.giga_fil.id, mtime: r.giga_fil.mtime });
-    }
-    let aktuel = true;
-    invoke('print:maal', { filer })
-      .then((res) => {
-        if (!aktuel) return;
-        setMaal(res.maal || {});
-        setLangsider(res.langsider || {});
-      })
-      .catch(() => {});
-    return () => { aktuel = false; };
-  }, [rows, dataRev]);
 
   useEffect(() => {
     let aktuel = true;
@@ -61,19 +43,19 @@ export default function PrintList({
     if (!forStoreRows.length) return;
     const i = rows.findIndex((r) => r.version_id === active);
     const r = rows.slice(i + 1).find((x) => x.for_stor) || forStoreRows[0];
-    ankerRef.current = rows.indexOf(r);
+    ankerRef.current = Math.max(0, synlige.indexOf(r));
     setSelected([r.version_id]);
     setActive(r.version_id);
   };
 
   useEffect(() => {
     listeRef.current?.querySelector('.print-linje.aktiv')?.scrollIntoView({ block: 'nearest' });
-  }, [active, kantNoegle(aktivKant)]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active, kantNoegle(aktivKant), lukkede]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const klik = (r, i, e) => {
     if (e.shiftKey) {
-      const anker = Math.max(0, Math.min(rows.length - 1, ankerRef.current));
-      setSelected(rows.slice(Math.min(anker, i), Math.max(anker, i) + 1).map((x) => x.version_id));
+      const anker = Math.max(0, Math.min(synlige.length - 1, ankerRef.current));
+      setSelected(synlige.slice(Math.min(anker, i), Math.max(anker, i) + 1).map((x) => x.version_id));
     } else if (e.metaKey || e.ctrlKey) {
       ankerRef.current = i;
       setSelected((sel) => (sel.includes(r.version_id)
@@ -87,22 +69,10 @@ export default function PrintList({
   };
 
   const valgt = new Set(selected);
-  const plads = new Map(rows.map((r, i) => [r.version_id, i]));
-
-  // Maalet og forstoerrelsen for én beskaering. Kun maalet (±1 %) er
-  // rigtigt: for lille er gul, for stor er roed.
-  const tilstand = (r) => {
-    const token = r.crop ? r.crop.replace(':', '-') : null;
-    const maalet = gigapixelMaal(token, token ? langsider[token] : null);
-    const krop = maal[r.file_id];
-    const giga = r.giga_fil ? maal[r.giga_fil.id] : null;
-    const stor = giga && krop && giga.bredde * giga.hoejde > krop.bredde * krop.hoejde;
-    return { maalet, krop, giga, stor, status: stor ? forstoerrelseStatus(giga, maalet) : null };
-  };
+  const plads = new Map(synlige.map((r, i) => [r.version_id, i]));
 
   return (
     <div className="print-liste" ref={listeRef}>
-      {foer}
       {forStoreRows.length > 0 && (
         <div className="for-store-linje" role="status">
           <span>
@@ -111,6 +81,12 @@ export default function PrintList({
             <span className="hint"> Send each to Gigapixel again; the too-large file goes to the Trash.</span>
           </span>
           <button type="button" onClick={naeste}>Next</button>
+        </div>
+      )}
+      {grupper.length > 0 && (
+        <div className="print-fold">
+          <button type="button" className="lille" disabled={!kanLukke} onClick={onLukFaerdige} title="Collapse every work where all files are enlarged">Collapse finished</button>
+          <button type="button" className="lille" disabled={!grupper.some((g) => lukkede.has(g.imageId))} onClick={onAabnAlle}>Expand all</button>
         </div>
       )}
       <div className="print-linje hoved" role="row">
@@ -124,9 +100,25 @@ export default function PrintList({
       {grupper.length === 0 && <p className="tom">No crops yet. Make them under Crop.</p>}
       {grupper.map((g) => {
         const antal = taelForstoerrede(g, (r) => tilstand(r).status);
+        const lukket = lukkede.has(g.imageId);
+        // Lukket ses kun overskriften, med ringen for en fil der laves.
+        const trinLukket = lukket
+          ? g.rows.map((r) => igang.get(r.rel_path)).concat(g.kanter.map((x) => igang.get(kantNoegle(x)))).find(Boolean)
+          : null;
+        const billede = g.rows[0]
+          ? thumbUrl(g.rows[0].file_id, g.rows[0].mtime, 128, g.rows[0].rotation)
+          : g.kanter[0]?.thumb?.fileId ? thumbUrl(g.kanter[0].thumb.fileId, g.kanter[0].thumb.mtime, 128, g.kanter[0].thumb.rotation) : null;
         return (
-          <section className="print-vaerk" key={g.imageId} aria-label={g.navn}>
-            <div className="print-vaerk-top">
+          <section className={`print-vaerk ${lukket ? 'lukket' : ''}`} key={g.imageId} aria-label={g.navn}>
+            <button
+              type="button"
+              className="print-vaerk-top"
+              aria-expanded={!lukket}
+              onClick={() => onFold(g.imageId)}
+              title={lukket ? 'Show the files of this work' : 'Collapse this work'}
+            >
+              <span className="fold-pil" aria-hidden="true">{lukket ? '▸' : '▾'}</span>
+              {lukket && billede && <img key={thumbRev} src={billede} alt="" draggable={false} />}
               <strong>{g.navn}</strong>
               {antal.alle > 0 && (
                 <span className={antal.ok === antal.alle ? 'ok' : ''}>
@@ -139,8 +131,9 @@ export default function PrintList({
                 </span>
               )}
               {g.spoerg && <span className="ikke-klar" title="Only photographs get canvas edges. Answer under Canvas.">Is it a photograph? Answer in Canvas</span>}
-            </div>
-            {g.rows.map((r) => {
+              {trinLukket && <span className="arbejder" role="status" title={IGANG_TEKST[trinLukket]} aria-label={IGANG_TEKST[trinLukket]} />}
+            </button>
+            {!lukket && g.rows.map((r) => {
               const { maalet, krop, giga, stor, status } = tilstand(r);
               const nok = status === 'ok';
               const forStor = status === 'stor';
@@ -180,7 +173,7 @@ export default function PrintList({
                 </div>
               );
             })}
-            {g.kanter.map((x) => (
+            {!lukket && g.kanter.map((x) => (
               <KantGigaLinje
                 key={kantNoegle(x)}
                 x={x}

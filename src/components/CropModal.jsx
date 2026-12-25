@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke, thumbUrl } from '../api';
 import { fileName } from '../util';
-import { CANVAS_KANT_CM, mindsteCanvas } from '../printmaal';
-import { useKantCm } from './CanvasKanter';
 
 // Formaterne er de samme som printfilerne: forholdet er bredde / hoejde.
 const FORMATER = [
@@ -37,86 +35,27 @@ function naeste(optaget = new Set(), efter = null) {
   return FORMATER[0][0];
 }
 
-// Ligger rammens fire hjoerner inde i billedet, naar det er drejet vinkel
-// grader om sin midte? Regnet i enheder hvor billedet er A bredt og 1 hoejt.
-function inde(r, vinkel, A) {
-  if (!vinkel) return true;
-  const rad = (-vinkel * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  return [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]].every(([x, y]) => {
-    const px = (x - 0.5) * A;
-    const py = y - 0.5;
-    const qx = px * cos - py * sin;
-    const qy = px * sin + py * cos;
-    return Math.abs(qx) <= A / 2 + 1e-6 && Math.abs(qy) <= 0.5 + 1e-6;
-  });
-}
-
-// Formindsker rammen mod et fast punkt (ax, ay), til den ligger inde i det
-// drejede billede. Formatet holdes, for hoejde og bredde skaleres ens.
-function krymp(r, vinkel, A, ax, ay) {
-  if (inde(r, vinkel, A)) return r;
-  const skaleret = (s) => ({ x: ax + (r.x - ax) * s, y: ay + (r.y - ay) * s, w: r.w * s, h: r.h * s });
-  let lo = 0;
-  let hi = 1;
-  for (let i = 0; i < 24; i += 1) {
-    const m = (lo + hi) / 2;
-    if (inde(skaleret(m), vinkel, A)) lo = m; else hi = m;
-  }
-  return skaleret(lo);
-}
-
 // inline: beskaeringen staar midt i vinduet i Crop i stedet for oven paa
 // det. Saa fanger den ikke tasterne, og den bliver staaende efter Gem, saa
 // den naeste beskaering kan laves med det samme.
 // crops: vaerkets beskaeringer, { format, versionId, foraeldet }. Et format
 // der allerede er beskaaret, kan ikke vaelges igen; minus i hjoernet af
-// knappen fjerner beskaeringen. meta og onFinder staar i toppen.
-// Lærredets kant: det der havner paa siderne af det mindste canvas i
-// formatet, som en svag stiplet linje inde i rammen. Kun til at se paa.
-function CanvasKant({ format }) {
-  const kantCm = useKantCm() || CANVAS_KANT_CM;
-  const c = mindsteCanvas(format);
-  if (!c) return null;
-  const x = (kantCm / c.bredde) * 100;
-  const y = (kantCm / c.hoejde) * 100;
-  return (
-    <div className="crop-canvas-kant" style={{ left: `${x}%`, right: `${x}%`, top: `${y}%`, bottom: `${y}%` }}>
-      <span>Canvas edge: {c.bredde} × {c.hoejde} cm</span>
-    </div>
-  );
-}
-
+// knappen fjerner beskaeringen. navn og meta staar i bunden.
 export default function CropModal({
-  row, onClose, onDone, onError, inline = false, crops = [], meta = null, onFinder = null, onSletCrop = null,
+  row, onClose, onDone, onError, inline = false, crops = [], meta = null, onSletCrop = null,
   fra = [], onFra = null, navn = null,
 }) {
   const [A, setA] = useState(1.5);
   const [format, setFormat] = useState('3:2');
   const [rect, setRect] = useState(() => stoerste(1.5, 1.5));
   const [gemmer, setGemmer] = useState(false);
-  // Fri drejning af beskaeringen, fx for at rette horisonten op. Indenfor:
-  // rammen holdes inde i det drejede billede, saa der ingen tomme hjoerner
-  // kommer. Ellers bliver de gennemsigtige og kan fyldes ud i Photoshop.
-  const [vinkel, setVinkel] = useState(0);
-  const [indenfor, setIndenfor] = useState(true);
-  // Lærredets kant er kun til at se paa, og fra som standard. Valget
-  // huskes paa maskinen.
-  const [visKant, setVisKant] = useState(() => {
-    try { return localStorage.getItem('crop.visCanvasKant') === '1'; } catch { return false; }
-  });
-  const skiftVisKant = (v) => {
-    setVisKant(v);
-    try { localStorage.setItem('crop.visCanvasKant', v ? '1' : '0'); } catch { /* kun en bekvemmelighed */ }
-  };
   const fladeRef = useRef(null);
   const sceneRef = useRef(null);
   // Pladsen billedet har, og billedfeltets stoerrelse paa skaermen. Billedet
   // tilpasses pladsen, saa det aldrig gaar ind over knapperne under det.
   const [plads, setPlads] = useState(null);
   const [felt, setFelt] = useState({ w: 0, h: 0 });
-  // Nettet vises, mens rammen traekkes, flyttes eller billedet drejes.
+  // Nettet vises, mens rammen traekkes eller flyttes.
   const [traekker, setTraekker] = useState(false);
   const trak = useRef(null);
   const forhold = FORMATER.find(([f]) => f === format)[1];
@@ -171,33 +110,9 @@ export default function CropModal({
     return () => window.removeEventListener('keydown', taste, true);
   }, [onClose, inline]);
 
-  // Den stoerste ramme med formatet, der passer i det (drejede) billede.
-  const stoersteInde = (f, nyA, v = vinkel, ind = indenfor) => {
-    const r = stoerste(FORMATER.find(([n]) => n === f)[1], nyA);
-    return ind ? krymp(r, v, nyA, 0.5, 0.5) : r;
-  };
-
   const vaelgFormat = (f, nyA = A) => {
     setFormat(f);
-    setRect(stoersteInde(f, nyA));
-  };
-
-  // Ved en ny vinkel bliver rammen saa stor som muligt om sin midte.
-  const drej = (v) => {
-    const ny = klem(Number(v) || 0, -45, 45);
-    setVinkel(ny);
-    setRect((r) => {
-      if (!indenfor) return r;
-      const fuld = stoerste(forhold, A);
-      const cx = klem(r.x + r.w / 2, fuld.w / 2, 1 - fuld.w / 2);
-      const cy = klem(r.y + r.h / 2, fuld.h / 2, 1 - fuld.h / 2);
-      return krymp({ x: cx - fuld.w / 2, y: cy - fuld.h / 2, w: fuld.w, h: fuld.h }, ny, A, cx, cy);
-    });
-  };
-
-  const skiftIndenfor = (ind) => {
-    setIndenfor(ind);
-    if (ind) setRect((r) => krymp(r, vinkel, A, r.x + r.w / 2, r.y + r.h / 2));
+    setRect(stoerste(FORMATER.find(([n]) => n === f)[1], nyA));
   };
 
   const pos = (e) => {
@@ -223,19 +138,6 @@ export default function CropModal({
     }
   };
 
-  // Fri drejning som i Photoshop: traek uden for rammen, og billedet
-  // drejer om sin midte med musen.
-  const startDrej = (e) => {
-    if (e.button !== 0 || !fladeRef.current) return;
-    e.preventDefault();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    const b = fladeRef.current.getBoundingClientRect();
-    const cx = b.left + b.width / 2;
-    const cy = b.top + b.height / 2;
-    trak.current = { art: 'drej', cx, cy, a0: Math.atan2(e.clientY - cy, e.clientX - cx), v0: vinkel };
-    setTraekker(true);
-  };
-
   const flyt = (e) => {
     const t = trak.current;
     if (!t) return;
@@ -244,21 +146,9 @@ export default function CropModal({
       slip();
       return;
     }
-    if (t.art === 'drej') {
-      const a = Math.atan2(e.clientY - t.cy, e.clientX - t.cx);
-      let d = ((a - t.a0) * 180) / Math.PI;
-      if (d > 180) d -= 360;
-      if (d < -180) d += 360;
-      drej(Math.round((t.v0 + d) * 10) / 10);
-      return;
-    }
     const p = pos(e);
     if (t.art === 'flyt') {
-      setRect((r) => {
-        const ny = { ...r, x: klem(p.x - t.dx, 0, 1 - r.w), y: klem(p.y - t.dy, 0, 1 - r.h) };
-        // Indenfor kan rammen ikke flyttes ud over billedets kant.
-        return indenfor && !inde(ny, vinkel, A) ? r : ny;
-      });
+      setRect((r) => ({ ...r, x: klem(p.x - t.dx, 0, 1 - r.w), y: klem(p.y - t.dy, 0, 1 - r.h) }));
       return;
     }
     const mod = p.x >= t.ax ? 1 - t.ax : t.ax; // plads at vokse i x
@@ -274,8 +164,7 @@ export default function CropModal({
     }
     w = Math.max(w, MIN);
     h = Math.max(h, forhold !== null ? (w * A) / forhold : MIN);
-    const ny = { x: p.x >= t.ax ? t.ax : t.ax - w, y: p.y >= t.ay ? t.ay : t.ay - h, w, h };
-    setRect(indenfor ? krymp(ny, vinkel, A, t.ax, t.ay) : ny);
+    setRect({ x: p.x >= t.ax ? t.ax : t.ax - w, y: p.y >= t.ay ? t.ay : t.ay - h, w, h });
   };
 
   const slip = () => { trak.current = null; setTraekker(false); };
@@ -283,7 +172,7 @@ export default function CropModal({
   const gem = async () => {
     setGemmer(true);
     try {
-      const res = await invoke('crop:save', { versionId: row.version_id, rect, ratio: format, vinkel });
+      const res = await invoke('crop:save', { versionId: row.version_id, rect, ratio: format });
       onDone(res.bit8
         ? `Saved ${res.rel}. It is 8 bit: the 16 bit crop needs macOS.`
         : `Saved ${res.rel}`);
@@ -297,22 +186,13 @@ export default function CropModal({
   return (
     <div className={inline ? 'crop-inline' : 'crop-bag'} onClick={inline ? undefined : onClose}>
       <div className="crop-vindue" onClick={(e) => e.stopPropagation()}>
-        <div className="crop-top">
-          {navn}
-          <strong title={row.rel_path}>Crop {fileName(row.rel_path)}</strong>
-          {meta && <span className="detaljer crop-meta">{meta}</span>}
-          {onFinder && <button className="crop-finder" onClick={onFinder}>Show in Finder</button>}
-        </div>
-        {/* Uden for rammen drejes billedet; rammen flyttes, og grebene
-            aendrer stoerrelsen. */}
+        {/* Rammen flyttes, og grebene aendrer stoerrelsen. */}
         <div
           className="crop-scene"
           ref={sceneRef}
-          onPointerDown={startDrej}
           onPointerMove={flyt}
           onPointerUp={slip}
           onPointerCancel={slip}
-          title="Drag outside the frame to turn the picture"
         >
           {/* Grebene ligger i et lag over billedet, saa de kan stikke ud over
               kanten uden at blive skaaret af. */}
@@ -322,16 +202,13 @@ export default function CropModal({
                 src={thumbUrl(row.file_id, row.mtime, 2048, row.rotation)}
                 alt=""
                 draggable={false}
-                style={{
-                  ...(vinkel ? { transform: `rotate(${vinkel}deg)` } : {}),
-                  ...(inline && plads ? { maxWidth: plads.w, maxHeight: plads.h } : {}),
-                }}
+                style={inline && plads ? { maxWidth: plads.w, maxHeight: plads.h } : undefined}
                 onLoad={(e) => {
                   const nyA = e.currentTarget.naturalWidth / e.currentTarget.naturalHeight;
                   const f = naeste(optaget);
                   setA(nyA);
                   setFormat(f);
-                  setRect(stoersteInde(f, nyA));
+                  setRect(stoerste(FORMATER.find(([n]) => n === f)[1], nyA));
                 }}
               />
               {!intetAtBeskaere && (
@@ -344,7 +221,6 @@ export default function CropModal({
                 onPointerDown={(e) => start(e, 'flyt')}
               >
                 {traekker && <Net format={format} bredde={rect.w * felt.w} />}
-                {visKant && <CanvasKant format={format} />}
               </div>
               )}
             </div>
@@ -365,40 +241,13 @@ export default function CropModal({
             )}
           </div>
         </div>
-        {/* Bunden: drejningen til venstre, formaterne og Gem til hoejre,
-            saa musen ikke skal op og ned. */}
+        {/* Bunden: vaerket til venstre, formaterne og Gem til hoejre, saa
+            musen ikke skal op og ned. */}
         <div className="crop-bund">
-          <div className="crop-drej">
-            <label htmlFor="crop-vinkel">Straighten</label>
-            <input
-              id="crop-vinkel"
-              type="range"
-              min="-45"
-              max="45"
-              step="0.1"
-              value={vinkel}
-              onChange={(e) => drej(e.target.value)}
-            />
-            <input
-              className="crop-vinkel-tal"
-              type="number"
-              min="-45"
-              max="45"
-              step="0.1"
-              value={vinkel}
-              onChange={(e) => drej(e.target.value)}
-              aria-label="Angle in degrees"
-            />
-            <span>°</span>
-            {vinkel !== 0 && <button className="lille" onClick={() => drej(0)}>Reset</button>}
-            <label className="crop-indenfor" title={!indenfor && vinkel !== 0 ? 'Blank corners are transparent, ready to fill in Photoshop.' : undefined}>
-              <input type="checkbox" checked={indenfor} onChange={(e) => skiftIndenfor(e.target.checked)} />
-              Keep inside the picture
-            </label>
-            <label className="crop-indenfor crop-vis-kant" title="A dashed line where the front of the smallest canvas in the format ends. Only a guide.">
-              <input type="checkbox" checked={visKant} onChange={(e) => skiftVisKant(e.target.checked)} />
-              Show canvas edge
-            </label>
+          <div className="crop-info">
+            {navn}
+            <strong title={row.rel_path}>{fileName(row.rel_path)}</strong>
+            {meta && <span className="detaljer crop-meta">{meta}</span>}
           </div>
           <span className="crop-formater">
             {FORMATER.map(([f]) => {

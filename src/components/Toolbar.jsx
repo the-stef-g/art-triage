@@ -8,11 +8,10 @@ import { useKanter } from './CanvasKanter';
 // og tasten staar paa knappen, saa genvejene laeres af sig selv.
 //
 // Hver fase har sine egne. Bedoemmelsen i fase 1 har sin egen bjaelke
-// (SortBjaelke); i de andre faser kan et vaerk kun kasseres.
+// (SortBjaelke); i Edit, Crop og Product kan et vaerk kun kasseres.
 const HANDLINGER = {
   2: [{ tast: 'X', navn: 'discard work' }],
   3: [{ tast: 'X', navn: 'discard work' }],
-  4: [{ tast: 'X', navn: 'discard work' }],
   5: [{ tast: 'X', navn: 'discard work' }],
 };
 // Space og Cmd+Z er ikke med. De sidder i fingrene i forvejen, og en
@@ -37,30 +36,6 @@ export default function Toolbar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
 
-  // Chipsene er visninger, ikke afkrydsninger: der vises én ad gangen.
-  // Foer kunne de staa taendt samtidig og skaere hinanden bort, saa man
-  // kunne ende med et tomt grid uden at kunne se hvorfor.
-  //
-  // "Show discarded" er med i raekken. Den er teknisk set en anden slags
-  // spoergsmaal, men den staar mellem de andre og skal opfoere sig som
-  // dem. Den viser nu kun de kasserede, i stedet for at laegge dem oven i
-  // den visning man var i.
-  //
-  // Fasen bestemmer resten: Approved, Edits og Finished er nu faser.
-  const VISNINGER = ['kunKandidater', 'kunKasserede'];
-
-  const visKun = (key) => setFilter((f) => {
-    const aktiv = f[key];
-    const ryddet = Object.fromEntries(VISNINGER.map((k) => [k, false]));
-    // Klik paa den aktive knap slukker den igen, saa man kommer tilbage
-    // til at se det hele.
-    const nyt = { ...f, ...ryddet, [key]: !aktiv };
-    // Kasserede er skjult som standard, saa den visning skal ogsaa slaa
-    // synligheden til, ellers ville den vise ingenting.
-    nyt.visKasserede = nyt.kunKasserede;
-    return nyt;
-  });
-
   // Knapperne kalder de samme handlinger som tasterne, saa der kun er ét
   // sted hvor det staar hvad fx "approve" goer.
   const koerHandling = (tast) => {
@@ -76,6 +51,7 @@ export default function Toolbar({
     }
   };
 
+  const handlinger = canvasAktiv ? [] : HANDLINGER[filter.fase] || [];
   return (
     <header className="toolbar">
       <div className="titel">Stef G Art{version && <span className="app-version">{version}</span>}</div>
@@ -139,16 +115,9 @@ export default function Toolbar({
         </select>
       </div>
       {searchInfo?.error && <span className="soegebesked">{searchInfo.error}</span>}
-      <div className="filtre">
-        {filter.fase === 1 && !canvasAktiv && (
-          <>
-            <button className={filter.kunKandidater ? 'chip aktiv' : 'chip'} onClick={() => visKun('kunKandidater')} title="Show candidates only">Candidates</button>
-            <button className={filter.kunKasserede ? 'chip aktiv' : 'chip'} onClick={() => visKun('kunKasserede')} title="Show discarded only">Discarded</button>
-          </>
-        )}
-      </div>
+      {handlinger.length > 0 && (
       <div className="handlinger">
-        {(canvasAktiv ? [] : HANDLINGER[filter.fase] || []).map((h) => (
+        {handlinger.map((h) => (
           <button
             key={h.tast}
             className="handling"
@@ -161,6 +130,7 @@ export default function Toolbar({
           </button>
         ))}
       </div>
+      )}
     </header>
   );
 }

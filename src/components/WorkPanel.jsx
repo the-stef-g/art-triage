@@ -465,7 +465,6 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
           <button className="link" onClick={() => aabnCanvas({ imageId: row.image_id, format: kantMangler[0] })}>Open in Canvas</button>
         </p>
       )}
-      <CanvasFil imageId={row.image_id} onError={onError} />
       {work.wooProductId && (
         <p className={work.shopAendret ? 'shop-status aendret' : 'shop-status'}>
           {work.shopAendret
@@ -553,7 +552,8 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
           </div>
         </>
       )}
-
+      {/* Sidst: den bruges foerst, naar en ordre kommer. */}
+      <CanvasFil imageId={row.image_id} onError={onError} />
     </div>
   );
   return (

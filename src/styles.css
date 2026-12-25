@@ -87,7 +87,7 @@ button:focus, button:focus-visible, [tabindex]:focus, [tabindex]:focus-visible {
 .soegefelt select { flex: none; }
 .soegefelt input { flex: 1; }
 .soegebesked { color: var(--faerdig); font-size: 12px; }
-.filtre { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.filtre { display: flex; gap: 6px; align-items: center; margin-left: 14px; }
 .vaerktoejer { display: flex; gap: 6px; margin-left: auto; }
 
 /* Handlinger paa det markerede. Tasten staar paa knappen, saa genvejene
@@ -642,12 +642,6 @@ button.stor {
   max-width: 94vw;
   max-height: 94vh;
 }
-.crop-top { display: flex; align-items: baseline; gap: 16px; }
-.crop-top .crop-meta { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.crop-top .crop-finder { margin-left: auto; align-self: center; flex: none; }
-.crop-top .vaerk-navn { display: flex; align-items: baseline; gap: 6px; margin: 0; flex: none; }
-.crop-top .vaerk-navn input { width: 16em; }
-.crop-top strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
 .crop-formater { display: flex; gap: 8px; }
 /* Et format der er beskaaret: fluebenet paa knappen og et minus i hjoernet,
    der fjerner beskaeringen. Er den lavet af en aeldre master, er den roed:
@@ -717,25 +711,6 @@ button.stor {
    saa den ses paa lyse og moerke billeder, og en let moerk tone over det
    der havner paa siderne. Tonen holdes inde i rammen af overflow. */
 .crop-ramme { overflow: hidden; }
-.crop-canvas-kant {
-  position: absolute;
-  border: 1px dashed rgba(255, 255, 255, 0.95);
-  outline: 1px solid rgba(0, 0, 0, 0.6);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 0 9999px rgba(0, 0, 0, 0.22);
-  pointer-events: none;
-}
-.crop-canvas-kant span {
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.72);
-  color: #fff;
-  font-size: 11px;
-  line-height: 1.3;
-  white-space: nowrap;
-}
 .crop-greb-lag { position: absolute; inset: 0; pointer-events: none; }
 .crop-greb-ramme { position: absolute; outline: 1.5px solid #808080; }
 /* Firkantede greb med midten paa hjoernet, ogsaa naar de stikker ud over
@@ -754,13 +729,14 @@ button.stor {
 .crop-greb.ne { left: 100%; top: 0; cursor: nesw-resize; }
 .crop-greb.sw { left: 0; top: 100%; cursor: nesw-resize; }
 .crop-greb.se { left: 100%; top: 100%; cursor: nwse-resize; }
-.crop-drej { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
-.crop-drej input[type='range'] { width: 220px; accent-color: var(--accent); padding: 0; }
-.crop-vinkel-tal { width: 64px; }
-.crop-indenfor { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
-.crop-bund { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 16px; padding-top: 6px; }
+/* Ét linje: er der trangt, forkortes filnavnet foerst. */
+.crop-bund { display: flex; align-items: center; justify-content: flex-end; gap: 16px; padding-top: 6px; min-height: 36px; }
 .crop-bund button { white-space: nowrap; flex: none; }
-.crop-bund .crop-drej { margin-right: auto; }
+.crop-info { display: flex; align-items: baseline; gap: 12px; flex: 1; min-width: 0; font-size: 12px; }
+.crop-info .vaerk-navn { display: flex; align-items: baseline; gap: 6px; margin: 0; flex: none; }
+.crop-info .vaerk-navn input { width: 16em; }
+.crop-info strong { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crop-info .crop-meta { flex: 0 1 auto; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Fase 4: listen over beskaeringerne, én linje hver. */
 .print-liste { flex: 1; min-width: 0; height: 100%; overflow-y: auto; padding: 12px 20px 20px; }
@@ -894,7 +870,7 @@ button.fare { background: var(--kasseret); border-color: var(--kasseret); color:
 .crop-visning-scene { display: flex; align-items: center; justify-content: center; cursor: default; }
 .crop-visning-scene img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
 .crop-visning-advarsel { color: var(--kasseret); font-size: 13px; margin: 6px 0 0; }
-.crop-visning-hjaelp { margin: 6px 0 0; }
+.crop-visning-hjaelp { white-space: nowrap; }
 .badge.beskaering.foraeldet { background: var(--kasseret); color: #fff; }
 .crop-strip .crop-film { width: 128px; }
 
@@ -1171,19 +1147,19 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 @media (max-width: 1200px) {
   .kant-vis.stor.vis-begge { grid-template-columns: minmax(0, 1fr); }
 }
-/* 4 Print: kun en linje med et link til fanen. */
-.kant-linje {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px;
-  border: 1px solid var(--kant); border-radius: var(--radius); padding: 8px 14px; margin: 0 0 12px;
-  background: var(--bg-panel);
-}
-.kant-linje button.link, .kant-panel button.link, .canvas-fil button.link, .kant-advarsel button.link {
+.kant-panel button.link, .canvas-fil button.link, .kant-advarsel button.link {
   background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font-size: 12px; text-decoration: underline;
 }
 .kant-filtre button.aktiv, .kant-visning button.aktiv { background: var(--accent); border-color: var(--accent); color: #fff; }
 /* Print: et vaerk med sine beskaeringer og canvas-kanter. */
 .print-vaerk { padding: 6px 0 10px; border-bottom: 1px solid var(--kant); }
-.print-vaerk-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 10px 4px; font-size: 12px; color: var(--tekst-svag); }
+.print-fold { display: flex; justify-content: flex-end; gap: 6px; padding: 0 0 6px; }
+.print-vaerk.lukket { padding: 0; }
+.print-vaerk-top { width: 100%; border: none; border-radius: 0; background: none; text-align: left; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 10px 4px; font-size: 12px; color: var(--tekst-svag); }
+.print-vaerk-top:hover { background: var(--bg-hover); }
+.print-vaerk.lukket .print-vaerk-top { align-items: center; padding: 6px 10px; }
+.print-vaerk-top img { width: 36px; height: 28px; object-fit: contain; }
+.fold-pil { width: 1em; }
 .print-vaerk-top strong { font-size: 14px; color: var(--tekst); }
 .print-vaerk-top .ok { color: var(--godkendt); }
 .print-vaerk-top .ikke-klar { color: var(--kandidat); }
@@ -1211,8 +1187,8 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 
 /* Print: en roterende ring efter filnavnet, mens appen laver printfilen
    eller canvas-masteren (eller venter paa, at Gigapixel er faerdig). */
-.print-linje .arbejder {
+.print-liste .arbejder {
   display: inline-block; vertical-align: -2px; width: 12px; height: 12px; margin-left: 6px; box-sizing: border-box;
   border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: drej 0.8s linear infinite;
 }
-@media (prefers-reduced-motion: reduce) { .print-linje .arbejder { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .print-liste .arbejder { animation: none; } }

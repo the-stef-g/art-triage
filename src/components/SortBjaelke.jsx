@@ -14,7 +14,31 @@ const KNAPPER = [
   { tast: 'X', rating: 'kasseret', goer: 'Discard', er: 'Discarded' },
 ];
 
-export default function SortBjaelke({ row, selectedCount, act, onError }) {
+export default function SortBjaelke({ row, selectedCount, act, onError, filter, setFilter }) {
+  // Chipsene er visninger, ikke afkrydsninger: der vises én ad gangen.
+  // Foer kunne de staa taendt samtidig og skaere hinanden bort, saa man
+  // kunne ende med et tomt grid uden at kunne se hvorfor.
+  //
+  // "Show discarded" er med i raekken. Den er teknisk set en anden slags
+  // spoergsmaal, men den staar mellem de andre og skal opfoere sig som
+  // dem. Den viser nu kun de kasserede, i stedet for at laegge dem oven i
+  // den visning man var i.
+  //
+  // Fasen bestemmer resten: Approved, Edits og Finished er nu faser.
+  const VISNINGER = ['kunKandidater', 'kunKasserede'];
+
+  const visKun = (key) => setFilter((f) => {
+    const aktiv = f[key];
+    const ryddet = Object.fromEntries(VISNINGER.map((k) => [k, false]));
+    // Klik paa den aktive knap slukker den igen, saa man kommer tilbage
+    // til at se det hele.
+    const nyt = { ...f, ...ryddet, [key]: !aktiv };
+    // Kasserede er skjult som standard, saa den visning skal ogsaa slaa
+    // synligheden til, ellers ville den vise ingenting.
+    nyt.visKasserede = nyt.kunKasserede;
+    return nyt;
+  });
+
   const harValg = Boolean(row);
   const iArbejde = row?.rel_path?.startsWith('Approved/');
   const finder = () => {
@@ -55,6 +79,10 @@ export default function SortBjaelke({ row, selectedCount, act, onError }) {
         {row?.rotation ? (
           <button className="handling uden-tast" onClick={() => act.rotate(0)} title="Remove the rotation saved on this image and go back to the automatic one">Reset rotation</button>
         ) : null}
+        <span className="filtre">
+          <button className={filter.kunKandidater ? 'chip aktiv' : 'chip'} onClick={() => visKun('kunKandidater')} title="Show candidates only">Candidates</button>
+          <button className={filter.kunKasserede ? 'chip aktiv' : 'chip'} onClick={() => visKun('kunKasserede')} title="Show discarded only">Discarded</button>
+        </span>
       </div>
       <div className="sort-info">
         {!row ? null : selectedCount > 1 ? (

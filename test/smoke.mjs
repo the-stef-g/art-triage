@@ -353,6 +353,17 @@ try {
     if (filnavn !== navn) throw new Error(`Sort-bjaelken viser ${filnavn}, ikke det aktive ${navn}`);
     if (!/Last edit/.test(await page.locator('.sort-bjaelke .sort-info').innerText())) throw new Error('Sort-bjaelken viser ikke Last edit');
     await page.waitForSelector('.sort-bjaelke .vaerk-navn input', { timeout: 10000 });
+    // Candidates og Discarded staar sidst blandt knapperne, ikke i topbjaelken.
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(projectRoot, 'smoke-sort-1280.png') });
+    const chips = await page.evaluate(() => {
+      const bj = document.querySelector('.sort-bjaelke');
+      const alle = [...bj.querySelectorAll('.sort-knapper button')].map((b) => b.textContent.trim());
+      return { sidst: alle.slice(-2).join(), top: document.querySelectorAll('.toolbar .chip').length, over: bj.scrollWidth - bj.clientWidth, h: bj.clientHeight, b: window.innerWidth, toolbar: document.querySelector('.toolbar').clientHeight };
+    });
+    if (chips.sidst !== 'Candidates,Discarded' || chips.top || chips.over > 1 || chips.h > 50) throw new Error(`Chips i Sort: ${JSON.stringify(chips)}`);
+    await page.setViewportSize({ width: 1440, height: 893 });
   }
 
   // Knapperne i Sort-bjaelken goer det samme som tasterne. Knappen
