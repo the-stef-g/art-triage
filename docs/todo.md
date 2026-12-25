@@ -4,7 +4,15 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+### Print: Enlarge in Gigapixel øverst for canvas-kanter
+
+Stef skal scrolle ned i højre kolonne for at nå *Enlarge in Gigapixel*, når linjen er en canvas-kant.
+
+**Diagnose.** `CanvasKantPanel` viser status, det flade billede, 3D-lærredet (op til 420 px højt), *Reject* og *Open folder*, før knappen kommer. Ved en almindelig beskæring står den lige under navnet og *Enlargement*.
+
+**Løsning.** Kun i Print (`gigaKnap`): lige under overskriften *Canvas edges* kommer linjen om forstørrelsen (*Edges not enlarged …*, *enlarged …* eller den røde for stor) og så den blå knap *Enlarge in Gigapixel*. Derefter status, billederne, *Reject*, *Open folder* og eksporten som nu. Knappen og linjen flyttes, de står ikke to steder. Panelet i fanen Canvas, Product og Shop er uændret.
+
+**Test.** smoke:crop: vælg en canvas-kant i Print; der er præcis én knap, den står over billederne og er synlig uden at scrolle i et vindue på 1280 × 720, og den sender stadig kanten til Gigapixel.
 
 ## Venter på en afklaring
 
