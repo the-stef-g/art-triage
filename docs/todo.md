@@ -21,6 +21,25 @@ Stef gav et værk et nyt navn i Product. Bagefter stod dets kanter til at skulle
 - Unit, reparation: et ramt værk får sine kanter tilbage som godkendt; uden canvas-master som *Needs review*; et andet billede og to ens billeder røres ikke.
 - smoke:crop: et værk med godkendte kanter får nyt navn i appen, og Canvas viser det stadig som *Approved* uden noget i *Ready for AI*.
 
+### Kasserede beskæringer: filerne slettes i stedet for at blive gemt
+
+Stef så ved sidste kørsel med Firefly, at nogle kasserede beskæringer stadig lå der, selvom der ikke blev lavet kanter på dem. De skal slettes, for de fylder bare på harddisken.
+
+**Diagnose.** Når en beskæring fjernes i Crop, går beskæringen, dens forstørrelse, printfil og canvas-master allerede i papirkurven (`crop:delete`). Dens filer i *Canvas edges* gør ikke: `ryd()` flytter input, udvidet fil og canvas-giga til `rejected/` i værkets mappe, hvor de bliver liggende for altid. Afviste og forældede kanter havner samme sted (`afvis()`, `forbered()`). Desuden:
+- `ryd()` genkender kun canvas-giga som `.png`, så Gigapixels `.tif` og `.jpg` bliver liggende.
+- Kasseres et helt værk (`work:discard`), bliver dets mappe i *Canvas edges* liggende.
+
+**Løsning.**
+- Filerne går i papirkurven, som alt andet appen sletter, i stedet for i `rejected/`. Pladsen er fri, når papirkurven tømmes. Det gælder en fjernet beskæring, et format der er slået fra, *Reject*, og kanter der er forældede efter en ny beskæring. Alle filtyper fra Gigapixel er med.
+- Kasseres et værk, går dets mappe i *Canvas edges* også i papirkurven.
+- De `rejected/`-mapper der allerede ligger i *Canvas edges*, går i papirkurven én gang, og loggen siger hvor mange filer og hvor meget de fyldte. Det sker først, når reparationen af omdøbte værker er kørt.
+- **Kun det der er kasseret.** Er værket ikke længere et fotografi, eller mangler beskæringens fil bare lige nu, slettes intet; opgaven tages kun ud af `job.json`. En mappe appen ikke kender, røres ikke. Slår man kun et format fra, bliver selve beskæringen i *Masters*, så den kan slås til igen.
+- Kan en fil ikke komme i papirkurven, bliver den liggende, og loggen siger det. Teksterne om `rejected/` i appen og README rettes.
+
+**Test.**
+- Unit: fjernet beskæring, format slået fra, Reject og ny beskæring sender de rigtige filer (også `.tif`) i papirkurven, og de andre formater er urørte; ændret kategori og en manglende fil sletter intet; kasseret værk tager mappen med; oprydningen af gamle `rejected/` sker kun én gang og efter reparationen; en fejl i papirkurven lader filen ligge.
+- smoke:crop: fjern en beskæring med kanter; dens filer er væk fra *Canvas edges*, og der er ingen `rejected/`.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
