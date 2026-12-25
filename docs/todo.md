@@ -55,6 +55,23 @@ Stef vil ikke have en hel bjælke til de to knapper. De skal ned i den anden bj�
 
 **Test.** smoke: knapperne står i `.sort-bjaelke` efter *Show in Finder* og ikke i topbjælken; topbjælken er ikke højere i Sort end i de andre faser, og Sort-bjælken er på én linje ved 1280 px; begge visninger kan slås til og fra, også når listen er tom.
 
+### Crop: uden Straighten og Show canvas edge, titlen ned i bunden
+
+Stef bruger hverken *Straighten* (Luminar er bedre til det) eller *Show canvas edge* (som heller ikke virker hos Stef). Pladsen skal bruges til titlen m.m., og *Show in Finder* skal væk.
+
+**Diagnose.** Crop har to linjer om billedet: `.crop-top` med titelfelt, *Crop <filnavn>*, filstørrelse og *Last edit* og *Show in Finder*, og `.crop-bund` med drejningen til venstre og formaterne og *Save crop* til højre. Fejlen i *Show canvas edge* undersøges ikke, da funktionen fjernes.
+
+**Løsning.**
+- Fjernes: skyderen, gradfeltet, *Reset*, *Keep inside the picture*, *Show canvas edge*, og også drejningen ved at trække uden for rammen. Uden gradfeltet kunne man ellers komme til at dreje billedet uden at kunne se det eller rette det. Et tryk uden for rammen gør ingenting.
+- Rammen holdes altid inde i billedet. Drejningen fjernes også i `crop:save` og `crop.mjs`. Beskæringer der er lavet med drejning, er færdige filer og påvirkes ikke.
+- Titelfeltet, filnavnet, størrelsen og *Last edit* flyttes ned til venstre i bunden. Formaterne og *Save crop* bliver til højre. Toplinjen fjernes, og billedet får højden.
+- *Show in Finder* fjernes i Crop, både for masteren og for en valgt beskæring. En valgt beskæring har titlen samme sted i bunden, så intet hopper, når man skifter i filmstriben.
+- Er der trangt, forkortes filnavnet først; bunden bliver på én linje ved 1280 px.
+
+**Test.**
+- Unit (`crop`): beskæring uden drejning giver de samme filer som før; testene af drejningen fjernes.
+- smoke:crop: ingen af de fjernede knapper findes; et træk uden for rammen ændrer ikke billedet; titlen står i bunden og kan rettes, både for masteren og en beskæring; bunden er på én linje ved 1280 px; billedet er højere end før.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
