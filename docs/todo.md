@@ -45,6 +45,16 @@ Stef vil have *Canvas file* nederst i højre kolonne, så knapperne kommer op.
 
 **Test.** smoke:crop: i Product og Shop står *Canvas file* under *Send to shop*/*Update shop* og *Show in Finder* som det sidste i kolonnen, og eksporten virker stadig.
 
+### Sort: Candidates og Discarded ned i bjælken med de andre knapper
+
+Stef vil ikke have en hel bjælke til de to knapper. De skal ned i den anden bjælke efter de andre knapper og beholde deres udseende.
+
+**Diagnose.** *Candidates* og *Discarded* ligger som `.chip` i `Toolbar.jsx`. De kan ikke være ved siden af fanerne og søgefeltet og falder ned på en linje for sig (`flex-wrap`), lige over `SortBjaelke`.
+
+**Løsning.** De flyttes til `SortBjaelke`, sidst blandt knapperne til venstre: efter *Show in Finder* (og *Delete this edit* og *Reset rotation*, når de vises), med lidt ekstra luft foran, så de ikke ligner en bedømmelse. Samme runde form, farver, tekster og funktion (`visKun`). De virker, også når intet billede er valgt, så man kan slå visningen fra igen, når listen er tom. Bliver der trangt, forkortes filnavnet i midten først, så bjælken bliver på én linje. De findes kun i Sort, som i dag.
+
+**Test.** smoke: knapperne står i `.sort-bjaelke` efter *Show in Finder* og ikke i topbjælken; topbjælken er ikke højere i Sort end i de andre faser, og Sort-bjælken er på én linje ved 1280 px; begge visninger kan slås til og fra, også når listen er tom.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
