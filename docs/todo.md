@@ -89,6 +89,20 @@ Stef vil have *Ready for AI* vist af sig selv, når der er noget i den, og at li
 - Unit (`kantNav`): valget ved åbning; nye til godkendelse; den sidste godkendt med og uden noget i *Ready for AI*; eget valg bliver stående; ens data to gange skifter intet.
 - smoke:crop: med noget i *Ready for AI* åbner fanen på den liste; en udvidet fil lægges i mappen, og listen skifter selv til *Needs review*; efter den sidste afvisning vises *Ready for AI*; klik på *Needs review* med 0 viser stadig intet værk.
 
+### Print: ryd op i højre kolonne og over listen
+
+Stef vil have sektionen *Print file* ned i bunden, *Title* væk fra højre kolonne og bjælken *Canvas edges* væk fra listen.
+
+**Diagnose.** Højre kolonne i Print (`Inspector.jsx`, fase 4) har titelfeltet (`VaerkNavn`), *Enlargement*, *Print file*, *Canvas edges*, *Ready for Product* og *Show in Finder*. Over listen står `KantLinje` med *Canvas edges: all done · Open Canvas*, som fanen Canvas og dens boble allerede viser.
+
+**Løsning.**
+- Titelfeltet fjernes i Print. Navnet står i listen, og det kan stadig ændres i Sort, Edit, Crop og Product.
+- Rækkefølgen i kolonnen: *Enlargement* med *Enlarge in Gigapixel* øverst, *Canvas edges*, *Not in Product yet*/*Ready for Product*, *Show in Finder* og til sidst *Print file* med forklaringen og knapperne.
+- Bjælken over listen fjernes helt, også når der mangler noget. Boblen på fanen Canvas viser, hvor mange der skal godkendes, og værkets overskrift viser stadig *canvas edges not ready* og *Is it a photograph?*. Linjen om for store forstørrelser bliver, og bliver øverst.
+- For en canvas-kant er kolonnen uændret ud over knappen øverst.
+
+**Test.** smoke:crop: ingen `.kant-linje` og intet titelfelt i Print; *Print file* er den sidste sektion, og *Enlarge in Gigapixel* den første knap; *Make print file again* virker stadig. De steder testen brugte bjælken til at åbne Canvas, bruger den fanen.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
