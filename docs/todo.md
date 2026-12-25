@@ -103,6 +103,16 @@ Stef vil have sektionen *Print file* ned i bunden, *Title* væk fra højre kolon
 
 **Test.** smoke:crop: ingen `.kant-linje` og intet titelfelt i Print; *Print file* er den sidste sektion, og *Enlarge in Gigapixel* den første knap; *Make print file again* virker stadig. De steder testen brugte bjælken til at åbne Canvas, bruger den fanen.
 
+### Print: uden discard work
+
+Stef har ikke brug for knappen *X discard work* i Print.
+
+**Diagnose.** Knappen kommer fra `HANDLINGER[4]` i `Toolbar.jsx`. Tasten X gør det samme i fase 2 til 5 (`App.jsx`).
+
+**Løsning.** Knappen fjernes i Print, og tasten X gør ikke længere noget der, så der ikke er en skjult genvej til at kassere et værk. Knap og tast er uændrede i Edit, Crop og Product. Topbjælken må ikke have en tom række, når knappen er væk.
+
+**Test.** smoke:crop: ingen *discard work* i Print, og X åbner ingen dialog, hverken på en beskæring eller en canvas-kant; i Crop er knappen der stadig.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
