@@ -72,6 +72,23 @@ Stef bruger hverken *Straighten* (Luminar er bedre til det) eller *Show canvas e
 - Unit (`crop`): beskæring uden drejning giver de samme filer som før; testene af drejningen fjernes.
 - smoke:crop: ingen af de fjernede knapper findes; et træk uden for rammen ændrer ikke billedet; titlen står i bunden og kan rettes, både for masteren og en beskæring; bunden er på én linje ved 1280 px; billedet er højere end før.
 
+### Canvas: listen skifter selv mellem Ready for AI og Needs review
+
+Stef vil have *Ready for AI* vist af sig selv, når der er noget i den, og at listen skifter til *Needs review*, når der kommer nye.
+
+**Diagnose.** `CanvasFane` vælger kun filter én gang, når fanen åbnes: *Needs review*, hvis der er nogen, ellers *All*. Derefter skifter det kun ved klik.
+
+**Løsning.** Reglen lægges i en ren funktion i `src/kantNav.js`:
+- Når fanen åbnes: *Needs review*, hvis der er noget til godkendelse; ellers *Ready for AI*, hvis der er noget; ellers *All*.
+- Kommer der en ny beskæring til godkendelse, mens fanen er åben, skiftes til *Needs review*, uanset hvilken liste der vises. Den første nye vælges. Er man allerede i *Needs review*, vokser listen bare, og den valgte bliver stående.
+- Er den sidste i *Needs review* godkendt eller afvist, og er der noget i *Ready for AI*, skiftes dertil. Er der ikke, bliver *All canvas edges reviewed* stående.
+- Står man i *All*, som appen selv har valgt, og kommer der noget i *Ready for AI*, skiftes dertil.
+- Et filter man selv klikker på, bliver stående, til der kommer nye til godkendelse. *Open in Canvas* viser stadig den beskæring, man kom fra.
+
+**Test.**
+- Unit (`kantNav`): valget ved åbning; nye til godkendelse; den sidste godkendt med og uden noget i *Ready for AI*; eget valg bliver stående; ens data to gange skifter intet.
+- smoke:crop: med noget i *Ready for AI* åbner fanen på den liste; en udvidet fil lægges i mappen, og listen skifter selv til *Needs review*; efter den sidste afvisning vises *Ready for AI*; klik på *Needs review* med 0 viser stadig intet værk.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
