@@ -1,7 +1,7 @@
 // Canvas-kanter (Stefs spec 1.0): kantbredden, statusserne, tjekket af den
 // udvidede fil, canvas-masteren og eksporten.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, utimesSync, renameSync, copyFileSync, statSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, readFileSync, utimesSync, renameSync, copyFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import sharp from 'sharp';
@@ -21,6 +21,9 @@ let catalog;
 let works;
 let kanter;
 let mappe;
+let papirkurv;
+const iKurven = () => papirkurv.map((f) => f.split(/[\\/]/).pop()).sort();
+const slet = async (sti) => { papirkurv.push(sti); rmSync(sti, { recursive: true }); };
 
 const alle = () => catalog.listVersions({ visKasserede: true });
 const raekke = (rel) => alle().find((r) => r.rel_path === rel);
@@ -69,7 +72,8 @@ beforeEach(async () => {
   catalog.setRating([raekke('Import/Wet Red.cr2').version_id], 'godkendt');
   await p3Tiff(join(root, 'Approved', 'Wet Red', 'Masters', 'Wet Red 3-2.tif'), 300, 200);
   catalog.sync();
-  kanter = new CanvasKanter({ catalog, works, indstillinger: { mappe } });
+  papirkurv = [];
+  kanter = new CanvasKanter({ catalog, works, indstillinger: { mappe }, papirkurv: slet });
   // Kun fotografier faar kanter.
   works.save(kanter.oversigt().liste[0].imageId, { category: 'Photography' });
 });
@@ -207,7 +211,7 @@ describe('fra input til canvas-master', () => {
 });
 
 describe('en beskaering der er vaek', () => {
-  it('sendes ikke til Firefly: input til rejected/, job.json uden den, og den kommer igen forfra', async () => {
+  it('sendes ikke til Firefly: filerne i papirkurven, job.json uden den, og den kommer igen forfra', async () => {
     await p3Tiff(join(root, 'Approved', 'Wet Red', 'Masters', 'Wet Red 2-3.tif'), 200, 300);
     catalog.sync();
     expect(await kanter.forbered()).toBe(2);
@@ -215,15 +219,15 @@ describe('en beskaering der er vaek', () => {
     expect(kanter.laesJob('Wet Red').crops.map((c) => c.format).sort()).toEqual(['2:3', '3:2']);
     const imageId = kanter.oversigt().liste[0].imageId;
     // Intet at rydde, saa laenge begge er med.
-    expect(kanter.ryd()).toEqual([]);
+    expect(await kanter.ryd()).toEqual([]);
 
     works.saetFormatFra(imageId, '2:3', true);
-    expect(kanter.ryd()).toEqual([{ titel: 'Wet Red', format: '2:3' }]);
+    expect(await kanter.ryd()).toEqual([{ titel: 'Wet Red', format: '2:3' }]);
     expect(existsSync(join(vm, 'Wet Red 2x3 input.jpg'))).toBe(false);
-    expect(readdirSync(join(vm, 'rejected')).some((n) => n.startsWith('Wet Red 2x3 input'))).toBe(true);
+    expect(iKurven()).toEqual(['Wet Red 2x3 input.jpg']);
     expect(kanter.laesJob('Wet Red').crops.map((c) => c.format)).toEqual(['3:2']);
     expect(kanter.oversigt().liste.map((x) => x.format)).toEqual(['3:2']);
-    expect(kanter.ryd()).toEqual([]);
+    expect(await kanter.ryd()).toEqual([]);
 
     // Slaaet til igen: nyt input, Ready for AI.
     works.saetFormatFra(imageId, '2:3', false);
@@ -231,11 +235,15 @@ describe('en beskaering der er vaek', () => {
     expect(kanter.oversigt().liste.find((x) => x.format === '2:3').status).toBe('ready');
     expect(kanter.laesJob('Wet Red').crops.map((c) => c.format).sort()).toEqual(['2:3', '3:2']);
 
-    // Ikke laengere et fotografi: alt ryddes, og job.json er vaek.
+    // Ikke laengere et fotografi: intet slettes, men job.json er vaek.
     works.save(imageId, { category: 'Graphic Design' });
-    expect(kanter.ryd().map((x) => x.format).sort()).toEqual(['2:3', '3:2']);
-    expect(existsSync(join(vm, 'job.json'))).toBe(false);
-    expect(readdirSync(vm)).toEqual(['rejected']);
+    papirkurv = [];
+    expect(await kanter.ryd()).toEqual([]);
+    expect(papirkurv).toEqual([]);
+    expect(readdirSync(vm).sort()).toEqual(['Wet Red 2x3 input.jpg', 'Wet Red 3x2 input.jpg']);
+    works.save(imageId, { category: 'Photography' });
+    expect(await kanter.forbered()).toBe(0);
+    expect(kanter.laesJob('Wet Red').crops).toHaveLength(2);
   });
 
   it('en mappe appen ikke kender, roeres ikke', async () => {
@@ -244,9 +252,208 @@ describe('en beskaering der er vaek', () => {
     mkdirSync(fremmed, { recursive: true });
     writeFileSync(join(fremmed, 'Gammelt navn 3x2 input.jpg'), 'x');
     writeFileSync(join(fremmed, 'job.json'), '{}');
-    expect(kanter.ryd()).toEqual([]);
+    expect(await kanter.ryd()).toEqual([]);
     expect(readdirSync(fremmed).sort()).toEqual(['Gammelt navn 3x2 input.jpg', 'job.json']);
   });
+});
+
+describe('kasserede beskaeringer og papirkurven', () => {
+  const to = async () => {
+    await p3Tiff(join(root, 'Approved', 'Wet Red', 'Masters', 'Wet Red 2-3.tif'), 200, 300);
+    catalog.sync();
+    await kanter.forbered();
+    const st = kanter.oversigt().liste.find((x) => x.format === '2:3');
+    await udvid(st);
+    writeFileSync(join(mappe, 'Wet Red', 'Wet Red 2x3 canvas-giga-gigapixel-4x.tif'), 'giga');
+    return st;
+  };
+
+  it('fjernet i Crop: alle dens filer (ogsaa .tif) i papirkurven, de andre bliver', async () => {
+    const st = await to();
+    expect(kanter.filer(st.imageId, '2:3')).toHaveLength(3);
+    rmSync(join(root, 'Approved', 'Wet Red', 'Masters', 'Wet Red 2-3.tif'));
+    kanter.kasser(st.imageId, '2:3');
+    catalog.sync();
+    expect(await kanter.ryd()).toEqual([{ titel: 'Wet Red', format: '2:3' }]);
+    expect(iKurven()).toEqual(['Wet Red 2x3 canvas-giga-gigapixel-4x.tif', 'Wet Red 2x3 expanded.png', 'Wet Red 2x3 input.jpg']);
+    expect(readdirSync(join(mappe, 'Wet Red')).sort()).toEqual(['Wet Red 3x2 input.jpg', 'job.json']);
+  });
+
+  it('en fil der bare mangler, sletter intet, og den kommer igen med sin status', async () => {
+    const st = await to();
+    await kanter.tjek();
+    const crop = join(root, 'Approved', 'Wet Red', 'Masters', 'Wet Red 2-3.tif');
+    renameSync(crop, join(root, 'vaek.tif'));
+    catalog.sync();
+    expect(await kanter.ryd()).toEqual([]);
+    expect(papirkurv).toEqual([]);
+    expect(kanter.laesJob('Wet Red').crops.map((c) => c.format)).toEqual(['3:2']);
+    renameSync(join(root, 'vaek.tif'), crop);
+    catalog.sync();
+    expect(await kanter.forbered()).toBe(0);
+    expect(kanter.vaerk(st.imageId).find((x) => x.format === '2:3').status).toBe('review');
+  });
+
+  it('kan filerne ikke komme i papirkurven, bliver de liggende, og Reject siger det', async () => {
+    const st = await to();
+    await kanter.tjek();
+    kanter.papirkurv = async () => { throw new Error('nej'); };
+    await expect(kanter.afvis(st.imageId, '2:3')).rejects.toThrow(/nothing was rejected/);
+    expect(kanter.vaerk(st.imageId).find((x) => x.format === '2:3').status).toBe('review');
+    works.saetFormatFra(st.imageId, '2:3', true);
+    expect(await kanter.ryd()).toEqual([]);
+    kanter.papirkurv = slet;
+    expect(await kanter.ryd()).toHaveLength(1);
+  });
+
+  it('kasseret vaerk: egen mappe; og gamle rejected/ ryddes', async () => {
+    const st = await to();
+    mkdirSync(join(mappe, 'Wet Red', 'rejected'));
+    writeFileSync(join(mappe, 'Wet Red', 'rejected', 'x.png'), '12345');
+    kanter.foelgTitler();
+    expect(await kanter.rydRejected()).toEqual({ filer: 1, bytes: 5, ok: true });
+    expect(existsSync(join(mappe, 'Wet Red', 'rejected'))).toBe(false);
+    const egen = kanter.egenMappeFor(st.imageId);
+    expect(egen).toBe(join(mappe, 'Wet Red'));
+    expect(await kanter.sletVaerk(st.imageId, egen)).toBe(true);
+    expect(existsSync(egen)).toBe(false);
+  });
+});
+
+describe('et vaerk der faar et nyt navn', () => {
+  const gammel = (fil) => { const t = new Date(Date.now() - 60_000); utimesSync(fil, t, t); };
+  // Godkendt og forstoerret i Gigapixel.
+  const godkendt = async () => {
+    await kanter.forbered();
+    const st = kanter.oversigt().liste[0];
+    await udvid(st);
+    await kanter.tjek();
+    await kanter.godkend(st.imageId, '3:2');
+    const giga = join(mappe, 'Wet Red', 'Wet Red 3x2 canvas-giga-gigapixel.png');
+    const m = await sharp(join(mappe, 'Wet Red', 'Wet Red 3x2 expanded.png')).metadata();
+    await sharp(join(mappe, 'Wet Red', 'Wet Red 3x2 expanded.png')).resize(Math.round(m.width * 1.2)).png().toFile(giga);
+    gammel(giga);
+    kanter._kantStatus = () => 'ok';
+    expect((await kanter.opdaterMastre()).lavet).toHaveLength(1);
+    return st.imageId;
+  };
+  const omdoeb = (id, titel) => { catalog.omdoeb(id, titel); works.save(id, { title: titel }); catalog.sync(); };
+  const FILER = (t) => [`${t} 3x2 canvas-giga-gigapixel.png`, `${t} 3x2 expanded.png`, `${t} 3x2 input.jpg`, 'job.json'];
+  const uroert = async (navn) => {
+    expect(await kanter.forbered()).toBe(0);
+    expect((await kanter.opdaterMastre()).lavet).toEqual([]);
+    const st = kanter.oversigt().liste[0];
+    expect(st.status).toBe('approved');
+    expect(st.gigapixel.forstoerret).toBe(true);
+    expect(st.canvasMaster).toBeTruthy();
+    expect(readdirSync(join(mappe, navn)).sort()).toEqual(FILER(navn).sort());
+    expect(kanter.laesJob(navn).title).toBe(navn);
+    expect(papirkurv).toEqual([]);
+  };
+
+  it('tager kanterne med, godkendt og forstoerret, og tilbage igen', async () => {
+    const id = await godkendt();
+    omdoeb(id, 'Dry Blue');
+    // Ogsaa foer filerne er flyttet, er de fundet.
+    expect(kanter.oversigt().liste[0].status).toBe('approved');
+    expect(kanter.foelgTitler()).toEqual([{ fra: 'Wet Red', til: 'Dry Blue' }]);
+    await uroert('Dry Blue');
+    expect(existsSync(join(mappe, 'Wet Red'))).toBe(false);
+    expect(kanter.foelgTitler()).toEqual([]);
+    omdoeb(id, 'Wet Red');
+    kanter.foelgTitler();
+    await uroert('Wet Red');
+    // Kun titlen, uden filerne i Approved.
+    works.save(id, { title: 'Kun titel' });
+    kanter.foelgTitler();
+    await uroert('Kun titel');
+    // Kun store og smaa bogstaver.
+    works.save(id, { title: 'KUN TITEL' });
+    kanter.foelgTitler();
+    await uroert('KUN TITEL');
+  }, 60_000);
+
+  it('staar der filer i vejen, overskrives intet, og kanterne bruges hvor de er', async () => {
+    const id = await godkendt();
+    mkdirSync(join(mappe, 'Dry Blue'));
+    writeFileSync(join(mappe, 'Dry Blue', 'Dry Blue 3x2 expanded.png'), 'en anden');
+    const log = [];
+    kanter.log = (t) => log.push(t);
+    omdoeb(id, 'Dry Blue');
+    expect(kanter.foelgTitler()).toEqual([]);
+    kanter.foelgTitler();
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatch(/already there/);
+    await uroert('Wet Red');
+    expect(readdirSync(join(mappe, 'Dry Blue'))).toEqual(['Dry Blue 3x2 expanded.png']);
+    // Er vejen fri, flyttes de naeste gang.
+    rmSync(join(mappe, 'Dry Blue', 'Dry Blue 3x2 expanded.png'));
+    expect(kanter.foelgTitler()).toHaveLength(1);
+    await uroert('Dry Blue');
+  }, 60_000);
+
+  // Som 0.94.0: omdoebt, og nye input under det nye navn.
+  const ramt = async ({ master = true } = {}) => {
+    const id = await godkendt();
+    omdoeb(id, 'Dry Blue');
+    db.run('DELETE FROM canvas_kanter');
+    if (!master) rmSync(join(root, 'Approved', 'Dry Blue', 'Print files', 'Dry Blue 3-2 canvas.tif'));
+    expect(await kanter.forbered()).toBe(1);
+    expect(kanter.oversigt().liste[0].status).toBe('ready');
+  };
+
+  it('et vaerk der allerede er ramt, faar sine kanter tilbage som godkendt', async () => {
+    await ramt();
+    expect(await kanter.reparer()).toEqual([{ fra: 'Wet Red', til: 'Dry Blue', formater: ['3:2'] }]);
+    expect(existsSync(join(mappe, 'Wet Red'))).toBe(false);
+    expect(iKurven()).toEqual(['Wet Red 3x2 input.jpg']);
+    // Canvas-masteren laves af de samme filer igen (maalene var nulstillet).
+    expect((await kanter.opdaterMastre()).lavet).toHaveLength(1);
+    papirkurv = [];
+    await uroert('Dry Blue');
+    expect(await kanter.reparer()).toEqual([]);
+  }, 60_000);
+
+  it('uden canvas-master er de Needs review', async () => {
+    await ramt({ master: false });
+    expect(await kanter.reparer()).toHaveLength(1);
+    expect(kanter.oversigt().liste[0].status).toBe('review');
+  }, 60_000);
+
+  it('passer billedet til to vaerker, roeres mappen ikke', async () => {
+    await ramt();
+    writeFileSync(join(root, 'Import', 'Tvilling.cr2'), 'raw2');
+    catalog.sync();
+    catalog.setRating([raekke('Import/Tvilling.cr2').version_id], 'godkendt');
+    const crop = join(root, 'Approved', 'Tvilling', 'Masters', 'Tvilling 3-2.tif');
+    mkdirSync(join(crop, '..'), { recursive: true });
+    copyFileSync(join(root, 'Approved', 'Dry Blue', 'Masters', 'Dry Blue 3-2.tif'), crop);
+    catalog.sync();
+    works.save(kanter.oversigt().liste.find((x) => x.titel === 'Tvilling').imageId, { category: 'Photography' });
+    expect(await kanter.forbered()).toBe(1);
+    expect(await kanter.reparer()).toEqual([]);
+    expect(papirkurv).toEqual([]);
+    expect(readdirSync(join(mappe, 'Wet Red'))).toHaveLength(4);
+  }, 60_000);
+
+  it('et andet billede, og to mapper med faerdige kanter, roeres ikke', async () => {
+    await ramt();
+    const vr = join(mappe, 'Wet Red');
+    const input = join(vr, 'Wet Red 3x2 input.jpg');
+    const gemt = readFileSync(input);
+    await sharp(gemt).flop().jpeg().toFile(`${input}.x`);
+    renameSync(`${input}.x`, input);
+    expect(await kanter.reparer()).toEqual([]);
+    expect(readdirSync(vr)).toHaveLength(4);
+    writeFileSync(input, gemt);
+    utimesSync(input, new Date(), new Date(Date.now() + 5000));
+    mkdirSync(join(mappe, 'Kopi'));
+    for (const n of readdirSync(vr)) copyFileSync(join(vr, n), join(mappe, 'Kopi', n.replace('Wet Red', 'Kopi')));
+    expect(await kanter.reparer()).toEqual([]);
+    expect(papirkurv).toEqual([]);
+    expect(existsSync(join(mappe, 'Kopi', 'Kopi 3x2 expanded.png'))).toBe(true);
+    expect(existsSync(join(vr, 'Wet Red 3x2 expanded.png'))).toBe(true);
+  }, 60_000);
 });
 
 describe('en for stor forstoerrelse', () => {
@@ -387,8 +594,8 @@ describe('kanterne gennem Gigapixel', () => {
     expect(cm2.width).toBeGreaterThan(600);
     expect(kanter.oversigt().liste[0].gigapixel.frontKilde).toBe('Wet Red 3-2-giga.tif');
 
-    // Reject: Gigapixel-filerne gaar ogsaa til rejected/.
-    kanter.afvis(st.imageId, '3:2');
+    // Reject: Gigapixel-filerne gaar ogsaa i papirkurven.
+    await kanter.afvis(st.imageId, '3:2');
     expect(kantGigaFiler(join(mappe, 'Wet Red'), 'Wet Red', '3:2')).toEqual([]);
   }, 60_000);
 
@@ -435,14 +642,14 @@ describe('kontrollen af den udvidede fil', () => {
     expect(flyttet.flyttet).toBe(true);
   });
 
-  it('Reject flytter filen til rejected/, og en ny beskaering laver input igen', async () => {
+  it('Reject flytter filen i papirkurven, og en ny beskaering laver input igen', async () => {
     await kanter.forbered();
     const st = kanter.oversigt().liste[0];
     await udvid(st);
     await kanter.tjek();
-    kanter.afvis(st.imageId, '3:2');
+    await kanter.afvis(st.imageId, '3:2');
     expect(existsSync(join(mappe, 'Wet Red', 'Wet Red 3x2 expanded.png'))).toBe(false);
-    expect(readdirSync(join(mappe, 'Wet Red', 'rejected'))).toHaveLength(1);
+    expect(iKurven()).toEqual(['Wet Red 3x2 expanded.png']);
     expect(kanter.oversigt().liste[0].status).toBe('ready');
 
     await udvid(st);
@@ -455,7 +662,8 @@ describe('kontrollen af den udvidede fil', () => {
     expect(kanter.oversigt().liste[0].status).toBe('missing');
     expect(await kanter.forbered()).toBe(1);
     expect(kanter.oversigt().liste[0].status).toBe('ready');
-    expect(readdirSync(join(mappe, 'Wet Red', 'rejected'))).toHaveLength(2);
+    expect(iKurven()).toEqual(['Wet Red 3x2 expanded.png', 'Wet Red 3x2 expanded.png']);
+    expect(existsSync(join(mappe, 'Wet Red', 'rejected'))).toBe(false);
   });
 
   it('kun vaerker med print og formater der ikke er slaaet fra', async () => {
@@ -532,7 +740,7 @@ describe('kun fotografier', () => {
     expect(existsSync(join(mappe, 'Wet Red'))).toBe(false);
     expect(kanter.mangler(id)).toEqual([]);
     expect(kanter.klarListe()).toEqual([]);
-    expect(() => kanter.afvis(id, '3:2')).toThrow(/not a photograph/);
+    await expect(kanter.afvis(id, '3:2')).rejects.toThrow(/not a photograph/);
     const ex = await kanter.eksporter(id, '3:2', { bredde: 60, hoejde: 40 });
     expect(ex.fil).toBe(join(root, 'Approved', 'Wet Red', 'Print files', 'Wet Red 3x2 60x40cm canvas.jpg'));
     const m = await sharp(ex.fil).metadata();

@@ -458,7 +458,8 @@ export class AppSession {
     this.searchIndex = new SearchIndex(this.catalog, MODEL_ID);
     this.works = new Works(this.catalog);
     this._flytKanterMappe();
-    this.kanter = new CanvasKanter({ catalog: this.catalog, works: this.works, indstillinger: this.settings.data.canvasKanter || {} });
+    this.kanter = new CanvasKanter({ catalog: this.catalog, works: this.works, indstillinger: this.settings.data.canvasKanter || {},
+      papirkurv: (sti) => shell.trashItem(sti), log: (tekst) => this.log(tekst) });
     this.kanter.igang = this.printIgang;
     this._kanterFlytIndhold();
     this._kanterWatch();
@@ -667,10 +668,25 @@ export class AppSession {
     this.kanterKoerer = true;
     const kanter = this.kanter;
     try {
+      // Vaerker der har faaet et nyt navn, tager deres kanter med.
+      const flyttet = kanter.foelgTitler();
+      for (const x of flyttet) this.log(`canvas edges: ${x.fra} -> ${x.til}`);
       const lavet = kunTjek ? 0 : await kanter.forbered();
-      // Beskaeringer der er vaek, sendes ikke til Firefly.
-      const ryddet = kanter.ryd();
-      for (const x of ryddet) this.log(`canvas edges: ${x.titel} ${x.format} removed; its files to rejected/`);
+      if (!kunTjek) {
+        // Vaerker omdoebt foer 0.95.0: kanterne ligger under det gamle navn.
+        const fundet = await kanter.reparer();
+        for (const x of fundet) this.log(`canvas edges: found the files of ${x.til} (${x.formater.join(', ')}) in ${x.fra}`);
+        flyttet.push(...fundet);
+        // Mapperne rejected/ fra foer 0.95.0, én gang og efter reparationen.
+        if (!this.catalog.getMeta('kanterRejectedRyddet')) {
+          const res = await kanter.rydRejected();
+          if (res.filer) this.log(`canvas edges: old rejected folders to the Trash (${res.filer} files, ${Math.round(res.bytes / 1e6)} MB)`);
+          if (res.ok) this.catalog.setMeta('kanterRejectedRyddet', '1');
+        }
+      }
+      // Beskaeringer der er kasseret, sendes ikke til Firefly.
+      const ryddet = await kanter.ryd();
+      for (const x of ryddet) this.log(`canvas edges: ${x.titel} ${x.format} removed; its files to the Trash`);
       const tjekket = await kanter.tjek();
       // Canvas-mastre laves om, naar forsiden eller kanterne er blevet nye
       // (Gigapixel). En fil der stadig skrives, tages om lidt.
@@ -678,7 +694,7 @@ export class AppSession {
       if (lavet) this.log(`canvas edges: ${lavet} input file${lavet === 1 ? '' : 's'} made`);
       if (tjekket) this.log(`canvas edges: ${tjekket} expanded file${tjekket === 1 ? '' : 's'} checked`);
       for (const m of mastre.lavet) this.log(`canvas edges: ${m.navn} made from ${m.kilde}`);
-      if (lavet || tjekket || ryddet.length || mastre.lavet.length) this.broadcast('kanter');
+      if (lavet || tjekket || flyttet.length || ryddet.length || mastre.lavet.length) this.broadcast('kanter');
       if (mastre.venter) {
         clearTimeout(this.kanterVentTimer);
         this.kanterVentTimer = setTimeout(() => this._kanterAuto({ kunTjek: true }), STILLE_VENT_MS);
@@ -1521,10 +1537,12 @@ export class AppSession {
         const res = await this._shopCall((shop) => shop.slet(plan.imageId), plan.imageId);
         this.log(`discard work: product ${res.productId} moved to the Trash in the shop`);
       }
+      const kantMappe = this.kanter?.egenMappeFor(plan.imageId);
       const { filer, arbejdsmappe } = catalog.kasserVaerk(versionId);
       if (existsSync(arbejdsmappe)) await shell.trashItem(arbejdsmappe);
       else for (const f of filer) await shell.trashItem(f).catch(() => {});
       this.log(`discard work: ${plan.work}, ${plan.tilPapirkurv.length} file(s) and the work folder to the Trash`);
+      if (kantMappe && await this.kanter?.sletVaerk(plan.imageId, kantMappe)) this.log(`discard work: ${kantMappe} to the Trash`);
       await this.runSync('kassering');
       this.broadcast('changed');
       return { filer: plan.tilPapirkurv.length, productId: w?.wooProductId ?? null };
@@ -1533,7 +1551,12 @@ export class AppSession {
     // Beskaeringen paa en fil i Master. Den staar i filnavnet, saa filen
     // omdoebes, og etiketten foelger med.
     handle('img:setCrop', ({ versionId, crop }) => {
-      const rel = this.requireCatalog().setBeskaering(versionId, crop ?? null);
+      const catalog = this.requireCatalog();
+      const v = catalog.getVersion(versionId);
+      const foer = v ? beskaeringFraSti(catalog.getFile(v.effective_file_id)?.rel_path || '') : null;
+      const rel = catalog.setBeskaering(versionId, crop ?? null);
+      // Kanterne til det gamle format passer ikke til det nye.
+      if (foer && foer !== crop) this.kanter?.kasser(v.image_id, foer);
       this.log(`crop label: ${rel}`);
       return { rel };
     });
@@ -1562,7 +1585,12 @@ export class AppSession {
     // Minus paa formatknappen i Crop: hele kaeden i papirkurven, altsaa
     // beskaeringen, dens -giga-filer og dens printfil. crop:kaede viser foerst
     // hvilke filer det er, saa der kan spoerges.
-    handle('crop:kaede', ({ versionId }) => this.requireCatalog().cropKaede(versionId));
+    handle('crop:kaede', ({ versionId }) => {
+      const catalog = this.requireCatalog();
+      const filer = catalog.cropKaede(versionId);
+      const kanter = this.kanter?.filer(catalog.getVersion(versionId).image_id, beskaeringFraSti(filer[0].rel)) || [];
+      return [...filer, ...kanter.map((fil) => ({ rel: fil, art: 'kant' }))];
+    });
     // Én edit-fil i papirkurven; originalen og de andre edits bliver.
     handle('edit:slet', async ({ versionId }) => {
       const catalog = this.requireCatalog();
@@ -1578,9 +1606,9 @@ export class AppSession {
       const catalog = this.requireCatalog();
       const filer = catalog.cropKaede(versionId);
       let fraTekst = '';
+      const v = catalog.getVersion(versionId);
+      const format = beskaeringFraSti(filer[0].rel);
       if (slaaFra) {
-        const v = catalog.getVersion(versionId);
-        const format = beskaeringFraSti(filer[0].rel);
         if (v && format && format !== 'free') {
           this.requireWorks().saetFormatFra(v.image_id, format, true);
           fraTekst = `; ${format} turned off`;
@@ -1590,6 +1618,8 @@ export class AppSession {
         const abs = catalog.abs(f.rel);
         if (existsSync(abs)) await shell.trashItem(abs);
       }
+      // Kanternes filer foelger med i papirkurven efter skanningen (_kanterAuto).
+      this.kanter?.kasser(v.image_id, format);
       this.log(`crop: ${filer.map((f) => f.rel).join(', ')} to the Trash${fraTekst}`);
       await this.runSync('beskaering');
       return { filer };
@@ -1671,8 +1701,8 @@ export class AppSession {
       this.broadcast('kanter');
       return { antal: ud.length, bredde: ud[0].maal?.bredde ?? null };
     });
-    handle('kanter:afvis', ({ imageId, format }) => {
-      this.requireKanter().afvis(imageId, format);
+    handle('kanter:afvis', async ({ imageId, format }) => {
+      await this.requireKanter().afvis(imageId, format);
       this.log(`canvas edges: rejected image ${imageId} ${format}`);
       this.broadcast('kanter');
       return true;
@@ -1891,7 +1921,7 @@ export class AppSession {
           }
           this._kanterAuto();
         }
-      }
+      } else if (patch && 'title' in patch) this._kanterAuto();
       return ud;
     });
     // Ny titel: hvad der vil blive omdoebt, og selve omdoebningen.

@@ -748,7 +748,7 @@ function NyOriginalDialog({ filer, onCancel, onOk }) {
 
 // Dialogen foer minus fjerner en beskaering: hvilke filer der gaar i
 // papirkurven, og hvad det betyder.
-const ART = { crop: 'The crop in Masters', giga: 'Enlargement in Edits', print: 'Print file' };
+const ART = { crop: 'The crop in Masters', giga: 'Enlargement in Edits', print: 'Print file', kant: 'Canvas edges' };
 // onOk faar { slaaFra }: med hak slaas formatet fra for vaerket, saa det
 // ikke foreslaas igen (slaaet til fra start).
 export function SletCropDialog({ slet, onCancel, onOk }) {

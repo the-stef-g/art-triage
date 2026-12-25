@@ -651,6 +651,29 @@ try {
   await page.locator('.fase', { hasText: 'Shop' }).click();
   await page.waitForSelector('.canvas-fil .kant-status-approved', { timeout: 20000 });
 
+  // Et nyt navn paa vaerket: kanterne foelger med og er stadig godkendt.
+  {
+    const omdoebt = async (fra, til) => {
+      await page.evaluate(([id, title]) => window.artTriage.invoke('work:omdoeb', { imageId: id, title }), [blaaId, til]);
+      const fil = join(kantDir, '..', til, `${til} 1x1 expanded.png`);
+      const slut = Date.now() + 20000;
+      while ((!existsSync(fil) || existsSync(join(kantDir, '..', fra))) && Date.now() < slut) await page.waitForTimeout(200);
+      if (!existsSync(fil)) throw new Error(`Kanterne fulgte ikke med til ${til}`);
+      if (existsSync(join(kantDir, '..', fra))) throw new Error(`Mappen ${fra} ligger der stadig`);
+      const liste = (await page.evaluate(() => window.artTriage.invoke('kanter:oversigt'))).liste.filter((x) => x.titel === til);
+      const st = Object.fromEntries(liste.map((x) => [x.format, x.status]));
+      if (st['1:1'] !== 'approved' || st['2:3'] !== 'ready') throw new Error(`Status efter nyt navn: ${JSON.stringify(st)}`);
+    };
+    await omdoebt('blaa', 'Himmel');
+    await page.locator('.fase.canvas-fane').click();
+    await page.locator('.kant-filtre button', { hasText: 'Approved' }).click();
+    await page.waitForSelector('.kant-raekker .kant-raekke:has-text("Himmel"):has-text("1:1")', { timeout: 15000 });
+    await page.screenshot({ path: join(projectRoot, 'smoke-kanter-nytnavn.png') });
+    await omdoebt('Himmel', 'blaa');
+    await page.locator('.fase', { hasText: 'Shop' }).click();
+    await page.waitForSelector('.canvas-fil .kant-status-approved', { timeout: 20000 });
+  }
+
   // Et grafisk vaerk: Not needed, ikke talt med, og eksporten er uden kant.
   await page.evaluate((id) => window.artTriage.invoke('work:save', { imageId: id, patch: { category: 'Graphic Design' } }), blaaId);
   await page.waitForFunction(() => document.querySelectorAll('.canvas-fil .kant-status-notNeeded').length === 2, null, { timeout: 10000 });
@@ -664,14 +687,14 @@ try {
   const um = await sharp(udenKant).metadata();
   if (um.width !== um.height) throw new Error(`Eksporten uden kant er ${um.width} x ${um.height}`);
   if (!existsSync(canvasMaster)) throw new Error('Canvas-masteren blev roert, da vaerket blev grafisk');
-  // Ikke laengere et fotografi: intet til Firefly. Input og job.json ligger i
-  // rejected/, saa Cowork ikke finder dem.
+  // Ikke laengere et fotografi: intet til Firefly (job.json er vaek), men
+  // intet er slettet, for beskaeringerne er ikke kasseret.
   {
     const slut = Date.now() + 15000;
     while (existsSync(join(kantDir, 'job.json')) && Date.now() < slut) await page.waitForTimeout(250);
     if (existsSync(join(kantDir, 'job.json'))) throw new Error('job.json ligger der stadig for et grafisk vaerk');
-    if (existsSync(join(kantDir, 'blaa 2x3 input.jpg'))) throw new Error('2:3-input ligger der stadig for et grafisk vaerk');
-    if (!readdirSync(join(kantDir, 'rejected')).some((n) => n.startsWith('blaa 2x3 input'))) throw new Error('2:3-input kom ikke i rejected/');
+    if (!existsSync(join(kantDir, 'blaa 2x3 input.jpg'))) throw new Error('2:3-input blev slettet for et grafisk vaerk');
+    if (existsSync(join(kantDir, 'rejected'))) throw new Error('Der er stadig en rejected-mappe');
   }
   await page.locator('.canvas-fil').scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(projectRoot, 'smoke-kanter-grafisk.png') });
@@ -717,6 +740,22 @@ try {
   await page.waitForSelector('.print-linje.valgt.aktiv:not(.kant-giga-linje) .badge.beskaering:has-text("1:1")', { timeout: 5000 });
   await page.waitForSelector('.print-linje.aktiv .for-stor, .inspector >> text=Too large', { timeout: 10000 }).catch(() => {});
   await page.screenshot({ path: join(projectRoot, 'smoke-for-store.png') });
+
+  // En kasseret beskaering: kantfilerne gaar i papirkurven med den, og der
+  // laves ingen rejected-mappe. De andre formater er uroerte.
+  {
+    const liste = (await page.evaluate(() => window.artTriage.invoke('kanter:oversigt'))).liste;
+    const { versionId } = liste.find((x) => x.imageId === blaaId && x.format === '2:3');
+    const filer = await page.evaluate((id) => window.artTriage.invoke('crop:kaede', { versionId: id }), versionId);
+    if (!filer.some((f) => f.art === 'kant' && f.rel.endsWith('blaa 2x3 input.jpg'))) throw new Error('Dialogen viser ikke kantfilerne');
+    await page.evaluate((id) => window.artTriage.invoke('crop:delete', { versionId: id, slaaFra: false }), versionId);
+    const input = join(kantDir, 'blaa 2x3 input.jpg');
+    const slut2 = Date.now() + 15000;
+    while (existsSync(input) && Date.now() < slut2) await page.waitForTimeout(200);
+    if (existsSync(input)) throw new Error('Kantfilen til den kasserede beskaering ligger der stadig');
+    if (!existsSync(join(kantDir, 'blaa 1x1 expanded.png'))) throw new Error('1:1 mistede sine kanter');
+    if (existsSync(join(kantDir, 'rejected'))) throw new Error('Der er en rejected-mappe');
+  }
 
   console.log('SMOKE OK: beskaering gemmer en ny fil i Master');
   succes = true;

@@ -687,7 +687,7 @@ export function CanvasKantPanel({
             className="fare"
             disabled={busy}
             onClick={() => handling('kanter:afvis', false)}
-            title="Move the expanded file to rejected/ and make it Ready for AI again"
+            title="Move the expanded file to the Trash and make it Ready for AI again"
           >
             Reject
           </button>

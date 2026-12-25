@@ -367,26 +367,46 @@ export async function eksporterUdenKant({ printmaster, stoerrelse, ud, dpi = PRI
   }
 }
 
-// Flytter en fil til <mappe>/rejected/ med tidspunktet i navnet, saa
-// intet overskrives.
-export function tilRejected(fil, mappe) {
-  if (!existsSync(fil)) return null;
-  const dir = join(mappe, 'rejected');
-  mkdirSync(dir, { recursive: true });
-  const navn = fil.split(/[\\/]/).pop();
-  const stempel = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const punkt = navn.lastIndexOf('.');
-  const navnMed = (n) => {
-    const tal = n ? ` ${n}` : '';
-    return join(dir, punkt > 0 ? `${navn.slice(0, punkt)} ${stempel}${tal}${navn.slice(punkt)}` : `${navn} ${stempel}${tal}`);
-  };
-  let n = 0;
-  while (existsSync(navnMed(n))) n += 1;
-  const ud = navnMed(n);
-  renameSync(fil, ud);
-  return ud;
+// Vaerkets mappe i Canvas edges, og det dens filer begynder med. Tegn der
+// ikke kan staa i et navn, bliver en bindestreg (som i omdoebPlan).
+export const mappeNavn = (titel) => String(titel ?? '').replace(/[/\\:]/g, '-').trim();
+
+// Er de to stier den samme fil? Paa Macen er "Red" og "red" det.
+const sammeFil = (a, b) => {
+  try {
+    const x = statSync(a);
+    const y = statSync(b);
+    return x.ino === y.ino && x.dev === y.dev;
+  } catch { return false; }
+};
+
+// En fil i et vaerks mappe: formatet og hvad den er, eller null.
+function kantFil(navn, praefiks) {
+  if (!navn.toLowerCase().startsWith(`${praefiks} `.toLowerCase())) return null;
+  const m = /^(\d+x\d+) (?:(input)\.jpg|(expanded)\.png|(canvas-giga).*\.(?:png|tiff?|jpe?g))$/i.exec(navn.slice(praefiks.length + 1));
+  if (!m) return null;
+  return { format: m[1].replace('x', ':'), art: m[2] ? 'input' : m[3] ? 'expanded' : 'giga' };
 }
 
+const filerI = (mappe) => {
+  try { return readdirSync(mappe, { withFileTypes: true }).filter((d) => d.isFile()).map((d) => d.name); } catch { return []; }
+};
+
+const stoerrelseAf = (sti) => {
+  const st = statSync(sti);
+  if (!st.isDirectory()) return { filer: 1, bytes: st.size };
+  const ud = { filer: 0, bytes: 0 };
+  for (const n of readdirSync(sti)) {
+    const x = stoerrelseAf(join(sti, n));
+    ud.filer += x.filer;
+    ud.bytes += x.bytes;
+  }
+  return ud;
+};
+
+// Hoejst saa stor gennemsnitlig forskel (0-255) mellem to input af den
+// samme beskaering. Samme fil giver 0; en ny version af sharp lidt over.
+const ENS_INPUT = 1;
 
 // En Gigapixel-fil skal have ligget stille saa laenge, foer den bruges.
 export const STILLE_MS = 3000;
@@ -394,7 +414,11 @@ export const STILLE_MS = 3000;
 // Holder styr paa kanterne for alle printbeskaeringer i biblioteket.
 // catalog og works er appens; indstillinger er { mappe, kantCm, margenCm }.
 export class CanvasKanter {
-  constructor({ catalog, works, indstillinger = {} }) {
+  // papirkurv: flytter en fil eller mappe i papirkurven (shell.trashItem).
+  constructor({ catalog, works, indstillinger = {}, papirkurv = null, log = () => {} }) {
+    this.papirkurv = papirkurv;
+    this.log = log;
+    this.meldt = new Set();
     this.catalog = catalog;
     this.works = works;
     this.saet(indstillinger);
@@ -407,6 +431,40 @@ export class CanvasKanter {
     this.margenCm = Number(margenCm) >= 0 ? Number(margenCm) : MARGEN_CM;
   }
 
+  // Den samme besked skrives kun én gang i loggen.
+  _meld(tekst) {
+    if (this.meldt.has(tekst)) return;
+    this.meldt.add(tekst);
+    this.log(`canvas edges: ${tekst}`);
+  }
+
+  // I papirkurven. Kan den ikke komme derhen, bliver den liggende, og der
+  // returneres false.
+  async _slet(sti) {
+    if (!existsSync(sti)) return true;
+    try {
+      if (!this.papirkurv) throw new Error('no Trash here');
+      await this.papirkurv(sti);
+      return true;
+    } catch (err) {
+      this._meld(`${sti} could not be moved to the Trash: ${String(err?.message || err).slice(0, 160)}`);
+      return false;
+    }
+  }
+
+  async _sletAlle(stier) {
+    let ok = true;
+    for (const sti of stier) ok = await this._slet(sti) && ok;
+    return ok;
+  }
+
+  // Den mappe et vaerks kanter ligger i: titlen som den var, da de blev
+  // lavet, til foelgTitler har flyttet dem.
+  _navnFor(imageId, titel) {
+    return this.catalog.db.get('SELECT titel FROM canvas_kanter WHERE image_id=? AND titel IS NOT NULL LIMIT 1', imageId)?.titel
+      ?? mappeNavn(titel);
+  }
+
   _row(imageId, format) {
     return this.catalog.db.get('SELECT * FROM canvas_kanter WHERE image_id=? AND format=?', imageId, format) || null;
   }
@@ -417,8 +475,8 @@ export class CanvasKanter {
     this.catalog.db.run(
       `INSERT INTO canvas_kanter(image_id, format, status, kant_px, input_b, input_h, crop_mtime, tjek_mtime,
          afvigelse, fejl, skaleret, master_kant_x, master_kant_y, master_kilde_mtime, master_kilde, kant_kilde,
-         kant_kilde_mtime, kant_forstoerret, kant_dpi, front_dpi, kant_bredde, updated_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         kant_kilde_mtime, kant_forstoerret, kant_dpi, front_dpi, kant_bredde, titel, kasseret, updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(image_id, format) DO UPDATE SET status=excluded.status, kant_px=excluded.kant_px,
          input_b=excluded.input_b, input_h=excluded.input_h, crop_mtime=excluded.crop_mtime,
          tjek_mtime=excluded.tjek_mtime, afvigelse=excluded.afvigelse, fejl=excluded.fejl,
@@ -426,12 +484,12 @@ export class CanvasKanter {
          master_kilde_mtime=excluded.master_kilde_mtime, master_kilde=excluded.master_kilde,
          kant_kilde=excluded.kant_kilde, kant_kilde_mtime=excluded.kant_kilde_mtime,
          kant_forstoerret=excluded.kant_forstoerret, kant_dpi=excluded.kant_dpi, front_dpi=excluded.front_dpi,
-         kant_bredde=excluded.kant_bredde, updated_at=excluded.updated_at`,
+         kant_bredde=excluded.kant_bredde, titel=excluded.titel, kasseret=excluded.kasseret, updated_at=excluded.updated_at`,
       imageId, format, nu.status ?? null, nu.kant_px ?? null, nu.input_b ?? null, nu.input_h ?? null,
       nu.crop_mtime ?? null, nu.tjek_mtime ?? null, nu.afvigelse ?? null, nu.fejl ?? null, nu.skaleret ? 1 : 0,
       nu.master_kant_x ?? null, nu.master_kant_y ?? null, nu.master_kilde_mtime ?? null, nu.master_kilde ?? null,
       nu.kant_kilde ?? null, nu.kant_kilde_mtime ?? null, nu.kant_forstoerret ? 1 : 0, nu.kant_dpi ?? null,
-      nu.front_dpi ?? null, nu.kant_bredde ?? null, nu.updated_at
+      nu.front_dpi ?? null, nu.kant_bredde ?? null, nu.titel ?? null, nu.kasseret ? 1 : 0, nu.updated_at
     );
   }
 
@@ -457,10 +515,11 @@ export class CanvasKanter {
         const d = this.catalog._printDele(f.rel_path);
         if (!d?.token) continue;
         const titel = work.effective?.title || d.base;
-        const mappe = join(this.mappe, titel);
-        const navne = filnavne(titel, format);
+        const navn = this._navnFor(imageId, titel);
+        const mappe = join(this.mappe, navn);
+        const navne = filnavne(navn, format);
         ud.push({
-          imageId, titel, format, versionId, base: d.base, vaerkMappe: d.work,
+          imageId, titel, navn, format, versionId, base: d.base, vaerkMappe: d.work,
           foto: work.category === KANT_KATEGORI,
           spoerg: !String(work.category || '').trim(),
           crop: this.catalog.abs(f.rel_path), cropMtime: f.mtime, rotation: f.rotation || 0, fileId: f.id,
@@ -516,7 +575,7 @@ export class CanvasKanter {
   // Kanterne gennem Gigapixel: er de forstoerret, hvad er canvas-masteren
   // lavet af, og hvor stor skal forstoerrelsen vaere. Laeser ingen billeder.
   _gigaInfo(b, r) {
-    const filer = kantGigaFiler(b.mappe, b.titel, b.format);
+    const filer = kantGigaFiler(b.mappe, b.navn, b.format);
     const navn = (fil) => (fil ? String(fil).split(/[\\/]/).pop() : null);
     // En Gigapixel-fil der er stoerre end maalet (bredden kendes, naar
     // opdaterMastre har kigget paa den).
@@ -587,15 +646,15 @@ export class CanvasKanter {
   }
 
   // job.json for et vaerk: det Claude i Cowork laeser.
-  _skrivJob(titel, alle) {
-    const mine = alle.filter((b) => b.titel === titel && b.foto);
+  _skrivJob(navn, alle) {
+    const mine = alle.filter((b) => b.navn === navn && b.foto);
     if (!mine.length) return;
     const job = {
-      title: titel,
+      title: navn,
       edge_cm: this.kantCm,
       crops: mine.map((b) => {
         const s = this._status(b);
-        const navne = filnavne(b.titel, b.format);
+        const navne = filnavne(b.navn, b.format);
         return {
           format: b.format,
           input: navne.input,
@@ -613,7 +672,8 @@ export class CanvasKanter {
   }
 
   // Laver de input der mangler eller er foraeldede (beskaeret om). En
-  // gammel udvidet fil og canvas-master flyttes til rejected/. Returnerer
+  // gammel udvidet fil og canvas-master gaar i papirkurven; kan de ikke det,
+  // venter beskaeringen, saa de ikke bruges til det nye input. Returnerer
   // antallet der blev lavet.
   async forbered({ kunImageId = null } = {}) {
     const alle = this.beskaeringer();
@@ -624,27 +684,40 @@ export class CanvasKanter {
       const r = this._row(b.imageId, b.format);
       const foraeldet = r?.crop_mtime != null && r.crop_mtime < b.cropMtime;
       if (existsSync(b.input) && r?.input_b && !foraeldet) {
-        if (!existsSync(join(b.mappe, 'job.json'))) roerte.add(b.titel);
+        if (!existsSync(join(b.mappe, 'job.json'))) roerte.add(b.navn);
         continue;
       }
       mkdirSync(b.mappe, { recursive: true });
       if (foraeldet) {
-        tilRejected(b.expanded, b.mappe);
-        tilRejected(b.canvasMaster, b.mappe);
-        for (const x of kantGigaFiler(b.mappe, b.titel, b.format)) tilRejected(x.fil, b.mappe);
+        const gamle = [b.expanded, b.canvasMaster, ...kantGigaFiler(b.mappe, b.navn, b.format).map((x) => x.fil)];
+        if (!await this._sletAlle(gamle)) continue;
       }
       const input = await lavInput({ kilde: b.crop, rotation: b.rotation, ud: b.input });
       this._gem(b.imageId, b.format, {
+        titel: b.navn, kasseret: 0,
         status: null, kant_px: inputKant(input, b.format, this.kantCm), input_b: input.bredde, input_h: input.hoejde,
         crop_mtime: b.cropMtime, tjek_mtime: null, afvigelse: null, fejl: null, skaleret: 0,
         master_kant_x: null, master_kant_y: null, master_kilde_mtime: null,
         master_kilde: null, kant_kilde: null, kant_kilde_mtime: null, kant_forstoerret: 0, kant_dpi: null, front_dpi: null, kant_bredde: null,
       });
       lavet += 1;
-      roerte.add(b.titel);
+      roerte.add(b.navn);
     }
     for (const t of roerte) this._skrivJob(t, alle);
     return lavet;
+  }
+
+  // godkendt: kanterne var godkendt i forvejen (reparer).
+  async _tjekEn(b, { godkendt = false } = {}) {
+    const r = this._row(b.imageId, b.format);
+    const exp = mtimeAf(b.expanded);
+    const res = await tjekExpanded({
+      fil: b.expanded, input: { bredde: r.input_b, hoejde: r.input_h }, inputFil: b.input, kant: r.kant_px,
+    });
+    this._gem(b.imageId, b.format, {
+      status: godkendt && !res.fejl ? 'approved' : null,
+      tjek_mtime: exp, fejl: res.fejl ?? null, afvigelse: res.afvigelse ?? null, skaleret: res.skaleret ? 1 : 0,
+    });
   }
 
   // Ser efter udvidede filer, der ikke er tjekket. Returnerer antallet.
@@ -657,14 +730,9 @@ export class CanvasKanter {
       const r = this._row(b.imageId, b.format);
       const exp = mtimeAf(b.expanded);
       if (exp == null || !r?.input_b || !existsSync(b.input) || r.tjek_mtime === exp) continue;
-      const res = await tjekExpanded({
-        fil: b.expanded, input: { bredde: r.input_b, hoejde: r.input_h }, inputFil: b.input, kant: r.kant_px,
-      });
-      this._gem(b.imageId, b.format, {
-        status: null, tjek_mtime: exp, fejl: res.fejl ?? null, afvigelse: res.afvigelse ?? null, skaleret: res.skaleret ? 1 : 0,
-      });
+      await this._tjekEn(b);
       tjekket += 1;
-      roerte.add(b.titel);
+      roerte.add(b.navn);
     }
     for (const t of roerte) this._skrivJob(t, alle);
     return tjekket;
@@ -707,7 +775,7 @@ export class CanvasKanter {
     const udvidetB = (r?.input_b || 0) + 2 * (r?.kant_px || 0);
     let valgt = null;
     let venter = false;
-    for (const x of kantGigaFiler(b.mappe, b.titel, b.format)) {
+    for (const x of kantGigaFiler(b.mappe, b.navn, b.format)) {
       if (Date.now() - x.mtime < STILLE_MS) { venter = true; continue; }
       const bredde = await this._bredde(x.fil, x.mtime);
       if (!bredde || bredde <= udvidetB * 1.05) continue;
@@ -762,68 +830,318 @@ export class CanvasKanter {
     const { valgt } = await this._bedsteKantGiga(b, r);
     const kilde = valgt || { fil: b.expanded, mtime: mtimeAf(b.expanded) };
     const res = await this._koer(b, () => this._lavMaster(b, r, pm, kilde, { status: 'approved' }));
-    this._skrivJob(b.titel, this.beskaeringer());
+    this._skrivJob(b.navn, this.beskaeringer());
     return res;
   }
 
-  // Laver canvas-masteren om, hvor printmasteren eller kanterne er blevet
-  // nye: en stoerre -giga af beskaeringen, eller kanterne forstoerret i
-  // Gigapixel. Kanter godkendt foer 0.89.0 (uden master_kilde) laves kun om,
-  // naar printmasteren er en anden end dengang. Returnerer
-  // { lavet: [{ navn, fil, kilde }], venter }.
-  // Rydder op efter beskaeringer der er vaek (fjernet i Crop, formatet slaaet
-  // fra, eller vaerket er ikke laengere et fotografi): deres input, udvidede
-  // fil og canvas-giga-filer flyttes til rejected/, raekken slettes, og
-  // job.json skrives om (eller flyttes til rejected/, naar intet er tilbage).
-  // Kun mapper for vaerker appen kender med en kategori; en mappe den ikke
-  // kender (et gammelt navn, et bibliotek der ikke er tilgaengeligt) roeres ikke.
-  // Returnerer [{ titel, format }] for det der blev ryddet.
-  ryd() {
+  // Kanterne foelger vaerkets titel: mappen i Canvas edges og filerne i den
+  // omdoebes, og stierne i kataloget rettes, saa status og godkendelse
+  // bliver staaende. Overskriver intet: staar noget i vejen, bliver filerne
+  // hvor de er, og appen bruger dem der (_navnFor). Returnerer [{ fra, til }].
+  foelgTitler() {
+    const ud = [];
+    if (!this.mappe || !existsSync(this.mappe)) return ud;
+    const db = this.catalog.db;
+    // Fra foer 0.95.0: filerne ligger under titlen, som den er nu.
+    for (const b of this.beskaeringer()) {
+      const r = this._row(b.imageId, b.format);
+      if (r && r.titel == null && existsSync(b.input)) {
+        db.run('UPDATE canvas_kanter SET titel=? WHERE image_id=? AND format=?', b.navn, b.imageId, b.format);
+      }
+    }
+    const roerte = new Set();
+    for (const { id, fra } of db.all('SELECT DISTINCT image_id AS id, titel AS fra FROM canvas_kanter WHERE titel IS NOT NULL')) {
+      let titel;
+      try { titel = this.works.get(id)?.effective?.title; } catch { continue; }
+      const til = mappeNavn(titel);
+      if (!til || til === fra) continue;
+      try {
+        this._flytVaerk(id, fra, til);
+        ud.push({ fra, til });
+        roerte.add(fra).add(til);
+      } catch (err) {
+        this._meld(`the files of ${til} stay in ${fra}: ${String(err?.message || err).slice(0, 200)}`);
+      }
+    }
+    if (roerte.size) {
+      const alle = this.beskaeringer();
+      for (const navn of roerte) this._retJob(navn, alle);
+    }
+    return ud;
+  }
+
+  _flytVaerk(imageId, fra, til) {
+    const db = this.catalog.db;
+    const a = join(this.mappe, fra);
+    const b = join(this.mappe, til);
+    const deles = db.get('SELECT 1 AS x FROM canvas_kanter WHERE titel=? AND image_id<>?', fra, imageId);
+    const mine = new Set(db.all('SELECT format FROM canvas_kanter WHERE image_id=?', imageId).map((r) => r.format));
+    const trin = [];
+    if (existsSync(a)) {
+      const samme = existsSync(b) && sammeFil(a, b);
+      // Hele mappen omdoebes, naar den kun er dette vaerks og den nye ikke findes.
+      const hele = !deles && (!existsSync(b) || samme);
+      for (const navn of filerI(a)) {
+        const k = kantFil(navn, fra);
+        if (!k || (!hele && deles && !mine.has(k.format))) continue;
+        trin.push([join(a, navn), join(hele ? a : b, til + navn.slice(fra.length))]);
+      }
+      if (hele) trin.push([a, b]);
+    }
+    for (const [x, y] of trin) {
+      if (existsSync(y) && !sammeFil(x, y)) throw new Error(`${y.split(/[\\/]/).pop()} is already there`);
+    }
+    const gjort = [];
+    try {
+      if (trin.length && trin[trin.length - 1][0] !== a) mkdirSync(b, { recursive: true });
+      for (const [x, y] of trin) {
+        renameSync(x, y);
+        gjort.push([x, y]);
+      }
+    } catch (err) {
+      for (const [x, y] of gjort.reverse()) {
+        try { renameSync(y, x); } catch { /* bedste forsoeg */ }
+      }
+      throw err;
+    }
+    for (const r of db.all('SELECT format, kant_kilde FROM canvas_kanter WHERE image_id=?', imageId)) {
+      const navn = r.kant_kilde ? r.kant_kilde.split(/[\\/]/).pop() : null;
+      const kilde = navn && kantFil(navn, fra) ? join(b, til + navn.slice(fra.length)) : r.kant_kilde;
+      db.run('UPDATE canvas_kanter SET titel=?, kant_kilde=? WHERE image_id=? AND format=?', til, kilde, imageId, r.format);
+    }
+    this._rydTom(a);
+  }
+
+  // En mappe uden andet end job.json er faerdig og fjernes.
+  _rydTom(mappe) {
+    let navne;
+    try { navne = readdirSync(mappe); } catch { return; }
+    if (navne.some((n) => n !== 'job.json' && n !== '.DS_Store')) return;
+    try { rmSync(mappe, { recursive: true, force: true }); } catch { /* bliver liggende */ }
+  }
+
+  // job.json skrives om, naar den ikke har netop de beskaeringer, der skal
+  // til Firefly. Er der ingen, er den vaek.
+  _retJob(navn, alle) {
+    const job = join(this.mappe, navn, 'job.json');
+    const skal = alle.filter((b) => b.navn === navn && b.foto);
+    if (skal.length) {
+      let har = null;
+      try { har = JSON.parse(readFileSync(job, 'utf8')); } catch { /* mangler */ }
+      const noegle = (l) => l.sort().join('|');
+      if (har?.title === navn && noegle((har.crops || []).map((c) => c.format)) === noegle(skal.map((b) => b.format))) return;
+      if (existsSync(join(this.mappe, navn))) this._skrivJob(navn, alle);
+    } else if (existsSync(job)) {
+      rmSync(job, { force: true });
+      this._rydTom(join(this.mappe, navn));
+    }
+  }
+
+  // Raa pixels af et input: et lille billede til at sortere fra med, og
+  // hele billedet til den endelige sammenligning.
+  async _pixels(fil, lille) {
+    const sharp = await sharpMod();
+    let img = sharp(fil).removeAlpha().toColourspace('srgb');
+    if (lille) img = img.resize(128, 128, { fit: 'fill' });
+    return img.raw().toBuffer({ resolveWithObject: true });
+  }
+
+  async _ensInput(a, b) {
+    this.ensCache ??= new Map();
+    const noegle = `${a}|${mtimeAf(a)}|${b}|${mtimeAf(b)}`;
+    if (this.ensCache.has(noegle)) return this.ensCache.get(noegle);
+    let ens = true;
+    try {
+      for (const lille of [true, false]) {
+        const [x, y] = [await this._pixels(a, lille), await this._pixels(b, lille)];
+        if (x.info.width !== y.info.width || x.info.height !== y.info.height || x.data.length !== y.data.length) { ens = false; break; }
+        let sum = 0;
+        for (let i = 0; i < x.data.length; i++) sum += Math.abs(x.data[i] - y.data[i]);
+        if (sum / x.data.length > ENS_INPUT) { ens = false; break; }
+      }
+    } catch { ens = false; }
+    this.ensCache.set(noegle, ens);
+    return ens;
+  }
+
+  // Vaerker omdoebt foer 0.95.0: deres kanter ligger i en mappe, intet vaerk
+  // hedder. Er input i den det samme billede som input til en beskaering
+  // uden kanter, hoerer de sammen, og filerne flyttes over. Findes
+  // canvas-masteren i Print files, var de godkendt og bliver det igen. Er
+  // der tvivl, roeres mappen ikke. Returnerer [{ fra, til, formater }].
+  async reparer() {
+    const ud = [];
+    if (!this.mappe || !existsSync(this.mappe)) return ud;
+    const alle = this.beskaeringer();
+    const kendt = new Set(alle.flatMap((b) => [b.navn, mappeNavn(b.titel)]).map((n) => n.toLowerCase()));
+    for (const { titel } of this.catalog.db.all('SELECT DISTINCT titel FROM canvas_kanter WHERE titel IS NOT NULL')) kendt.add(titel.toLowerCase());
+    // Alle vaerker, ogsaa dem uden beskaeringer lige nu.
+    for (const { id } of this.catalog.db.all('SELECT image_id AS id FROM works')) {
+      try { kendt.add(mappeNavn(this.works.get(id)?.effective?.title).toLowerCase()); } catch { /* vaek */ }
+    }
+    const fund = [];
+    for (const d of readdirSync(this.mappe, { withFileTypes: true })) {
+      if (!d.isDirectory() || kendt.has(d.name.toLowerCase())) continue;
+      const mappe = join(this.mappe, d.name);
+      const formater = new Map();
+      for (const navn of filerI(mappe)) {
+        const k = kantFil(navn, d.name);
+        if (!k) continue;
+        if (!formater.has(k.format)) formater.set(k.format, { filer: [] });
+        const f = formater.get(k.format);
+        f.filer.push({ navn, art: k.art });
+        if (k.art === 'input') f.input = join(mappe, navn);
+        if (k.art === 'expanded') f.expanded = true;
+      }
+      const ejere = new Set();
+      const passer = [];
+      for (const [format, f] of formater) {
+        if (!f.input) continue;
+        for (const b of alle) {
+          if (!b.foto || b.format !== format || !existsSync(b.input)) continue;
+          if (!await this._ensInput(f.input, b.input)) continue;
+          ejere.add(b.imageId);
+          passer.push({ b, f });
+        }
+      }
+      if (ejere.size === 1) fund.push({ navn: d.name, mappe, passer });
+      else if (ejere.size > 1) this._meld(`the folder ${d.name} fits more than one work and is left alone`);
+    }
+    // To mapper med faerdige kanter til den samme beskaering: ikke til at vide.
+    const noegle = (b) => `${b.imageId}|${b.format}`;
+    const antal = new Map();
+    for (const x of fund) for (const { b, f } of x.passer) if (f.expanded) antal.set(noegle(b), (antal.get(noegle(b)) || 0) + 1);
+    for (const { navn, mappe, passer } of fund) {
+      const formater = [];
+      for (const { b, f } of passer) {
+        if (f.expanded) {
+          if (antal.get(noegle(b)) > 1 || existsSync(b.expanded) || kantGigaFiler(b.mappe, b.navn, b.format).length) {
+            this._meld(`${b.navn} ${b.format}: finished edges in ${navn} are left alone, there are others`);
+            continue;
+          }
+          const gjort = [];
+          try {
+            for (const x of f.filer.filter((y) => y.art !== 'input')) {
+              const til = join(b.mappe, b.navn + x.navn.slice(navn.length));
+              renameSync(join(mappe, x.navn), til);
+              gjort.push([join(mappe, x.navn), til]);
+            }
+          } catch (err) {
+            for (const [x, y] of gjort.reverse()) {
+              try { renameSync(y, x); } catch { /* bedste forsoeg */ }
+            }
+            this._meld(`${b.navn} ${b.format}: could not be moved from ${navn}: ${String(err?.message || err).slice(0, 160)}`);
+            continue;
+          }
+          await this._tjekEn(b, { godkendt: existsSync(b.canvasMaster) });
+          formater.push(b.format);
+        }
+        // Det gamle input er det samme som det nye.
+        await this._slet(f.input);
+      }
+      this._rydTom(mappe);
+      if (formater.length) {
+        this._skrivJob(passer[0].b.navn, alle);
+        ud.push({ fra: navn, til: passer[0].b.navn, formater });
+      }
+    }
+    return ud;
+  }
+
+  // Mapperne rejected/ fra foer 0.95.0 i papirkurven. Returnerer
+  // { filer, bytes, ok }.
+  async rydRejected() {
+    const ud = { filer: 0, bytes: 0, ok: true };
+    if (!this.mappe || !existsSync(this.mappe)) return { ...ud, ok: false };
+    for (const d of readdirSync(this.mappe, { withFileTypes: true })) {
+      const mappe = join(this.mappe, d.name);
+      const sti = join(mappe, 'rejected');
+      if (!d.isDirectory() || !existsSync(sti)) continue;
+      const st = stoerrelseAf(sti);
+      if (!await this._slet(sti)) { ud.ok = false; continue; }
+      ud.filer += st.filer;
+      ud.bytes += st.bytes;
+      this._rydTom(mappe);
+    }
+    return ud;
+  }
+
+  // Beskaeringen er fjernet i Crop: ryd() tager dens filer.
+  kasser(imageId, format) {
+    this.catalog.db.run('UPDATE canvas_kanter SET kasseret=1 WHERE image_id=? AND format=?', imageId, format);
+  }
+
+  // Kanternes filer til én beskaering.
+  filer(imageId, format) {
+    const b = this.beskaeringer(imageId).find((x) => x.format === format);
+    if (!b) return [];
+    return filerI(b.mappe).filter((n) => kantFil(n, b.navn)?.format === format).map((n) => join(b.mappe, n));
+  }
+
+  // Et vaerks egen mappe i Canvas edges, eller null, naar den ikke findes
+  // eller deles med et andet vaerk.
+  egenMappeFor(imageId) {
+    const navn = this.catalog.db.get('SELECT titel FROM canvas_kanter WHERE image_id=? AND titel IS NOT NULL LIMIT 1', imageId)?.titel;
+    if (!navn || !this.mappe) return null;
+    if (this.catalog.db.get('SELECT 1 AS x FROM canvas_kanter WHERE titel=? AND image_id<>?', navn, imageId)) return null;
+    const mappe = join(this.mappe, navn);
+    return existsSync(mappe) ? mappe : null;
+  }
+
+  // Vaerket er kasseret: dets mappe i papirkurven.
+  async sletVaerk(imageId, mappe) {
+    if (!await this._slet(mappe)) return false;
+    this.catalog.db.run('DELETE FROM canvas_kanter WHERE image_id=?', imageId);
+    return true;
+  }
+
+  // Rydder op efter beskaeringer der er kasseret (fjernet i Crop, eller
+  // formatet slaaet fra): deres input, udvidede fil og canvas-giga-filer
+  // gaar i papirkurven, og raekken slettes. En beskaering der bare ikke er
+  // der lige nu, og et vaerk der ikke laengere er et fotografi, beholder
+  // sine filer og er kun ude af job.json. En mappe appen ikke kender, roeres
+  // ikke. Returnerer [{ titel, format }] for det der blev ryddet.
+  async ryd() {
     if (!this.mappe || !existsSync(this.mappe)) return [];
     const alle = this.beskaeringer();
-    const vaerker = new Map();
-    const ids = this.catalog.db.all(
-      `SELECT DISTINCT v.image_id AS id FROM versions v JOIN images i ON i.id=v.image_id
-       JOIN files f ON f.id=COALESCE(v.file_id, i.master_file_id)
-       WHERE f.present=1 AND f.rel_path LIKE 'Approved/%/Masters/%'`
-    ).map((r) => r.id);
-    for (const imageId of ids) {
-      let work;
-      try { work = this.works.get(imageId); } catch { continue; }
-      const titel = work?.effective?.title;
-      if (!titel || !String(work.category || '').trim()) continue;
-      if (!vaerker.has(titel)) vaerker.set(titel, imageId);
+    const aktive = new Set(alle.map((b) => `${b.imageId}|${b.format}`));
+    // En beskaering der er kommet igen, er ikke kasseret mere.
+    for (const b of alle) {
+      if (existsSync(b.crop)) this.catalog.db.run('UPDATE canvas_kanter SET kasseret=0 WHERE image_id=? AND format=? AND kasseret=1', b.imageId, b.format);
     }
-    const aktive = new Set(alle.filter((b) => b.foto).map((b) => `${b.titel}|${formatX(b.format)}`));
+    const mapper = new Map();
+    for (const { id, titel } of this.catalog.db.all('SELECT DISTINCT image_id AS id, titel FROM canvas_kanter WHERE titel IS NOT NULL')) {
+      if (!mapper.has(titel)) mapper.set(titel, new Set());
+      mapper.get(titel).add(id);
+    }
     const ryddet = [];
-    let mapper;
-    try { mapper = readdirSync(this.mappe, { withFileTypes: true }).filter((d) => d.isDirectory()); } catch { return []; }
-    for (const d of mapper) {
-      const titel = d.name;
-      if (!vaerker.has(titel)) continue;
-      const mappe = join(this.mappe, titel);
-      let filer;
-      try { filer = readdirSync(mappe); } catch { continue; }
-      const praefiks = `${titel} `;
-      const vaek = new Map();
-      for (const navn of filer) {
-        if (!navn.startsWith(praefiks)) continue;
-        const m = /^(\d+x\d+) (input\.jpg|expanded\.png|canvas-giga.*\.png)$/i.exec(navn.slice(praefiks.length));
-        if (!m || aktive.has(`${titel}|${m[1]}`)) continue;
-        if (!vaek.has(m[1])) vaek.set(m[1], []);
-        vaek.get(m[1]).push(join(mappe, navn));
+    for (const [navn, ids] of mapper) {
+      const mappe = join(this.mappe, navn);
+      const filer = new Map();
+      for (const n of filerI(mappe)) {
+        const k = kantFil(n, navn);
+        if (!k) continue;
+        if (!filer.has(k.format)) filer.set(k.format, []);
+        filer.get(k.format).push({ fil: join(mappe, n), art: k.art });
       }
-      if (!vaek.size) continue;
-      const imageId = vaerker.get(titel);
-      for (const [fx, liste] of vaek) {
-        for (const fil of liste) tilRejected(fil, mappe);
-        const format = fx.replace('x', ':');
-        this.catalog.db.run('DELETE FROM canvas_kanter WHERE image_id=? AND format=?', imageId, format);
-        ryddet.push({ titel, format });
+      const fra = new Map([...ids].map((id) => [id, new Set(this.works.formaterFra(id))]));
+      const raekker = this.catalog.db.all('SELECT image_id, format, kasseret FROM canvas_kanter WHERE titel=?', navn);
+      const formater = new Set([...filer.keys(), ...raekker.map((r) => r.format)]);
+      for (const format of formater) {
+        // Bruger et vaerk i mappen formatet, bliver filerne.
+        if ([...ids].some((id) => aktive.has(`${id}|${format}`))) continue;
+        const mine = raekker.filter((r) => r.format === format);
+        const liste = filer.get(format) || [];
+        const kasseret = mine.length
+          ? mine.every((r) => r.kasseret || fra.get(r.image_id).has(format))
+          // Uden raekke: rester fra en tidligere oprydning.
+          : [...ids].every((id) => fra.get(id).has(format)) || liste.every((x) => x.art === 'giga');
+        if (!kasseret || !await this._sletAlle(liste.map((x) => x.fil))) continue;
+        for (const r of mine) this.catalog.db.run('DELETE FROM canvas_kanter WHERE image_id=? AND format=?', r.image_id, format);
+        ryddet.push({ titel: navn, format });
       }
-      const job = join(mappe, 'job.json');
-      if (alle.some((b) => b.titel === titel && b.foto)) this._skrivJob(titel, alle);
-      else tilRejected(job, mappe);
+      this._retJob(navn, alle);
+      this._rydTom(mappe);
     }
     return ryddet;
   }
@@ -833,6 +1151,11 @@ export class CanvasKanter {
     return this.igang ? this.igang.koer(`${b.imageId}|${b.format}`, fn) : fn();
   }
 
+  // Laver canvas-masteren om, hvor printmasteren eller kanterne er blevet
+  // nye: en stoerre -giga af beskaeringen, eller kanterne forstoerret i
+  // Gigapixel. Kanter godkendt foer 0.89.0 (uden master_kilde) laves kun om,
+  // naar printmasteren er en anden end dengang. Returnerer
+  // { lavet: [{ navn, fil, kilde }], venter }.
   async opdaterMastre() {
     const lavet = [];
     let venter = false;
@@ -864,6 +1187,11 @@ export class CanvasKanter {
         });
         continue;
       }
+      // Vaerket er omdoebt: den samme printmaster under et nyt navn.
+      if (r.master_kilde && r.master_kilde !== pm.fil && r.master_kilde_mtime === pmMtime && !existsSync(r.master_kilde)) {
+        r.master_kilde = pm.fil;
+        this._gem(b.imageId, b.format, { master_kilde: pm.fil });
+      }
       const ens = existsSync(b.canvasMaster) && r.master_kilde === pm.fil && r.master_kilde_mtime === pmMtime
         && r.kant_kilde === kilde.fil && r.kant_kilde_mtime === kilde.mtime;
       if (ens) continue;
@@ -883,10 +1211,10 @@ export class CanvasKanter {
       const b = this._find(imageId, format);
       const r = this._row(imageId, format);
       if (r?.status !== 'approved' || !existsSync(b.expanded)) throw new Error(`Approve the canvas edges of ${b.titel} ${format} first`);
-      const navne = filnavne(b.titel, format);
+      const navne = filnavne(b.navn, format);
       const udvidetB = r.input_b + 2 * r.kant_px;
       let dest = null;
-      for (const x of kantGigaFiler(b.mappe, b.titel, format)) {
+      for (const x of kantGigaFiler(b.mappe, b.navn, format)) {
         const bredde = await this._bredde(x.fil, x.mtime);
         if (bredde && bredde <= udvidetB * 1.05) { dest = x.fil; break; }
       }
@@ -904,20 +1232,19 @@ export class CanvasKanter {
     return ud;
   }
 
-  // Reject: den udvidede fil (og en canvas-master) til rejected/, og status
-  // tilbage til Ready for AI.
-  afvis(imageId, format) {
+  // Reject: den udvidede fil (og en canvas-master og Gigapixel-filer) i
+  // papirkurven, og status tilbage til Ready for AI.
+  async afvis(imageId, format) {
     const b = this._find(imageId, format);
     if (!b.foto) throw new Error('This work is not a photograph, so it has no canvas edges');
-    tilRejected(b.expanded, b.mappe);
-    tilRejected(b.canvasMaster, b.mappe);
-    for (const x of kantGigaFiler(b.mappe, b.titel, format)) tilRejected(x.fil, b.mappe);
+    const filer = [b.expanded, b.canvasMaster, ...kantGigaFiler(b.mappe, b.navn, format).map((x) => x.fil)];
+    if (!await this._sletAlle(filer)) throw new Error('The files could not be moved to the Trash, so nothing was rejected');
     this._gem(imageId, format, {
       status: null, tjek_mtime: null, fejl: null, afvigelse: null, skaleret: 0,
       master_kant_x: null, master_kant_y: null, master_kilde_mtime: null,
       master_kilde: null, kant_kilde: null, kant_kilde_mtime: null, kant_forstoerret: 0, kant_dpi: null, front_dpi: null, kant_bredde: null,
     });
-    this._skrivJob(b.titel, this.beskaeringer());
+    this._skrivJob(b.navn, this.beskaeringer());
   }
 
   async eksporter(imageId, format, stoerrelse) {

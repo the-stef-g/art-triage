@@ -366,6 +366,8 @@ export class Catalog extends EventEmitter {
     for (const [navn, type] of [
       ['master_kilde', 'TEXT'], ['kant_kilde', 'TEXT'], ['kant_kilde_mtime', 'INTEGER'],
       ['kant_forstoerret', 'INTEGER'], ['kant_dpi', 'INTEGER'], ['front_dpi', 'INTEGER'], ['kant_bredde', 'INTEGER'],
+      // Den titel kanternes filer ligger under, og en beskaering der er kasseret.
+      ['titel', 'TEXT'], ['kasseret', 'INTEGER'],
     ]) {
       if (!kantKolonner.includes(navn)) this.db.exec(`ALTER TABLE canvas_kanter ADD COLUMN ${navn} ${type}`);
     }
