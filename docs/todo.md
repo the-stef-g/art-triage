@@ -14,6 +14,27 @@ Stef skal scrolle ned i højre kolonne for at nå *Enlarge in Gigapixel*, når l
 
 **Test.** smoke:crop: vælg en canvas-kant i Print; der er præcis én knap, den står over billederne og er synlig uden at scrolle i et vindue på 1280 × 720, og den sender stadig kanten til Gigapixel.
 
+### Print: klap færdige værker sammen
+
+Stef vil have listen i Print kortere: et værk, hvor alt er forstørret, skal kunne klappes sammen, og det skal ske af sig selv, når markeringen går videre til et andet værk.
+
+**Diagnose.** Listen viser altid alle linjer for hvert værk (`PrintList.jsx`, `lavPrintGrupper`). Overskriften tæller allerede, hvor mange der er forstørret rigtigt (`taelForstoerrede`), så det er kendt, hvornår et værk er komplet. Piletasterne går igennem `printLinjer(grupper)`, og sammenklappede linjer skal derfor også ud derfra.
+
+**Løsning.**
+- En pil foran værkets navn, og hele overskriften kan klikkes: åbn og luk, også et værk der ikke er komplet. Sammenklappet ses kun overskriften med lille billede, navn, *✓ 4 of 4 enlarged* og eventuelt *canvas edges not ready*.
+- **Komplet** er, når alle værkets linjer (beskæringer og canvas-kanter) har den rigtige forstørrelse. For lille eller for stor tæller ikke. En fri beskæring har intet mål og holder ikke værket åbent.
+- **Luk af sig selv:** når markeringen flytter til et andet værk (klik eller piletast), og det værk man forlader er komplet. Bliver det først komplet, efter at man er gået videre, lukker det, når den sidste forstørrelse er på plads. Værket med markeringen lukkes aldrig af sig selv.
+- Værker der er komplette, når Print åbnes, er lukkede fra start.
+- **Åbn af sig selv:** får et lukket værk en linje, der skal laves (en ny beskæring, en kant godkendt i Canvas, en forstørrelse med forkert størrelse), åbner det igen. *Next* for en for stor forstørrelse åbner også værket.
+- Piletaster og Skift+klik springer lukkede værkers linjer over. Lukker man det værk, der har markeringen, går den til den næste synlige linje.
+- Ringen for en printfil, der er ved at blive lavet, vises i overskriften, når værket er lukket.
+- Det man selv har åbnet eller lukket, huskes, også efter genstart. Et komplet værk man åbner, lukker igen, når man går fra det.
+- *Collapse finished* og *Expand all* over listen.
+
+**Test.**
+- Unit (`printgrupper`): komplet eller ikke (for lille, for stor, fri beskæring, kanter); linjerne til piletasterne uden lukkede værker; lukker ved skift fra et komplet værk, men ikke fra et der mangler; åbner igen ved en ny linje; valget huskes.
+- smoke:crop med to værker: gør det ene komplet, gå videre med pil ned, og det er lukket; pil op springer det over; klik på overskriften åbner det; det andet værk, der mangler noget, bliver åbent.
+
 ## Venter på en afklaring
 
 Intet lige nu. Fortrydelsesret og betaling er afgjort 30. oktober 2026: prints har 14 dages fortrydelsesret, og beløbet reserveres ved bestilling og trækkes ved afsendelse. Hele beslutningen står i sitets repo, `docs/fortrydelsesret-og-betaling.md` i `the-stef-g/stefs.cloud`.
