@@ -617,7 +617,10 @@ export function buildProduct(work, media, {
   // Soegeordene som tags. Uden ord har produktet ingen tags: appen
   // overruler shoppen.
   if (Array.isArray(tagIds)) produkt.tags = tagIds.map((id) => ({ id }));
+  // En skulptur uden pris er ikke til salg: prisen sendes tom, saa en pris
+  // fra foer ogsaa forsvinder. Sitet skriver selv "Not for sale".
   if (work.unique && work.price) produkt.regular_price = work.price;
+  else if (work.category === SKULPTUR) produkt.regular_price = '';
   // Vaegten i shoppens egen enhed (tekst); tom fjerner den, null roerer den ikke.
   if (vaegt !== null) produkt.weight = vaegt;
   if (create) {
@@ -770,7 +773,7 @@ export class ShopSync {
     if (!work.description) mangler.push('The description is empty');
     if (!work.altText) mangler.push('The alt text is empty');
     if (!work.effective.year) mangler.push('Set the year');
-    if (work.unique && !work.price) mangler.push('Set the price');
+    if (work.unique && !work.price && work.category !== SKULPTUR) mangler.push('Set the price');
     if (work.category === SKULPTUR && work.dimensions && !rensMaal(work.dimensions)) {
       mangler.push(`Write the dimensions as ${MAAL_HJAELP}`);
     }
@@ -968,7 +971,7 @@ export class ShopSync {
     }
     this._del = this._dele;
     this._trin('Done');
-    return { productId: produkt.id, status: produkt.status, link: produkt.permalink ?? null, created: create, advarsel };
+    return { productId: produkt.id, status: produkt.status, link: produkt.permalink ?? null, created: create, advarsel, udenPris: work.category === SKULPTUR && !work.price };
   }
 
   // Varianterne i shoppen, saa de svarer til prislisten: de manglende

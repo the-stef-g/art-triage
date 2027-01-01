@@ -79,6 +79,8 @@ const FELTER = {
     if (!s) return null;
     const n = s.replace(',', '.');
     if (!/^\d+(\.\d{1,2})?$/.test(n)) throw new Error('The price must be a number such as 1200 or 1200.50');
+    // 0 ville goere vaerket gratis i shoppen.
+    if (Number(n) === 0) throw new Error('A price of 0 would make the work free in the shop. Leave the field empty if it has no price');
     return n;
   },
   notes: tekst,

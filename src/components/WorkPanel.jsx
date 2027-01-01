@@ -398,6 +398,7 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
               onChange={set('price')}
               onBlur={blurSave('price', 'price', work.price)}
             />
+          {skulptur && !work.price && <span className="vaerk-tael pris-mangler">No price: not for sale</span>}
           </label>
         </div>
       )}
@@ -467,7 +468,7 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
     ['Year', Boolean(work.effective.year)],
     ['Description', Boolean(work.description)],
     ['Alt text', Boolean(work.altText)],
-    ...(work.unique ? [['Price', Boolean(work.price)]] : []),
+    ...(work.unique ? [[skulptur && !work.price ? 'Price missing: not for sale' : 'Price', Boolean(work.price)]] : []),
     ...(skulptur
       ? [['Video', Boolean(work.video)], ['Dimensions', Boolean(work.dimensions)], ['Weight', Boolean(work.weight)]]
       : [[`Crops (${work.crops?.length || 0})`, (work.crops?.length || 0) > 0]]),
@@ -499,6 +500,11 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
             ? `Product ${work.wooProductId} is published in the shop. Sending again overwrites the texts there.`
             : `Product ${work.wooProductId} is a draft in the shop. Update shop sends the texts and publishes it; Publish only publishes it. Either moves the work to Shop.`}
       </p>
+      {skulptur && !work.price && (
+        <p className="kant-advarsel pris-mangler">
+          ⚠︎ No price. It can be sent, and the site shows it as Not for sale. Write a price if it is for sale.
+        </p>
+      )}
       <div className="knapraekke">
         <button
           className={!work.wooProductId || work.shopAendret ? 'primaer' : ''}

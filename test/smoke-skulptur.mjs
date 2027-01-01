@@ -103,7 +103,6 @@ try {
   // Maal og vaegt.
   for (const [navn, v] of [['Height in cm', '30'], ['Width in cm', '8'], ['Depth in cm', '4,5']]) await page.getByLabel(navn).fill(v);
   await page.getByLabel('Weight (g)').fill('250');
-  await page.getByLabel('Price (DKK)').fill('100').catch(() => {});
   await page.keyboard.press('Tab');
   await page.waitForFunction(() => /H 30 × W 8 × D 4\.5 cm/.test(document.querySelector('.skulptur-maal')?.textContent || ''), null, { timeout: 10000 });
   await page.waitForFunction(() => {
@@ -115,6 +114,9 @@ try {
     await page.evaluate(() => document.querySelector('.skulptur-drej video').play());
     await page.screenshot({ path: join(process.env.SKAERM, 'product.png') });
   }
+  // Uden pris siger appen det tydeligt, ved feltet og ved Send to shop.
+  const pris = await page.locator('.pris-mangler').allInnerTexts();
+  if (pris.length !== 2 || !pris.every((t) => /No price/.test(t))) throw new Error(`Den manglende pris vises ikke: ${JSON.stringify(pris)}`);
   // Crop og Print er tomme for den.
   for (const navn of ['Crop', 'Print']) {
     const n = await page.locator('.fase', { hasText: navn }).locator('.antal').innerText().catch(() => '0');

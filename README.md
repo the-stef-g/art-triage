@@ -192,6 +192,8 @@ A sculpture is a transparent PNG and, if there is one, a video with the same nam
 
 **Dimensions and weight.** Height, width and depth are three small fields that write the text in one fixed form, `H 30 × W 8 × D 4.5 cm`; with *Round* it is `Ø 11 × D 2.5 cm`. The site reads that text, so a sculpture with dimensions in any other form cannot be sent. *Weight (g)* is for all unique works, paintings too. The app asks the shop which weight unit it uses and converts. If the shop does not answer, everything but the weight is sent, and the queue says so; the work then shows as changed until the weight has been sent.
 
+**Not for sale.** A sculpture can be sent without a price: it is published, cannot be bought, and the site writes *Not for sale* itself. The app says clearly that the price is missing, by the field, in the checklist, above *Send to shop* and in the queue afterwards. Clearing the price later and pressing *Update shop* removes it in the shop too. A painting still needs a price, and a price of 0 is refused, for that would make the work free.
+
 **The picture in the shop** is a PNG with its transparency when the work is a sculpture and the picture is transparent. All other works are sent as JPEG, as before. The video is sent unchanged.
 
 **Texts and keywords** are made from your notes, so nothing is written by itself: write the notes and press *Write texts*. Claude is told that it is a real object, and must not name a kind of wood, an age or a meaning that is not in the notes; if a kind of wood still turns up in a text, a warning shows. Every sculpture gets the keywords `wood` and `handmade`, and at most three more. The picture is sent to Claude on a neutral grey, in a copy that is deleted again, so the background does not become a colour word.

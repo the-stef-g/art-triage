@@ -1207,10 +1207,28 @@ describe('skulpturer', () => {
     expect(af({ unique: false, weight: 250 })).toBe(af({ unique: false }));
   });
 
-  it('uden pris eller med maal i en anden form sendes den ikke', async () => {
-    const uden = await skulptur('uden.png', { price: '' });
+  it('uden pris sendes den med en tom pris, og en pris fra foer fjernes', async () => {
+    const id = await skulptur('uden.png', { price: '' });
+    const a = attrapShop({ vaegtenhed: 'g' });
+    expect(shopFor(a.fetchImpl).problems(works.get(id))).toEqual([]);
+    expect((await shopFor(a.fetchImpl).send(id)).udenPris).toBe(true);
+    expect(sendt(a.kald)).toMatchObject({ type: 'simple', regular_price: '', stock_quantity: 1 });
+    works.save(id, { price: '100' });
+    const b = attrapShop({ vaegtenhed: 'g' });
+    expect((await shopFor(b.fetchImpl).send(id)).udenPris).toBe(false);
+    expect(sendt(b.kald, 'PUT').regular_price).toBe('100');
+    works.save(id, { price: '' });
+    const c = attrapShop({ vaegtenhed: 'g' });
+    await shopFor(c.fetchImpl).send(id);
+    expect(sendt(c.kald, 'PUT').regular_price).toBe('');
+    // 0 ville vaere gratis.
+    expect(() => works.save(id, { price: '0' })).toThrow(/free in the shop/);
+  });
+
+  it('et maleri uden pris eller en skulptur med maal i en anden form sendes ikke', async () => {
+    const maleri = await skulptur('maleri.png', { category: 'Paintings', price: '' });
     const { kald, fetchImpl } = attrapShop({ vaegtenhed: 'g' });
-    await expect(shopFor(fetchImpl).send(uden)).rejects.toThrow(/Set the price/);
+    await expect(shopFor(fetchImpl).send(maleri)).rejects.toThrow(/Set the price/);
     const gammel = await skulptur('gammel.png');
     db.run("UPDATE works SET dimensions='30 x 8 cm' WHERE image_id=?", gammel);
     await expect(shopFor(fetchImpl).send(gammel)).rejects.toThrow(/Write the dimensions as/);

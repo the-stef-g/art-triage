@@ -43,6 +43,7 @@ Sitet læser de her ting, så formen skal være præcis sådan (fra version 0.97
 
 - **Attributten `Dimensions`** har én af to former: `H 30 × W 8 × D 4.5 cm` eller `Ø 11 × D 2.5 cm`. Højden står først, tallene har punktum som decimaltegn, og tegnet er `×`, ikke `x`. Malerier har fri tekst som før.
 - **`weight`** på produktet er vægten i shoppens egen enhed (`woocommerce_weight_unit`), som tekst. Stef skriver den i gram i appen. Feltet mangler, hvis vægten ikke er kendt.
+- **Prisen** (`regular_price`) er tom, når en skulptur ikke er til salg. Produktet er udgivet og på lager, men kan ikke købes, og sitet skriver "Not for sale". Et maleri har altid en pris (fra version 0.97.1).
 - **Hovedbilledet** er en PNG med gennemsigtig baggrund. Andre kategorier er JPEG. Der er ingen beskæringer.
 - **`work_video`** er en H.264-video i dobbelt højde: farven øverst og masken nederst (hvid er skulpturen, sort er tomt). Farven er allerede ganget med masken. En almindelig `<video>` viser de to halvdele over hinanden; de sættes sammen med WebGL. Appen sender filen uændret.
 - **Kategorien** er `Sculptures`. Alle skulpturer har søgeordene `wood` og `handmade`.

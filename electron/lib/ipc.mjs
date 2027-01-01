@@ -1181,7 +1181,9 @@ export class AppSession {
       } else {
         k.status = 'sendt';
         k.besked = res.created ? `Created draft product ${res.productId}` : `Updated product ${res.productId}`;
-        if (res.advarsel) { k.advarsel = res.advarsel; this.log(`shop: ${k.titel}: ${res.advarsel}`); }
+        // Uden pris siges det ogsaa i koeen, hvis det var en forglemmelse.
+        const adv = [res.advarsel, res.udenPris ? 'Sent without a price, so the site shows it as Not for sale.' : null].filter(Boolean).join(' ');
+        if (adv) { k.advarsel = adv; this.log(`shop: ${k.titel}: ${adv}`); }
         k.productId = res.productId;
         this.log(`shop: ${k.titel} sent (product ${res.productId})`);
       }

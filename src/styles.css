@@ -1212,3 +1212,4 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
 .skulptur-maal-navn { font-size: 11px; color: var(--tekst-svag); }
 .skulptur-maal .vaerk-raekke { align-items: flex-end; }
 .skulptur-maal .vaerk-raekke .vaerk-check { flex: 0 0 auto; padding-bottom: 5px; }
+.vaerk .pris-mangler { color: var(--kandidat); }
