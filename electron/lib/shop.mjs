@@ -206,15 +206,28 @@ export class ShopClient {
     if (!res.ok) {
       const grund = data?.message ? `: ${String(data.message).replace(/<[^>]+>/g, '')}` : '';
       if (res.status === 401 || res.status === 403) {
-        throw new ShopError(`The shop rejected the ${kind === 'woo' ? 'WooCommerce key' : 'WordPress application password'}${grund}`, { status: res.status });
+        const wp = auth === this.wp;
+        const spaerret = wp ? '. If the password is right, a security plugin in WordPress (FluentAuth) may have blocked your internet address' : '';
+        throw new ShopError(`The shop rejected the ${wp ? 'WordPress application password' : 'WooCommerce key'}${grund.replace(/\.$/, '')}${spaerret}`, { status: res.status });
       }
       throw new ShopError(`The shop answered ${res.status}${grund}`, { status: res.status, code: data?.code ?? null });
     }
     return data;
   }
 
-  wc(method, path, json) {
-    return this._request(this.woo, 'woo', method, path, { json });
+  // WordPress-loginet bruges ogsaa til WooCommerce. WordPress proever nemlig
+  // ethvert Basic-login som application password, saa hvert kald med
+  // WooCommerce-noeglen staar som et fejlet login i FluentAuth, og efter for
+  // mange spaerres adressen. Noeglen bruges kun uden WordPress-login, eller
+  // naar det bliver afvist (kaldet er saa ikke udfoert og kan sendes igen).
+  async wc(method, path, json) {
+    if (!this.wp) return this._request(this.woo, 'woo', method, path, { json });
+    try {
+      return await this._request(this.wp, 'woo', method, path, { json });
+    } catch (err) {
+      if (!this.woo || ![401, 403].includes(err?.status)) throw err;
+      return this._request(this.woo, 'woo', method, path, { json });
+    }
   }
 
   wpApi(method, path, json) {

@@ -10,7 +10,7 @@ import { Catalog } from '../electron/lib/catalog.mjs';
 import { Works } from '../electron/lib/works.mjs';
 import { Thumbnailer } from '../electron/lib/thumbs.mjs';
 import { lavMaster } from '../electron/lib/master.mjs';
-import { laesMaal, skrivMaal, rensMaal, cmTal, vaegtIEnhed } from '../electron/lib/skulpturmaal.mjs';
+import { laesMaal, skrivMaal, medKomma, rensMaal, cmTal, vaegtIEnhed } from '../electron/lib/skulpturmaal.mjs';
 import { videoVed, videoTilMaster, pngMedAlfa, erGennemsigtigt, medGraaKopi } from '../electron/lib/skulptur.mjs';
 import { maalFarver, retFarver } from '../electron/lib/farver.mjs';
 import { buildRequest, KeywordRunner, SYSTEM_PROMPT, SKULPTUR_SYSTEM_PROMPT, skulpturOrd } from '../electron/lib/keywords.mjs';
@@ -67,6 +67,14 @@ async function tilMaster() {
 }
 
 describe('maal og vaegt', () => {
+  it('viser komma i appen og gemmer punktum', () => {
+    expect(medKomma('17.5')).toBe('17,5');
+    expect(medKomma('H 30 × W 8 × D 4.5 cm')).toBe('H 30 × W 8 × D 4,5 cm');
+    expect(medKomma(null)).toBe('');
+    // Det der vises, kan skrives ind igen og giver den samme tekst.
+    for (const t of ['H 30.25 × W 8 × D 4.5 cm', 'Ø 11.5 × D 2.5 cm']) expect(rensMaal(medKomma(t))).toBe(t);
+  });
+
   it('skriver og laeser den faste form', () => {
     expect(skrivMaal({ h: '30', w: '8', d: '4,5' })).toBe('H 30 × W 8 × D 4.5 cm');
     expect(skrivMaal({ rund: true, h: '11', d: '2.50' })).toBe('Ø 11 × D 2.5 cm');

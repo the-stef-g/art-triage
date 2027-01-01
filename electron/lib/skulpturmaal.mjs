@@ -4,7 +4,14 @@
 // Maalene har en fast form, for sitet regner paa dem:
 //   H 30 × W 8 × D 4.5 cm     (hoejden foerst, punktum som decimaltegn)
 //   Ø 11 × D 2.5 cm           (en rund skulptur)
-export const MAAL_HJAELP = 'H 30 × W 8 × D 4.5 cm or Ø 11 × D 2.5 cm';
+//
+// I appen vises de med dansk komma; kun den gemte tekst har punktum.
+export const MAAL_HJAELP = 'H 30 × W 8 × D 4,5 cm or Ø 11 × D 2,5 cm';
+
+// Et tal eller en maaltekst, som Stef ser det: "4.5" -> "4,5".
+export function medKomma(v) {
+  return String(v ?? '').replace(/(\d)\.(\d)/g, '$1,$2');
+}
 
 // Et tal i cm som tekst med punktum, eller null: "17,5" -> "17.5".
 export function cmTal(v) {

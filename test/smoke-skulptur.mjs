@@ -64,6 +64,20 @@ try {
   page.on('pageerror', (e) => console.error(`[side] pageerror: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') console.error(`[side] console: ${m.text()}`); });
   await page.waitForFunction(() => document.visibilityState === 'visible', null, { timeout: 60000 });
+  // Claude-noeglen findes paa skrift, men ingen kald forlader testen.
+  await app.evaluate(({ ipcMain }) => {
+    const status = ipcMain._invokeHandlers.get('kw:status');
+    const hent = ipcMain._invokeHandlers.get('work:get');
+    ipcMain.removeHandler('kw:status');
+    ipcMain.handle('kw:status', async (...a) => ({ ...await status(...a), harKey: true }));
+    ipcMain.removeHandler('work:writeTexts');
+    ipcMain.handle('work:writeTexts', async (e, p) => {
+      const work = await hent(e, { imageId: p.imageId });
+      (globalThis.smokeNoter ||= []).push(work.notes);
+      return { work, warnings: [] };
+    });
+  });
+  await page.reload();
   await page.locator('.fase', { hasText: 'Sort' }).click({ timeout: 60000 });
   await page.waitForFunction(() => document.querySelectorAll('.tile').length === 1, null, { timeout: 45000 });
   // Den er markeret af sig selv, og den store visning ligger over flisen.
@@ -104,7 +118,7 @@ try {
   for (const [navn, v] of [['Height in cm', '30'], ['Width in cm', '8'], ['Depth in cm', '4,5']]) await page.getByLabel(navn).fill(v);
   await page.getByLabel('Weight (g)').fill('250');
   await page.keyboard.press('Tab');
-  await page.waitForFunction(() => /H 30 × W 8 × D 4\.5 cm/.test(document.querySelector('.skulptur-maal')?.textContent || ''), null, { timeout: 10000 });
+  await page.waitForFunction(() => /H 30 × W 8 × D 4,5 cm/.test(document.querySelector('.skulptur-maal')?.textContent || ''), null, { timeout: 10000 });
   await page.waitForFunction(() => {
     const li = [...document.querySelectorAll('.tjekliste li')];
     const ok = (t) => li.some((x) => x.textContent === t && !x.classList.contains('mangler'));
@@ -114,6 +128,32 @@ try {
     await page.evaluate(() => document.querySelector('.skulptur-drej video').play());
     await page.screenshot({ path: join(process.env.SKAERM, 'product.png') });
   }
+  // Efter gemning staar der stadig komma, ogsaa naar der blev skrevet punktum.
+  await page.getByLabel('Width in cm').fill('8.5');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.waitForFunction(() => document.querySelector('[aria-label="Width in cm"]')?.value === '8,5'
+    && document.querySelector('[aria-label="Depth in cm"]')?.value === '4,5', null, { timeout: 10000 });
+
+  // Write texts virker ved foerste klik, og Claude faar de nye noter. Musen
+  // trykkes ned og slippes det samme sted, som et rigtigt klik: gemningen
+  // sker imellem, og knappen maa ikke flytte sig. Claude er en attrap.
+  const knap = page.locator('.vaerk-kolonne button', { hasText: 'Write texts' });
+  if (await page.getByText('Write your notes first.').count() !== 1) throw new Error('Linjen om noter mangler');
+  await page.getByLabel('Your notes (sent to Claude)').fill('En opdigtet note');
+  await knap.scrollIntoViewIfNeeded();
+  const b = await knap.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.waitForFunction(() => !/Write your notes first\./.test(document.body.textContent), null, { timeout: 10000 });
+  await page.mouse.up();
+  const noter = await app.evaluate(async () => {
+    for (let i = 0; i < 50 && !globalThis.smokeNoter; i += 1) await new Promise((r) => { setTimeout(r, 100); });
+    return globalThis.smokeNoter;
+  });
+  if (noter?.join('|') !== 'En opdigtet note') throw new Error(`Write texts ved foerste klik gav ${JSON.stringify(noter)}`);
+
   // Uden pris siger appen det tydeligt, ved feltet og ved Send to shop.
   const pris = await page.locator('.pris-mangler').allInnerTexts();
   if (pris.length !== 2 || !pris.every((t) => /No price/.test(t))) throw new Error(`Den manglende pris vises ikke: ${JSON.stringify(pris)}`);

@@ -242,14 +242,43 @@ describe('noegler', () => {
     expect(kald).toHaveLength(0);
   });
 
-  it('bruger Woo-noeglen til produkter og WordPress-koden til medier', async () => {
+  it('bruger WordPress-koden til det hele, saa FluentAuth ikke ser fejlede logins', async () => {
     const { kald, fetchImpl } = attrapShop();
     const c = klient(fetchImpl);
     await c.wc('GET', '/products/categories');
     await c.uploadMedia(Buffer.from('x'), 'a.jpg', 'image/jpeg');
-    expect(kald[0].headers.Authorization).toBe(`Basic ${Buffer.from('ck_hemmelig:cs_hemmelig').toString('base64')}`);
+    expect(kald[0].headers.Authorization).toBe(`Basic ${Buffer.from('stef:abcd efgh').toString('base64')}`);
     expect(kald[1].headers.Authorization).toBe(`Basic ${Buffer.from('stef:abcd efgh').toString('base64')}`);
     expect(kald[1].url).toBe('https://shop.stefg.art/wp-json/wp/v2/media');
+  });
+
+  it('bruger WooCommerce-noeglen, naar WordPress-koden mangler eller afvises', async () => {
+    const woo = `Basic ${Buffer.from('ck_hemmelig:cs_hemmelig').toString('base64')}`;
+    const uden = attrapShop();
+    await new ShopClient({ wooKey: 'ck_hemmelig', wooSecret: 'cs_hemmelig', fetchImpl: uden.fetchImpl })
+      .wc('GET', '/products/categories');
+    expect(uden.kald.map((k) => k.headers.Authorization)).toEqual([woo]);
+
+    const { kald, fetchImpl } = attrapShop();
+    const logins = [];
+    const spaerret = async (url, init) => {
+      logins.push(init.headers.Authorization);
+      if (init.headers.Authorization !== woo) return { ok: false, status: 401, text: async () => JSON.stringify({ message: 'Sorry, you are not allowed to create posts as this user.' }) };
+      return fetchImpl(url, init);
+    };
+    expect((await klient(spaerret).wc('POST', '/products', { name: 'X' })).id).toBeGreaterThan(0);
+    expect(kald).toHaveLength(1); // kun ét produkt oprettet
+    expect(logins).toHaveLength(2);
+    const err = await klient(spaerret).uploadMedia(Buffer.from('x'), 'a.jpg', 'image/jpeg').catch((e) => e);
+    expect(err.message).toMatch(/rejected the WordPress application password: Sorry, .* as this user\. .*FluentAuth\) may have blocked/);
+    expect(err.status).toBe(401);
+  });
+
+  it('proever ikke den anden noegle ved andre fejl', async () => {
+    let n = 0;
+    const fejl = async () => { n += 1; return { ok: false, status: 400, text: async () => '{"message":"no"}' }; };
+    await expect(klient(fejl).wc('POST', '/products', {})).rejects.toThrow(/answered 400: no/);
+    expect(n).toBe(1);
   });
 });
 

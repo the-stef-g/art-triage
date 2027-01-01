@@ -27,6 +27,8 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
   const [busy, setBusy] = useState(false);
   // Farvevaelgeren melder hver bevaegelse; der gemmes, naar den staar stille.
   const farveTimer = useRef(null);
+  // Den gemning der er i gang (true, naar den lykkes), ellers null.
+  const gemmer = useRef(null);
   const [warnings, setWarnings] = useState([]);
   // Printformater, hvis canvas-kanter ikke er godkendt. Blokerer intet.
   const [kantMangler, setKantMangler] = useState([]);
@@ -111,13 +113,20 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
 
   // patch bruger databasens feltnavne. Ved en fejl rulles feltet tilbage
   // til det gemte, saa det der staar paa skaermen er det der er gemt.
-  const commit = async (patch) => {
-    try {
-      adopt(await invoke('work:save', { imageId, patch }));
-    } catch (err) {
-      onError(err);
-      adopt(work);
-    }
+  const commit = (patch) => {
+    const gemning = (async () => {
+      try {
+        adopt(await invoke('work:save', { imageId, patch }));
+        return true;
+      } catch (err) {
+        onError(err);
+        adopt(work);
+        return false;
+      }
+    })();
+    gemmer.current = gemning;
+    gemning.then(() => { if (gemmer.current === gemning) gemmer.current = null; });
+    return gemning;
   };
 
   const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target.value }));
@@ -164,6 +173,12 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
 
   const writeTexts = async (overwrite = false) => {
     setBusy(true);
+    // Klikket paa knappen gemmer foerst noterne. Claude skal have de nye, og
+    // kan de ikke gemmes, skrives der ikke ud fra de gamle.
+    if (gemmer.current && !(await gemmer.current)) {
+      setBusy(false);
+      return;
+    }
     try {
       const res = await invoke('work:writeTexts', { imageId, overwrite });
       if (res.needsConfirm) {
@@ -418,15 +433,17 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
           onBlur={blurSave('notes', 'notes', work.notes)}
         />
       </label>
-      {skulptur && !work.notes && (
-        <p className="vaerk-note">Write your notes first. Claude writes the texts and keywords of a sculpture from them, when you press Write texts.</p>
-      )}
       <div className="knapraekke">
         <button disabled={!kanSkrive || busy} onClick={() => writeTexts(false)} title={skriveHint}>
           {busy ? 'Writing …' : 'Write texts'}
         </button>
         {skriveHint && <span className="vaerk-note">{skriveHint}</span>}
       </div>
+      {/* Under knappen: linjen forsvinder, naar noterne gemmes, og det sker midt
+          i klikket. Stod den over, hoppede knappen vaek under musen. */}
+      {skulptur && !work.notes && (
+        <p className="vaerk-note">Write your notes first. Claude writes the texts and keywords of a sculpture from them, when you press Write texts.</p>
+      )}
       {/* Serien skal staa i teksterne. Uden Stefs rettelser skriver appen dem
           selv om; ellers siges det her. */}
       {work.serieIkkeITekst && work.editedTexts.length > 0 && (
