@@ -4,7 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+- **Product: mål med komma.** Skulpturens målfelter skal bruge dansk komma (`4,5`), både når man skriver, og når tallet er gemt. I dag kan man godt skrive komma, men feltet skifter til punktum bagefter (`4.5`), og hjælpeteksten nævner `17.5`. Teksten til shoppen skal stadig have punktum (`H 30 × W 8 × D 4.5 cm`), for den læser sitet. Punktum skal stadig kunne skrives.
 
 ## Venter på en afklaring
 
