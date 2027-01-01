@@ -10,6 +10,7 @@
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { extOf } from './util.mjs';
+import { SKULPTUR, erGennemsigtigt, medGraaKopi } from './skulptur.mjs';
 
 // Modellerne der kan vaelges i appen. Prisen er dollar pr. million tokens
 // og bruges til det loebende estimat i statuslinjen, saa forbruget er til
@@ -90,6 +91,41 @@ export const SYSTEM_PROMPT = [
   '- Say nothing you are not sure of. A wrong word is worse than a missing one.',
 ].join('\n');
 
+// Skulpturer: to faste ord, som appen selv laegger paa, og hoejst tre egne.
+export const SKULPTUR_ORD = ['wood', 'handmade'];
+export const MAX_SKULPTUR_ORD = 3;
+export const SKULPTUR_SYSTEM_PROMPT = [
+  'You write search keywords for sculptures in an artist\'s online art shop. The picture shows',
+  'one real, physical object, cut out on a plain grey background. It is not a photograph for',
+  'sale, and the grey is not part of the work. Customers type the words in the shop\'s search box.',
+  '',
+  `The app itself adds ${SKULPTUR_ORD.join(' and ')} to every sculpture, so never give those.`,
+  'Give at most three other keywords, and only words that truly fit this object. One is fine,',
+  'and so is none. Choose only from these kinds:',
+  '1. MATERIAL other than wood that can be seen or is in the artist\'s notes: string, fabric,',
+  '   yarn, metal, stone and the like.',
+  '2. FORM: what the object, or a clear shape in it, looks like: star, wheel, circle, spiral,',
+  '   tower, block and the like. Only when anyone would see it at once.',
+  '3. The COLOUR OF THE OBJECT, only when it strikes you at first glance. At most one, chosen',
+  '   only from this list: ' + FARVER.filter((f) => !['gold', 'silver'].includes(f)).join(', ') + '.',
+  '',
+  'Hard rules:',
+  '- The artist\'s notes are facts and come before what you think you see.',
+  '- Never a kind of wood (oak, pine, mahogany), an age or a meaning.',
+  '- Never a room, a use or an occasion: not living room, decoration, shelf or gift.',
+  '- Never sculpture, sculptures, statue, figure, art or artwork: sculptures is the shop\'s category.',
+  '- Never the title, a person, a place or a mood.',
+  '- Single words only, lowercase, British spelling. No two words that mean the same thing.',
+  '- Say nothing you are not sure of. A wrong word is worse than a missing one.',
+].join('\n');
+
+// Claudes svar om en skulptur plus de faste ord, som staar foerst.
+export function skulpturOrd(entries) {
+  const faste = new Set(SKULPTUR_ORD);
+  const egne = entries.filter((e) => !faste.has(e.word)).slice(0, MAX_SKULPTUR_ORD);
+  return [...SKULPTUR_ORD, ...egne.map((e) => e.word)].map((word, i) => ({ word, score: 900 - i }));
+}
+
 // Katalogets egne ord sendes med, saa den samme ting faar det samme ord
 // hver gang. Uden det bliver det wall paa ét billede og walls paa det
 // naeste, og saa samler et klik dem ikke laengere.
@@ -136,9 +172,11 @@ export function mediaTypeFor(path) {
 // Ordlisten ligger i sin egen cache-blok efter instruktionen. Den holdes
 // fast gennem en hel koersel, saa praefikset er ens fra billede til
 // billede og cachen holder; foerst naeste koersel henter en frisk liste.
-export function buildRequest({ model, base64, mediaType, vocabulary = null, titel = null, beskrivelse = null, noter = null }) {
-  const system = [{ type: 'text', text: SYSTEM_PROMPT }];
-  const ordblok = vocabularyBlock(vocabulary);
+export function buildRequest({ model, base64, mediaType, vocabulary = null, titel = null, beskrivelse = null, noter = null, kategori = null }) {
+  const skulptur = kategori === 'Sculptures';
+  const system = [{ type: 'text', text: skulptur ? SKULPTUR_SYSTEM_PROMPT : SYSTEM_PROMPT }];
+  // Katalogets ord er om billeder og ville traekke skulpturens ord skaevt.
+  const ordblok = skulptur ? null : vocabularyBlock(vocabulary);
   if (ordblok) system.push({ type: 'text', text: ordblok });
   system[system.length - 1].cache_control = { type: 'ephemeral' };
   return {
@@ -261,7 +299,7 @@ export class ClaudeKeywords {
   }
 
   // Returnerer { entries, usage, cost } for én billedfil.
-  async analyse(thumbPath, { titel = null, beskrivelse = null, noter = null } = {}) {
+  async analyse(thumbPath, { titel = null, beskrivelse = null, noter = null, kategori = null } = {}) {
     const client = await this._ensureClient();
     const base64 = readFileSync(thumbPath).toString('base64');
     const svar = await client.messages.create(
@@ -273,6 +311,7 @@ export class ClaudeKeywords {
         titel,
         beskrivelse,
         noter,
+        kategori,
       })
     );
     return {
@@ -366,9 +405,16 @@ export class KeywordRunner extends EventEmitter {
       this.catalog.markKeywordRun(file.id, this.service.model, 0);
       return true;
     }
+    const tekst = this.catalog.vaerkTekstForFil?.(file.id) || {};
+    const skulptur = tekst.kategori === SKULPTUR;
+    const spoerg = (sti) => this.service.analyse(sti, tekst);
     let res;
     try {
-      res = await this.service.analyse(thumbPath, this.catalog.vaerkTekstForFil?.(file.id) || {});
+      // En skulptur sendes paa neutral graa, saa baggrunden ikke giver et
+      // farveord. Kun kopien; filen roeres ikke.
+      res = skulptur && await erGennemsigtigt(absPath)
+        ? await medGraaKopi(absPath, THUMB_SIZE, this.catalog.getFile?.(file.id)?.rotation, spoerg)
+        : await spoerg(thumbPath);
     } catch (err) {
       const besked = fatalFejl(err);
       if (besked) {
@@ -387,10 +433,15 @@ export class KeywordRunner extends EventEmitter {
     // lidt, fjernes (Clam fik blue og saa turquoise).
     try {
       const { maalFarver, retFarver } = await import('./farver.mjs');
-      entries = retFarver(entries, await maalFarver(thumbPath), { fravalgt: this.catalog.farveFravalgt?.(file.id) });
+      // En skulptur maales uden det gennemsigtige, og appen laegger ingen
+      // farver paa selv: der er kun plads til faa ord.
+      entries = retFarver(entries, await maalFarver(skulptur ? absPath : thumbPath), {
+        fravalgt: this.catalog.farveFravalgt?.(file.id), laegPaa: !skulptur,
+      });
     } catch {
       // Kan billedet ikke maales, bruges Claudes ord som de er.
     }
+    if (skulptur) entries = skulpturOrd(entries);
     if (entries.length) this.catalog.saveKeywords(file.id, entries);
     this.catalog.markKeywordRun(file.id, this.service.model, entries.length);
     // En serie deler de ord de fleste af dens vaerker har.

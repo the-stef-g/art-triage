@@ -40,11 +40,14 @@ export function farveFor(r, g, b) {
 // lille udsnit af billedet er nok (64 x 64 pixels).
 export async function maalFarver(billedsti) {
   const sharp = (await import('sharp')).default;
-  const { data, info } = await sharp(billedsti).resize(64, 64, { fit: 'inside' }).removeAlpha().raw()
+  const { data, info } = await sharp(billedsti).resize(64, 64, { fit: 'inside' }).ensureAlpha().raw()
     .toBuffer({ resolveWithObject: true });
   const taelling = {};
-  const n = info.width * info.height;
+  // Det gennemsigtige om en skulptur er ikke en farve.
+  let n = 0;
   for (let i = 0; i < data.length; i += info.channels) {
+    if (data[i + 3] < 128) continue;
+    n += 1;
     const f = farveFor(data[i], data[i + 1], data[i + 2]);
     taelling[f] = (taelling[f] || 0) + 1;
   }
@@ -65,10 +68,12 @@ export const EGENTLIGE_FARVER = ['red', 'orange', 'yellow', 'green', 'blue', 'tu
 // Claudes ord med farverne rettet: en farve der fylder under MIN_ANDEL,
 // fjernes. De egentlige farver der fylder mindst MIN_ANDEL, kommer paa,
 // ogsaa naar Claude ikke naevnte dem (hoejst to farver i alt, den stoerste
-// foerst), undtagen dem Stef har fjernet fra filen (fravalgt).
-export function retFarver(entries, andele, { minAndel = MIN_ANDEL, fravalgt = new Set() } = {}) {
+// foerst), undtagen dem Stef har fjernet fra filen (fravalgt). Med
+// laegPaa: false fjernes der kun.
+export function retFarver(entries, andele, { minAndel = MIN_ANDEL, fravalgt = new Set(), laegPaa = true } = {}) {
   const erFarve = (w) => FARVER.includes(w);
   const ud = entries.filter((e) => !erFarve(e.word) || andelFor(andele, e.word) >= minAndel);
+  if (!laegPaa) return ud;
   const lavest = entries.length ? Math.min(...entries.map((e) => e.score ?? 0)) : 0;
   const store = Object.entries(andele)
     .filter(([f, a]) => EGENTLIGE_FARVER.includes(f) && a >= minAndel && !fravalgt.has(f))

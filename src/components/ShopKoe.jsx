@@ -88,7 +88,7 @@ export default function ShopKoe() {
             <div className="koe-linje">
               <span className="koe-titel">{k.titel}</span>
               <span className="koe-status">{STATUS[k.status]?.(k) ?? k.status}</span>
-              {(k.status === 'venter' || k.status === 'sprunget' || k.status === 'fejl') && (
+              {(k.status === 'venter' || k.status === 'sprunget' || k.status === 'fejl' || k.advarsel) && (
                 <button
                   className="lille"
                   onClick={() => koeFjern(k.id)}
@@ -99,6 +99,7 @@ export default function ShopKoe() {
               )}
             </div>
             {k.besked && k.status !== 'sendt' && <p className="koe-besked">{k.besked}</p>}
+            {k.advarsel && <p className="koe-besked">{k.advarsel}</p>}
             {k.status === 'sprunget' && k.existing && (
               <button
                 className="lille"

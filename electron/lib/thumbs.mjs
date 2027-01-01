@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { extOf, RASTER_EXTS, openFdCount } from './util.mjs';
 import { indbyggetJpeg, RAW_EXTS_MED_FORHAANDSVISNING } from './rawpreview.mjs';
 import { exifOrientation, canonRetning } from './exif.mjs';
+import { pngMedAlfa, FLADE } from './skulptur.mjs';
 
 const run = promisify(execFile);
 
@@ -298,6 +299,13 @@ export class Thumbnailer {
       }
     }
 
+    // En gennemsigtig png staar paa en rolig, lys flade. sips ville selv
+    // vaelge baggrunden, og en moerk skulptur ville forsvinde paa sort.
+    if (pngMedAlfa(absPath)) {
+      const paaFlade = await this._generateSharp(key, absPath, size, FLADE);
+      if (paaFlade) return paaFlade;
+    }
+
     const sti = this.platform === 'darwin'
       ? await this._generateMac(key, absPath, size)
       : await this._generateSharp(key, absPath, size);
@@ -416,7 +424,7 @@ export class Thumbnailer {
     return null;
   }
 
-  async _generateSharp(key, absPath, size) {
+  async _generateSharp(key, absPath, size, baggrund = '#1c1c1e') {
     const ext = extOf(absPath);
     const sharpOk = RASTER_EXTS.has(ext) || ext === 'svg';
     if (!sharpOk) return null; // RAW/PSD/HEIC kraever macOS
@@ -434,7 +442,7 @@ export class Thumbnailer {
       await sharp(absPath, { failOn: 'truncated' })
         .rotate()
         .resize(size, size, { fit: 'inside', withoutEnlargement: true })
-        .flatten({ background: '#1c1c1e' })
+        .flatten({ background: baggrund })
         .jpeg({ quality: 85 })
         .toFile(tmp);
       renameSync(tmp, out);

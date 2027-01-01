@@ -80,6 +80,11 @@ jobs:
         timeout-minutes: 5
         env:
           ELECTRON_DISABLE_SANDBOX: '1'
+      - name: Smoke test of sculptures (a cut-out picture with its video)
+        run: xvfb-run --auto-servernum npm run smoke:skulptur
+        timeout-minutes: 5
+        env:
+          ELECTRON_DISABLE_SANDBOX: '1'
       # Smoke-testen koerer fra kildemappen og ser derfor aldrig hvad
       # electron-builder pakker. Her pakkes appen, og sharp indlaeses fra
       # den pakkede asar, saa en sharp der faldt ud af pakken fanges her.

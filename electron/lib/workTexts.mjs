@@ -76,6 +76,25 @@ export const TEXT_SYSTEM_PROMPT = [
   '- Titles and series names are never translated. Use them exactly as given.',
 ].join('\n');
 
+// Det der gaelder oveni for en skulptur. Staar i sin egen blok efter den
+// faste instruktion, saa den er uaendret for alle andre vaerker.
+export const SKULPTUR_TEXT_PROMPT = [
+  'THIS WORK IS A SCULPTURE. Where the rules above speak of a picture, these rules come first:',
+  '- The image shows one real, physical object, cut out on a plain grey background. It is not a',
+  '  photograph or a print, and what the customer buys is the object itself. Never mention the',
+  '  image, the photograph or the background, and never write "in this picture".',
+  '- The artist\'s notes are the main source. They are often in Danish and may be keywords: say',
+  '  what they say in plain British English. When the notes are short, the text is short. When',
+  '  they have a rhythm of short phrases, keep it; the rule about triads does not apply to the',
+  '  artist\'s own words.',
+  '- Do not invent anything about the object. Never name a kind of wood, an age, where it comes',
+  '  from, how it was made, or a meaning, unless the notes or the technique say so for certain.',
+  '  What the notes are unsure of ("maybe", "I think") must not be written as a fact; leave it out.',
+  '- A title that is a person\'s name is only a name. Do not call the object a portrait or a figure.',
+  '- ALT TEXT: what the object looks like to someone who cannot see it: that it is a sculpture, its',
+  '  shape, its material as far as the notes or the technique say, and its colour.',
+].join('\n');
+
 export const TEXT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -107,7 +126,10 @@ export function buildTextRequest({ model, base64, mediaType, work }) {
   return {
     model,
     max_tokens: 1024,
-    system: [{ type: 'text', text: TEXT_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+    system: [
+      { type: 'text', text: TEXT_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },
+      ...(work.category === 'Sculptures' ? [{ type: 'text', text: SKULPTUR_TEXT_PROMPT }] : []),
+    ],
     output_config: { format: { type: 'json_schema', schema: TEXT_SCHEMA } },
     messages: [
       {
@@ -207,6 +229,18 @@ export function lintTexts(texts) {
   return advarsler;
 }
 
+// En skulpturs tekst der naevner en traesort: Stef skal vide, at den er
+// rigtig, for Claude maa ikke finde paa den.
+const TRAESORTER = /\b(oak|pine|spruce|larch|beech|birch|ash wood|elm|maple|walnut|cherry wood|mahogany|teak|cedar|fir)\b/i;
+export function lintSkulptur(texts) {
+  const ud = [];
+  for (const field of ['description', 'alt_text']) {
+    const m = TRAESORTER.exec(texts[field] || '');
+    if (m) ud.push(`The ${field.replace('_', ' ')} says "${m[0]}". Keep it only if you are sure of the wood`);
+  }
+  return ud;
+}
+
 // Tynd indpakning om SDK'et, saa et kald kan testes med en attrap.
 export class ClaudeWorkTexts {
   constructor({ apiKey, model = DEFAULT_KEYWORD_MODEL, client = null }) {
@@ -264,6 +298,7 @@ export class ClaudeWorkTexts {
       if (nye) texts = nye;
     }
     const warnings = lintTexts(texts);
+    if (work.category === 'Sculptures') warnings.push(...lintSkulptur(texts));
     for (const { field, word } of fundneForbudte(texts, forbudte)) {
       warnings.push(`The ${field.replace('_', ' ')} says "${word}", which your notes forbid`);
     }

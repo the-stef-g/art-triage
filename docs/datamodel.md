@@ -37,6 +37,16 @@ Erstatter v2.0, hvor værkerne var en egen posttype (`vaerk`) på cms.stefs.clou
 
 Hvilken variant af skabelonen der bruges (stående, liggende, kvadrat, højt), afgøres automatisk ud fra produktbilledets format.
 
+## Skulpturer: mål, vægt, billede og video
+
+Sitet læser de her ting, så formen skal være præcis sådan (fra version 0.97.0):
+
+- **Attributten `Dimensions`** har én af to former: `H 30 × W 8 × D 4.5 cm` eller `Ø 11 × D 2.5 cm`. Højden står først, tallene har punktum som decimaltegn, og tegnet er `×`, ikke `x`. Malerier har fri tekst som før.
+- **`weight`** på produktet er vægten i shoppens egen enhed (`woocommerce_weight_unit`), som tekst. Stef skriver den i gram i appen. Feltet mangler, hvis vægten ikke er kendt.
+- **Hovedbilledet** er en PNG med gennemsigtig baggrund. Andre kategorier er JPEG. Der er ingen beskæringer.
+- **`work_video`** er en H.264-video i dobbelt højde: farven øverst og masken nederst (hvid er skulpturen, sort er tomt). Farven er allerede ganget med masken. En almindelig `<video>` viser de to halvdele over hinanden; de sættes sammen med WebGL. Appen sender filen uændret.
+- **Kategorien** er `Sculptures`. Alle skulpturer har søgeordene `wood` og `handmade`.
+
 ## Taksonomien `series` (på produkter)
 
 Flad (ikke hierarkisk), Show in REST slået til. Ental "Series", flertal "Series".

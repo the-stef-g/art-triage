@@ -6,8 +6,9 @@ import {
 } from 'electron';
 import {
   appendFileSync, statSync, renameSync, existsSync, readFileSync,
-  writeFileSync, mkdirSync,
+  writeFileSync, mkdirSync, createReadStream,
 } from 'node:fs';
+import { Readable } from 'node:stream';
 import { debounce } from './lib/util.mjs';
 import { join, dirname, extname, normalize as pathNormalize } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -30,6 +31,7 @@ const MIME = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.gif': 'image/gif', '.webp': 'image/webp', '.wasm': 'application/wasm',
   '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.map': 'application/json',
+  '.webm': 'video/webm',
 };
 
 protocol.registerSchemesAsPrivileged([
@@ -135,6 +137,30 @@ async function serveModelFile(pathname) {
   return new Response('', { status: 404, headers: modelHeaders(relPath) });
 }
 
+// En skulpturs video til Product. Der svares paa Range, saa den kan spoles,
+// mens den drejes med musen, og filen laeses aldrig ind paa én gang.
+function videoSvar(sti, range) {
+  if (!sti) return new Response('', { status: 404 });
+  try {
+    const { size } = statSync(sti);
+    const m = /^bytes=(\d+)-(\d*)$/.exec(range || '');
+    const fra = m ? Number(m[1]) : 0;
+    const til = m && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+    if (fra > til) return new Response('', { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+    const headers = {
+      'Content-Type': MIME[extname(sti).toLowerCase()] || 'video/mp4',
+      'Content-Length': String(til - fra + 1),
+      'Accept-Ranges': 'bytes',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store',
+    };
+    if (m) headers['Content-Range'] = `bytes ${fra}-${til}/${size}`;
+    return new Response(Readable.toWeb(createReadStream(sti, { start: fra, end: til })), { status: m ? 206 : 200, headers });
+  } catch {
+    return new Response('', { status: 404 });
+  }
+}
+
 function registerProtocols(proto) {
   proto.handle('app', async (req) => {
     const url = new URL(req.url);
@@ -168,6 +194,7 @@ function registerProtocols(proto) {
   proto.handle('thumb', async (req) => {
     const url = new URL(req.url);
     const fileId = Number(url.pathname.replace(/^\/+/, ''));
+    if (url.hostname === 'video') return videoSvar(session?.videoFor(fileId), req.headers.get('range'));
     const sizeParam = Number(url.searchParams.get('s'));
     const size = [512, 2048].includes(sizeParam) ? sizeParam : 512;
     const cat = session?.catalog;

@@ -5,6 +5,7 @@ import { useKoe, koeTilfoej } from '../koe';
 import ShopKoe from './ShopKoe';
 import { CanvasFil } from './CanvasKanter';
 import { aabnCanvas } from '../canvasFane';
+import SkulpturMaal from './SkulpturMaal';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -63,6 +64,7 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
       catalogueNumber: w.catalogueNumber ?? '',
       dimensions: w.dimensions ?? '',
       price: w.price ?? '',
+      weight: w.weight ?? '',
       notes: w.notes ?? '',
       description: w.description ?? '',
       shortText: w.shortText ?? '',
@@ -253,6 +255,7 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
     setBusy(false);
   };
 
+  const skulptur = work.category === 'Sculptures';
   const kanSkrive = work.eligible && hasKey;
   const skriveHint = !work.eligible
     ? 'Texts unlock when the image is Approved and Finished'
@@ -317,7 +320,7 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
       <label>Technique
         <input
           value={draft.technique}
-          placeholder="Digital art"
+          placeholder={skulptur ? 'Materials, such as wood and string' : 'Digital art'}
           onChange={set('technique')}
           onBlur={blurSave('technique', 'technique', work.technique)}
         />
@@ -365,14 +368,26 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
       </label>
 
 
+      {skulptur && (
+        <SkulpturMaal key={imageId} value={work.dimensions ?? ''} onSave={(dimensions) => commit({ dimensions })} />
+      )}
       {work.unique && (
         <div className="vaerk-raekke">
-          <label>Dimensions
+          {!skulptur && <label>Dimensions
             <input
               value={draft.dimensions}
               placeholder="60 × 80 cm"
               onChange={set('dimensions')}
               onBlur={blurSave('dimensions', 'dimensions', work.dimensions)}
+            />
+          </label>}
+          <label>Weight (g)
+            <input
+              value={draft.weight}
+              inputMode="numeric"
+              placeholder="240"
+              onChange={set('weight')}
+              onBlur={blurSave('weight', 'weight_g', work.weight)}
             />
           </label>
           <label>Price
@@ -402,6 +417,9 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
           onBlur={blurSave('notes', 'notes', work.notes)}
         />
       </label>
+      {skulptur && !work.notes && (
+        <p className="vaerk-note">Write your notes first. Claude writes the texts and keywords of a sculpture from them, when you press Write texts.</p>
+      )}
       <div className="knapraekke">
         <button disabled={!kanSkrive || busy} onClick={() => writeTexts(false)} title={skriveHint}>
           {busy ? 'Writing …' : 'Write texts'}
@@ -450,7 +468,9 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
     ['Description', Boolean(work.description)],
     ['Alt text', Boolean(work.altText)],
     ...(work.unique ? [['Price', Boolean(work.price)]] : []),
-    [`Crops (${work.crops?.length || 0})`, (work.crops?.length || 0) > 0],
+    ...(skulptur
+      ? [['Video', Boolean(work.video)], ['Dimensions', Boolean(work.dimensions)], ['Weight', Boolean(work.weight)]]
+      : [[`Crops (${work.crops?.length || 0})`, (work.crops?.length || 0) > 0]]),
   ];
   const shopDel = (
     <div className="vaerk shop-del">

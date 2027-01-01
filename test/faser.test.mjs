@@ -1179,6 +1179,6 @@ describe('ingen nature paa bygninger', () => {
     const img = raekke('Approved/x/Masters/x.tif').image_id;
     works.save(img, { title: 'Daylight Moon', description: 'The moon in daytime.', notes: 'Taken at noon.' });
     expect(catalog.vaerkTekstForFil(raekke('Approved/x/Masters/x.tif').file_id))
-      .toEqual({ titel: 'Daylight Moon', beskrivelse: 'The moon in daytime.', noter: 'Taken at noon.' });
+      .toEqual({ titel: 'Daylight Moon', beskrivelse: 'The moon in daytime.', noter: 'Taken at noon.', kategori: null });
   });
 });

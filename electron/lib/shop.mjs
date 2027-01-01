@@ -15,6 +15,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { extOf, RASTER_EXTS } from './util.mjs';
 import { CROP_FORMATS } from './works.mjs';
+import { SKULPTUR, erGennemsigtigt, exportPng } from './skulptur.mjs';
+import { rensMaal, vaegtIEnhed, MAAL_HJAELP } from './skulpturmaal.mjs';
 import {
   PRISLISTE, printVarianter, variantAttributter, prisOpslag, variantNoegle, formatFraNavn, shopVariantFelter,
   FORMAT_NAVN as FORMAT_NAVN_LISTE,
@@ -319,6 +321,8 @@ export function vaerkAftryk(work, {
     serie: work.series ? [work.series.id, work.series.name, work.series.intro, work.series.template, work.series.colour] : null,
     hoved: fil(works.imageFile(work.imageId)), crops, ord: gammel ? ord : [...ord].sort(),
   };
+  // Kun med, naar der er en vaegt: vaerker uden skal beholde deres aftryk.
+  if (work.unique && work.weight) data.vaegt = work.weight;
   if (priser !== undefined) data.priser = priser;
   return createHash('sha1').update(JSON.stringify(data)).digest('hex');
 }
@@ -396,8 +400,10 @@ export class MediaSync {
   // Returnerer { id, url, uploaded }. Uploader kun hvis filen er aendret
   // siden sidst; er det kun alt-teksten der er aendret, opdateres den paa
   // mediet uden en ny upload.
-  async ensure(imageId, role, file, alt, { onBytes = null } = {}) {
-    const key = sourceKey(file);
+  //
+  // png: billedet sendes som png med gennemsigtigheden bevaret (skulpturer).
+  async ensure(imageId, role, file, alt, { onBytes = null, png = false } = {}) {
+    const key = `${sourceKey(file)}${png ? ':png' : ''}`;
     const rec = this.db.get('SELECT * FROM work_media WHERE image_id=? AND role=?', imageId, role);
     if (rec && rec.source_key === key) {
       if ((rec.alt || '') === (alt || '')) return { id: rec.media_id, url: rec.source_url, uploaded: false };
@@ -411,9 +417,12 @@ export class MediaSync {
       }
     }
     const abs = this.catalog.abs(file.rel_path);
-    const buffer = await this.exporter(abs, undefined, undefined, { rotation: file.rotation || 0 });
+    const rotation = file.rotation || 0;
+    const buffer = png
+      ? await exportPng(abs, SHOP_IMAGE_SIZE, { rotation })
+      : await this.exporter(abs, undefined, undefined, { rotation });
     const stem = basename(file.rel_path).replace(/\.[^.]+$/, '');
-    const media = await this.client.uploadMedia(buffer, `${stem}-${role.replace(':', 'x')}.jpg`, 'image/jpeg', { onBytes });
+    const media = await this.client.uploadMedia(buffer, `${stem}-${role.replace(':', 'x')}.${png ? 'png' : 'jpg'}`, png ? 'image/png' : 'image/jpeg', { onBytes });
     await this.client.wpApi('POST', `/media/${media.id}`, { alt_text: alt || '', title: stem });
     this._remember(imageId, role, key, media, alt);
     return { id: media.id, url: media.source_url ?? null, uploaded: true };
@@ -590,7 +599,7 @@ export function vaerkSku(work) {
 // vaerk er et simpelt produkt med 1 paa lager; alle andre er variable, som
 // produkt 20, med varianterne fra prislisten (varianter).
 export function buildProduct(work, media, {
-  categoryId = null, create = true, existingAttributes = [], tagIds = null, varianter = null,
+  categoryId = null, create = true, existingAttributes = [], tagIds = null, varianter = null, vaegt = null,
 } = {}) {
   const produkt = {
     name: work.effective.title,
@@ -609,6 +618,8 @@ export function buildProduct(work, media, {
   // overruler shoppen.
   if (Array.isArray(tagIds)) produkt.tags = tagIds.map((id) => ({ id }));
   if (work.unique && work.price) produkt.regular_price = work.price;
+  // Vaegten i shoppens egen enhed (tekst); tom fjerner den, null roerer den ikke.
+  if (vaegt !== null) produkt.weight = vaegt;
   if (create) {
     produkt.type = work.unique ? 'simple' : 'variable';
     if (work.unique) {
@@ -669,8 +680,8 @@ export class ShopSync {
   // Finder seriens term paa navn, og opretter den med sine tre felter hvis
   // den ikke findes. En term der findes, faar kun de felter Stef har
   // udfyldt i appen; tomme felter staar uroert i Woo.
-  aftryk(imageId) {
-    return vaerkAftryk(this.works.get(imageId), { works: this.works, catalog: this.catalog, ord: this.ordFor(imageId) });
+  aftryk(imageId, andet = {}) {
+    return vaerkAftryk({ ...this.works.get(imageId), ...andet }, { works: this.works, catalog: this.catalog, ord: this.ordFor(imageId) });
   }
 
   // Vaerkets soegeord, som de staar paa hovedbilledet (masteren): Stefs
@@ -760,6 +771,9 @@ export class ShopSync {
     if (!work.altText) mangler.push('The alt text is empty');
     if (!work.effective.year) mangler.push('Set the year');
     if (work.unique && !work.price) mangler.push('Set the price');
+    if (work.category === SKULPTUR && work.dimensions && !rensMaal(work.dimensions)) {
+      mangler.push(`Write the dimensions as ${MAAL_HJAELP}`);
+    }
     return mangler;
   }
 
@@ -778,6 +792,25 @@ export class ShopSync {
     };
   }
 
+  // Vaegten til produktet: { vaegt, advarsel }. vaegt er tekst i shoppens
+  // enhed, '' naar appens egen vaegt skal fjernes, og null naar feltet ikke
+  // skal roeres. Kan enheden ikke laeses, sendes vaegten ikke; der gaettes
+  // aldrig.
+  async _vaegt(work) {
+    if (!work.unique || !work.weight) return { vaegt: work.weightSent ? '' : null, advarsel: null };
+    let enhed = null;
+    try {
+      enhed = (await this.client.wc('GET', '/settings/products/woocommerce_weight_unit'))?.value;
+    } catch { /* siges nedenfor */ }
+    const vaegt = vaegtIEnhed(work.weight, enhed);
+    return {
+      vaegt,
+      advarsel: vaegt === null
+        ? 'The weight was not sent: the app could not read which weight unit the shop uses. Everything else was sent. Try Update shop again later.'
+        : null,
+    };
+  }
+
   async _mediaFor(work) {
     const imageId = work.imageId;
     const mainFile = this.works.imageFile(imageId);
@@ -787,12 +820,15 @@ export class ShopSync {
     // i gang, naar flere sendes.
     const ialt = work.crops.length + 1;
     // Det er webversionen (JPEG, ca. 3000 px), der sendes, aldrig TIFF'en.
-    const jpg = (rel) => basename(rel).replace(/\.[^.]+$/, '.jpg');
+    // En skulptur med gennemsigtig baggrund sendes som png.
+    const gennemsigtig = work.category === SKULPTUR && await erGennemsigtigt(this.catalog.abs(mainFile.rel_path));
     const send = async (role, file, nr) => {
-      const tekst = `Uploading ${jpg(file.rel_path)} (${nr} of ${ialt})`;
+      const png = gennemsigtig && role === 'main';
+      const navn = basename(file.rel_path).replace(/\.[^.]+$/, png ? '.png' : '.jpg');
+      const tekst = `Uploading ${navn} (${nr} of ${ialt})`;
       const start = this._del;
       this._trin(tekst, { fil: nr, filer: ialt });
-      const m = await this.media.ensure(imageId, role, file, alt, { onBytes: this._upload(tekst, nr, ialt) });
+      const m = await this.media.ensure(imageId, role, file, alt, { onBytes: this._upload(tekst, nr, ialt), png });
       this._del = start + 1;
       return m;
     };
@@ -873,8 +909,9 @@ export class ShopSync {
     // Printvarianterne for de formater vaerket har beskaeringer i. Uden
     // beskaeringer roeres varianterne ikke.
     const varianter = medVarianter ? printVarianter(formater, 'X') : null;
+    const { vaegt, advarsel } = await this._vaegt(work);
     const body = buildProduct(work, media, {
-      categoryId, create, existingAttributes: eksisterende?.attributes || [], tagIds, varianter,
+      categoryId, create, existingAttributes: eksisterende?.attributes || [], tagIds, varianter, vaegt,
     });
     // SKU'en saettes kun, naar produktet ikke har én: en Stef har givet det
     // i Woo, eller som varianterne bygger paa, roeres ikke.
@@ -909,7 +946,10 @@ export class ShopSync {
       await this._synkVarianter(produkt.id, printVarianter(formater, sku));
       this._del += 1;
     }
-    this.works.setWooAftryk(imageId, this.aftryk(imageId));
+    if (vaegt !== null) this.works.setVaegtSendt(imageId, vaegt !== '');
+    // Kom vaegten ikke med, er aftrykket uden den, saa appen viser, at
+    // shoppen mangler noget.
+    this.works.setWooAftryk(imageId, this.aftryk(imageId, advarsel ? { weight: null } : {}));
     // De andre vaerker i serien faar det nye med som upsell.
     if (work.seriesId) {
       this._trin('Linking the works in the series');
@@ -928,7 +968,7 @@ export class ShopSync {
     }
     this._del = this._dele;
     this._trin('Done');
-    return { productId: produkt.id, status: produkt.status, link: produkt.permalink ?? null, created: create };
+    return { productId: produkt.id, status: produkt.status, link: produkt.permalink ?? null, created: create, advarsel };
   }
 
   // Varianterne i shoppen, saa de svarer til prislisten: de manglende

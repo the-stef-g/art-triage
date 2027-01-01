@@ -467,9 +467,9 @@ try {
   // Master spoerger foerst, om titlen er i orden. Enter laver masteren.
   await page.waitForFunction(() => document.querySelector('.master-dialog input')?.value, null, { timeout: 10000 });
   await page.screenshot({ path: join(projectRoot, 'smoke-master.png') });
-  const masterTitel = await page.locator('.master-dialog input').inputValue();
+  const masterTitel = await page.locator('.master-dialog input:not([type="checkbox"])').inputValue();
   if (masterTitel !== 'blaa') throw new Error(`Master-dialogen viser titlen «${masterTitel}»`);
-  await page.locator('.master-dialog input').press('Enter');
+  await page.locator('.master-dialog input:not([type="checkbox"])').press('Enter');
   await page.waitForFunction(() => document.querySelectorAll('.tile').length === 0, null, { timeout: 15000 });
   // Cmd+Z fortryder Master: masteren gaar i papirkurven, og vaerket er
   // tilbage i Edit. Saa laves masteren igen.

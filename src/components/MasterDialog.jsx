@@ -4,12 +4,16 @@ import { invoke } from '../api';
 // Master er det sidste i Edit, og masteren faar vaerkets navn. Derfor
 // spoerges der foerst, om titlen er i orden. Rettes den her, omdoebes
 // vaerket (mappen og filerne) foerst, og saa laves masteren med det nye navn.
-export default function MasterDialog({ imageId, onCancel, onOk }) {
+export default function MasterDialog({ imageId, versionId, onCancel, onOk }) {
   const [work, setWork] = useState(null);
   const [titel, setTitel] = useState('');
   const [fejl, setFejl] = useState(null);
   const [travl, setTravl] = useState(false);
   const feltRef = useRef(null);
+  // En skulptur springer Crop og Print over. Ligger der en video med samme
+  // navn ved siden af billedet, foreslaar appen det selv.
+  const [skulptur, setSkulptur] = useState(false);
+  const [video, setVideo] = useState(null);
 
   useEffect(() => {
     let live = true;
@@ -18,10 +22,14 @@ export default function MasterDialog({ imageId, onCancel, onOk }) {
         if (!live) return;
         setWork(w);
         setTitel(w.title || w.effective?.title || '');
+        if (w.category === 'Sculptures') setSkulptur(true);
       })
       .catch((err) => { if (live) setFejl(String(err?.message || err)); });
+    invoke('edit:skulpturVideo', { versionId })
+      .then((navn) => { if (live && navn) { setVideo(navn); setSkulptur(true); } })
+      .catch(() => {});
     return () => { live = false; };
-  }, [imageId]);
+  }, [imageId, versionId]);
 
   useEffect(() => {
     if (work) { feltRef.current?.focus(); feltRef.current?.select(); }
@@ -37,7 +45,7 @@ export default function MasterDialog({ imageId, onCancel, onOk }) {
     try {
       if (ny !== gamle) await invoke('work:omdoeb', { imageId, title: ny });
       setTravl(false);
-      onOk(ny);
+      onOk(ny, { skulptur });
     } catch (err) {
       setTravl(false);
       setFejl(String(err?.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
@@ -64,6 +72,16 @@ export default function MasterDialog({ imageId, onCancel, onOk }) {
         </label>
         {work && ny && ny !== gamle && (
           <p className="tom">The work folder and its files are renamed to «{ny}» first.</p>
+        )}
+        <label className="dialog-valg">
+          <input type="checkbox" checked={skulptur} disabled={travl} onChange={(e) => setSkulptur(e.target.checked)} />
+          This is a sculpture
+        </label>
+        {skulptur && (
+          <p className="tom">
+            It gets the category Sculptures and goes straight to Product: no crops and no prints.
+            {video ? ` The video ${video} goes with it.` : ' You can choose its video in Product.'}
+          </p>
         )}
         {fejl && <ul className="vaerk-advarsler"><li>{fejl}</li></ul>}
         <div className="knapraekke dialog-knapper">

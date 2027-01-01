@@ -132,6 +132,9 @@ function attrapShop(opts = {}) {
       if (opts.ukendteIndstillinger?.some((x) => sti.endsWith(x))) return svar(400, { code: 'rest_setting_setting_invalid', message: 'Invalid setting.' });
       return svar(200, { id: sti.split('/').pop(), value: JSON.parse(init.body).value });
     }
+    if (init.method === 'GET' && sti === '/wc/v3/settings/products/woocommerce_weight_unit') {
+      return opts.vaegtenhed ? svar(200, { id: 'woocommerce_weight_unit', value: opts.vaegtenhed }) : svar(403, { message: 'Sorry, you cannot list resources.' });
+    }
     return svar(404, { message: 'no route' });
   };
   return { kald, fetchImpl };
@@ -1124,5 +1127,93 @@ describe('httpsUpload', () => {
     expect(modtaget).toEqual({ laengde: String(body.length), chunked: undefined, bytes: body.length });
     expect(meldt[0]).toEqual([0, body.length]);
     expect(meldt.at(-1)).toEqual([body.length, body.length]);
+  });
+});
+
+describe('skulpturer', () => {
+  const SKULPTUR = { category: 'Sculptures', price: '100', weight_g: '250', dimensions: 'H 30 × W 8 × D 4.5 cm' };
+  const shopFor = (fetchImpl) => new ShopSync({ catalog, works, client: klient(fetchImpl), exporter });
+  const sendt = (kald, metode = 'POST') => JSON.parse(kald.filter((k) => k.method === metode && /^\/wc\/v3\/products(\/\d+)?$/.test(k.sti)).pop().body);
+
+  async function png(rel, alfa) {
+    const sharp = (await import('sharp')).default;
+    const klods = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#a06030' } }).png().toBuffer();
+    return sharp({ create: { width: 60, height: 40, channels: 4, background: { r: 0, g: 0, b: 0, alpha: alfa } } })
+      .composite([{ input: klods, left: 20, top: 10 }]).png().toBuffer().then((b) => skriv(rel, b) ?? b);
+  }
+  // Som klartVaerk, men med en rigtig png i stedet for teksten.
+  async function skulptur(rel, { alfa = 0, ...extra } = {}) {
+    const { id } = klartVaerk(rel, { ...SKULPTUR, ...extra });
+    await png(rel, alfa);
+    return id;
+  }
+
+  it('sendes som png med gennemsigtigheden bevaret, og uden beskaeringer', async () => {
+    const id = await skulptur('klods.png');
+    const { kald, fetchImpl } = attrapShop({ vaegtenhed: 'kg' });
+    const res = await shopFor(fetchImpl).send(id);
+    const upload = kald.filter((k) => k.sti === '/wp/v2/media');
+    expect(upload).toHaveLength(1);
+    expect(upload[0].headers['Content-Type']).toBe('image/png');
+    expect(upload[0].headers['Content-Disposition']).toContain('filename="klods-main.png"');
+    const sharp = (await import('sharp')).default;
+    expect((await sharp(Buffer.from(upload[0].body)).stats()).isOpaque).toBe(false);
+    expect(res.advarsel).toBe(null);
+    expect(sendt(kald)).toMatchObject({ type: 'simple', regular_price: '100', weight: '0.25' });
+  });
+
+  it('en skulptur uden gennemsigtighed og et maleri med sendes som jpeg', async () => {
+    for (const [navn, extra] of [['taet.png', { alfa: 1 }], ['maleri.png', { category: 'Paintings', dimensions: '40 × 50 cm' }]]) {
+      const id = await skulptur(navn, extra);
+      const { kald, fetchImpl } = attrapShop({ vaegtenhed: 'g' });
+      await shopFor(fetchImpl).send(id);
+      expect(kald.find((k) => k.sti === '/wp/v2/media').headers['Content-Type']).toBe('image/jpeg');
+    }
+  });
+
+  it('kan vaegtenheden ikke laeses, sendes vaegten ikke, og appen siger det', async () => {
+    const id = await skulptur('klods.png');
+    const uden = attrapShop();
+    const res = await shopFor(uden.fetchImpl).send(id);
+    expect(res.advarsel).toMatch(/weight was not sent/);
+    expect('weight' in sendt(uden.kald)).toBe(false);
+    // Shoppen mangler stadig vaegten, saa aftrykket er ikke det samme.
+    expect(works.get(id).wooAftryk).not.toBe(shopFor(uden.fetchImpl).aftryk(id));
+    const med = attrapShop({ vaegtenhed: 'g' });
+    await shopFor(med.fetchImpl).send(id);
+    expect(sendt(med.kald, 'PUT').weight).toBe('250');
+    expect(works.get(id).wooAftryk).toBe(shopFor(med.fetchImpl).aftryk(id));
+  });
+
+  it('en fjernet vaegt fjernes i shoppen, og en vaegt appen aldrig har sendt, roeres ikke', async () => {
+    const id = await skulptur('klods.png', { weight_g: '' });
+    const a = attrapShop({ vaegtenhed: 'g' });
+    await shopFor(a.fetchImpl).send(id);
+    expect('weight' in sendt(a.kald)).toBe(false);
+    expect(a.kald.some((k) => k.sti.includes('weight_unit'))).toBe(false);
+    works.save(id, { weight_g: '250' });
+    await shopFor(attrapShop({ vaegtenhed: 'g' }).fetchImpl).send(id);
+    works.save(id, { weight_g: '' });
+    const b = attrapShop({ vaegtenhed: 'g' });
+    await shopFor(b.fetchImpl).send(id);
+    expect(sendt(b.kald, 'PUT').weight).toBe('');
+  });
+
+  it('vaegten er kun med i aftrykket, naar den er der, og kun for unikke vaerker', () => {
+    const af = (work) => vaerkAftryk({ effective: {}, ...work }, { works: { imageFile: () => null }, catalog });
+    expect(af({ unique: true, weight: null })).toBe(af({ unique: true }));
+    expect(af({ unique: true, weight: 250 })).not.toBe(af({ unique: true }));
+    expect(af({ unique: true, weight: 251 })).not.toBe(af({ unique: true, weight: 250 }));
+    expect(af({ unique: false, weight: 250 })).toBe(af({ unique: false }));
+  });
+
+  it('uden pris eller med maal i en anden form sendes den ikke', async () => {
+    const uden = await skulptur('uden.png', { price: '' });
+    const { kald, fetchImpl } = attrapShop({ vaegtenhed: 'g' });
+    await expect(shopFor(fetchImpl).send(uden)).rejects.toThrow(/Set the price/);
+    const gammel = await skulptur('gammel.png');
+    db.run("UPDATE works SET dimensions='30 x 8 cm' WHERE image_id=?", gammel);
+    await expect(shopFor(fetchImpl).send(gammel)).rejects.toThrow(/Write the dimensions as/);
+    expect(kald.filter((k) => k.method !== 'GET')).toHaveLength(0);
   });
 });

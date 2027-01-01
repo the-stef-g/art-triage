@@ -10,6 +10,7 @@ import { printfilNavn, gammelPrintfilNavn, gigapixelMaal, forstoerrelseStatus } 
 import { stoersteLangside } from './prisliste.mjs';
 import { FARVER, KATEGORI_ORD } from './keywords.mjs';
 import { CROP_FORMATS, UNIQUE_CATEGORIES } from './works.mjs';
+import { SKULPTUR, videoVed } from './skulptur.mjs';
 
 const FARVE_ORD = new Set(FARVER);
 import {
@@ -358,6 +359,10 @@ export class Catalog extends EventEmitter {
     // ikke kigget endnu.
     if (!vaerkKolonner.includes('kamera')) {
       this.db.exec('ALTER TABLE works ADD COLUMN kamera TEXT');
+    }
+    // Vaegten i gram, og om shoppen har faaet den af appen.
+    for (const kol of ['weight_g', 'weight_sent']) {
+      if (!vaerkKolonner.includes(kol)) this.db.exec(`ALTER TABLE works ADD COLUMN ${kol} INTEGER`);
     }
     // Canvas-masteren: hvilken printmaster (forsiden) og hvilken fil kanterne
     // (den udvidede fil, eller den forstoerret i Gigapixel) den er lavet af,
@@ -1398,6 +1403,18 @@ export class Catalog extends EventEmitter {
     return new Set(this.db.all("SELECT image_id FROM works WHERE woo_status='publish'").map((r) => r.image_id));
   }
 
+  _skulpturer() {
+    return new Set(this.db.all('SELECT image_id FROM works WHERE category=?', SKULPTUR).map((r) => r.image_id));
+  }
+
+  // Hoerer filen til en skulptur?
+  _skulpturFil(fileId) {
+    return Boolean(this.db.get(
+      'SELECT 1 AS ok FROM versions v JOIN works w ON w.image_id = v.image_id WHERE v.file_id=? AND w.category=? LIMIT 1',
+      fileId, SKULPTUR
+    ));
+  }
+
   // Vaerker der er faerdige i Crop og Print og derfor hoerer til i Product:
   // hvert af de fem formater er beskaaret eller slaaet fra, og hver
   // beskaering har en printfil der ikke er foraeldet (og er lavet af den
@@ -1429,6 +1446,8 @@ export class Catalog extends EventEmitter {
   // det er klar. foerste: stop ved den foerste grund (filteret).
   _productGrunde(liste, w, imageId, foerste = false) {
     const grunde = [];
+    // En skulptur beskaeres ikke og trykkes ikke: masteren er nok.
+    if (w?.category === SKULPTUR) return grunde;
     const master = this.masterFil(imageId);
     const frisk = (c) => !(master && master.id !== c.file_id && master.mtime > c.mtime + FORAELDET_MS);
     if (UNIQUE_CATEGORIES.has(w?.category)) {
@@ -1481,6 +1500,7 @@ export class Catalog extends EventEmitter {
   _filtrerFase(rows, fase) {
     const { medMaster } = this._mastersInfo();
     const shop = this._iShoppen();
+    const skulpturer = this._skulpturer();
     const iMaster = (r) => /^Approved\/[^/]+\/Masters\//.test(r.rel_path);
     const godk = (r) => r.rating === 'godkendt';
     switch (fase) {
@@ -1506,7 +1526,9 @@ export class Catalog extends EventEmitter {
         const behold = new Set([...valgt.values()].map((r) => r.version_id));
         return rows.filter((r) => behold.has(r.version_id));
       }
-      case 3: return rows.filter((r) => godk(r) && iMaster(r) && !shop.has(r.image_id));
+      // Skulpturer hverken beskaeres eller trykkes, saa de springer Crop og
+      // Print over.
+      case 3: return rows.filter((r) => godk(r) && iMaster(r) && !shop.has(r.image_id) && !skulpturer.has(r.image_id));
       // Beskaeringerne i Master og forstoerrelserne af dem i Edits. Et
       // publiceret vaerk er kun med, saa laenge et format mangler sin
       // printfil, fx en ny beskaering lavet fra fase 6.
@@ -1514,7 +1536,7 @@ export class Catalog extends EventEmitter {
       // efter at 120 x 120 cm forsvandt fra prislisten).
       case 4: {
         const forStor = this._forStoreBeskaeringer();
-        return rows.filter((r) => godk(r)
+        return rows.filter((r) => godk(r) && !skulpturer.has(r.image_id)
           && ((iMaster(r) && r.crop && r.crop !== 'free') || this._gigaDele(r.rel_path))
           && (!shop.has(r.image_id) || !this._printfilInfo(r.rel_path) || forStor.has(r.rel_path)));
       }
@@ -1526,6 +1548,7 @@ export class Catalog extends EventEmitter {
   faseTal() {
     const { medMaster, medBeskaering } = this._mastersInfo();
     const shop = this._iShoppen();
+    const skulpturer = this._skulpturer();
     const sort = this.db.get(
       `SELECT COUNT(*) AS c FROM versions v JOIN images i ON i.id = v.image_id
        JOIN files f ON f.id = i.master_file_id
@@ -1541,9 +1564,9 @@ export class Catalog extends EventEmitter {
     )) {
       if (!medMaster.has(r.image_id)) edit += 1;
       else if (shop.has(r.image_id)) online += 1;
-      else vaerker += 1;
+      else if (!skulpturer.has(r.image_id)) vaerker += 1;
     }
-    const print = [...medBeskaering].filter((id) => !shop.has(id)).length;
+    const print = [...medBeskaering].filter((id) => !shop.has(id) && !skulpturer.has(id)).length;
     edit += this.db.get(
       `SELECT COUNT(*) AS c FROM versions v JOIN images i ON i.id = v.image_id
        JOIN files f ON f.id = i.master_file_id
@@ -1801,6 +1824,12 @@ export class Catalog extends EventEmitter {
         const inde = r.rel_path.slice(praefiks.length);
         this.db.run('UPDATE files SET rel_path=? WHERE id=?', `Approved/${plan.til}/${nye.get(inde) ?? inde}`, r.id);
       }
+      // Videoen ligger ogsaa i mappen og har faaet det nye navn.
+      for (const w of this.db.all('SELECT video FROM works WHERE video IS NOT NULL')) {
+        if (!w.video.startsWith(`${rod}/`)) continue;
+        const inde = w.video.slice(rod.length + 1);
+        this._videoFlyttet(w.video, join(this.root, 'Approved', plan.til, nye.get(inde) ?? inde));
+      }
     });
     this.emit('changed');
     return plan;
@@ -1823,6 +1852,7 @@ export class Catalog extends EventEmitter {
     this.db.transaction(() => {
       for (const f of plan.filer) {
         this.db.run('UPDATE files SET rel_path=? WHERE rel_path=?', `${plan.dir}/${f.til}`, `${plan.dir}/${f.fra}`);
+        this._videoFlyttet(join(abs, f.fra), join(abs, f.til));
       }
     });
     if (plan.filer.length) this.emit('changed');
@@ -1914,6 +1944,8 @@ export class Catalog extends EventEmitter {
     )?.rel_path ?? null;
     const mappe = join(this.root, 'Approved', vaerk.work);
     const filer = [];
+    const ved = original ? videoVed(this.abs(original)) : null;
+    const video = ved ? toRel(this.root, ved) : null;
     const gaa = (abs) => {
       let navne;
       try { navne = readdirSync(abs, { withFileTypes: true }); } catch { return; }
@@ -1929,7 +1961,8 @@ export class Catalog extends EventEmitter {
       imageId: vaerk.imageId,
       work: vaerk.work,
       original,
-      tilPapirkurv: filer.filter((r) => r !== original).sort((a, b) => daCollator.compare(a, b)),
+      // En skulpturs video foelger originalen til Discarded.
+      tilPapirkurv: filer.filter((r) => r !== original && r !== video).sort((a, b) => daCollator.compare(a, b)),
       mappe: `Approved/${vaerk.work}`,
     };
   }
@@ -2764,7 +2797,16 @@ export class Catalog extends EventEmitter {
         const fromDir = curDir === '.' ? '' : curDir;
         if (fromDir === (targetRel || '')) continue;
         const destAbs = uniquePath(join(targetAbs, basename(f.rel_path)));
+        // En skulpturs video med samme navn foelger billedet.
+        const video = videoVed(srcAbs);
         renameSync(srcAbs, destAbs);
+        if (video) {
+          const til = uniquePath(join(targetAbs, `${stemOf(basename(destAbs))}${extname(video)}`));
+          try {
+            renameSync(video, til);
+            this._videoFlyttet(video, til);
+          } catch { /* billedet er flyttet; videoen kan vaelges i Product */ }
+        }
         const rel = toRel(this.root, destAbs);
         this.db.run('UPDATE files SET rel_path=? WHERE id=?', rel, id);
         moved.push({ fileId: id, fromDir, toDir: targetRel || '' });
@@ -2774,6 +2816,11 @@ export class Catalog extends EventEmitter {
     for (const fra of new Set(moved.map((m) => m.fromDir))) this._fjernTomMappe(fra);
     if (moved.length) this.emit('changed');
     return moved;
+  }
+
+  // Et vaerks valgte video har faaet en ny sti.
+  _videoFlyttet(fra, til) {
+    this.db.run('UPDATE works SET video=? WHERE video=?', til, fra);
   }
 
   // De mapper hvis tomme undermapper slettes: Import og Candidate.
@@ -2925,12 +2972,19 @@ export class Catalog extends EventEmitter {
     return this.mappestyring ? "AND f.rel_path LIKE 'Approved/%/Masters/%'" : '';
   }
 
+  // En skulptur venter paa Stefs noter: ordene om materiale og form skal
+  // komme derfra og ikke gaettes.
+  _udenNoter() {
+    return `AND NOT EXISTS (SELECT 1 FROM versions sv JOIN works sw ON sw.image_id = sv.image_id
+              WHERE sv.file_id = f.id AND sw.category = '${SKULPTUR}' AND trim(COALESCE(sw.notes, '')) = '')`;
+  }
+
   filesNeedingKeywords(limit = 5000) {
     return this.db.all(
       `WITH godkendte AS MATERIALIZED (${effektiveFiler("v.rating = 'godkendt'")})
        SELECT f.id, f.rel_path, f.mtime FROM files f
        JOIN godkendte g ON g.fid = f.id
-       WHERE f.present=1 ${this._kunMastre()}
+       WHERE f.present=1 ${this._kunMastre()} ${this._udenNoter()}
          AND NOT EXISTS (SELECT 1 FROM keyword_runs r WHERE r.file_id = f.id)
        ORDER BY f.id LIMIT ?`,
       limit
@@ -2944,7 +2998,7 @@ export class Catalog extends EventEmitter {
       `WITH godkendte AS MATERIALIZED (${effektiveFiler("v.rating = 'godkendt'")})
        SELECT COUNT(*) AS c FROM files f
        JOIN godkendte g ON g.fid = f.id
-       WHERE f.present=1 ${this._kunMastre()}
+       WHERE f.present=1 ${this._kunMastre()} ${this._udenNoter()}
          AND NOT EXISTS (SELECT 1 FROM keyword_runs r WHERE r.file_id = f.id)`
     ).c;
   }
@@ -3018,7 +3072,7 @@ export class Catalog extends EventEmitter {
     return this.db.all(
       `SELECT DISTINCT f.id, f.rel_path, f.mtime FROM keywords k JOIN files f ON f.id = k.file_id
        WHERE f.present=1 AND f.rel_path LIKE 'Approved/%/Masters/%'`
-    ).filter((f) => !tjekket.has(f.id));
+    ).filter((f) => !tjekket.has(f.id) && !this._skulpturFil(f.id));
   }
 
   markerFarvetjek(fileIds) {
@@ -3045,7 +3099,7 @@ export class Catalog extends EventEmitter {
   // Titel og beskrivelse for vaerket en fil hoerer til (til keywords).
   vaerkTekstForFil(fileId) {
     const r = this.db.get(
-      `SELECT w.title, w.description, w.notes, mf.rel_path FROM versions v JOIN images i ON i.id = v.image_id
+      `SELECT w.title, w.description, w.notes, w.category, mf.rel_path FROM versions v JOIN images i ON i.id = v.image_id
        JOIN files mf ON mf.id = i.master_file_id LEFT JOIN works w ON w.image_id = i.id
        WHERE v.file_id=? OR (v.is_master=1 AND i.master_file_id=?) LIMIT 1`,
       fileId, fileId
@@ -3056,6 +3110,7 @@ export class Catalog extends EventEmitter {
       titel: (r.title || '').trim() || mappe,
       beskrivelse: (r.description || '').trim() || null,
       noter: (r.notes || '').trim() || null,
+      kategori: r.category || null,
     };
   }
 
@@ -3069,7 +3124,8 @@ export class Catalog extends EventEmitter {
     let antal = 0;
     const iMasters = (id) => /^Approved\/[^/]+\/Masters\//.test(this.db.get('SELECT rel_path FROM files WHERE id=?', id)?.rel_path || '');
     for (const id of filer) {
-      if (fravalgt.has(id) || !iMasters(id)) continue;
+      // wood om en skulptur er materialet, ikke naturen.
+      if (fravalgt.has(id) || !iMasters(id) || this._skulpturFil(id)) continue;
       const ord = new Set(this.db.all('SELECT word FROM keywords WHERE file_id=?', id).map((r) => r.word));
       if (ord.has('nature') || ord.has('animal')) continue;
       if ([...ord].some((w) => BYGGET_ORD.has(w))) continue;

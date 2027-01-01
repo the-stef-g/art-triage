@@ -5,6 +5,7 @@ import { basename } from 'node:path';
 import { stemOf, beskaeringFraSti, vaerkNavnFra, extOf, RAW_EXTS } from './util.mjs';
 import { statSync } from 'node:fs';
 import { exifYear, exifKamera } from './exif.mjs';
+import { rensMaal, MAAL_HJAELP } from './skulpturmaal.mjs';
 
 // Aaret filen blev oprettet (birthtime), eller null hvor filsystemet ikke
 // kender den (saa er den 0 eller mangler).
@@ -65,6 +66,14 @@ const FELTER = {
   video: tekst,
   prints: (v) => (v ? 1 : 0),
   dimensions: tekst,
+  // Vaegten i hele gram; kun unikke vaerker sender den til shoppen.
+  weight_g(v) {
+    const s = tekst(v);
+    if (!s) return null;
+    const n = s.replace(/\s*g$/i, '');
+    if (!/^\d{1,6}$/.test(n) || Number(n) < 1) throw new Error('The weight must be whole grams, such as 240');
+    return Number(n);
+  },
   price(v) {
     const s = tekst(v);
     if (!s) return null;
@@ -227,6 +236,8 @@ export class Works {
       // (malerier og skulpturer), som saelges som originalen.
       prints: !UNIQUE_CATEGORIES.has(row.category),
       dimensions: row.dimensions,
+      weight: row.weight_g ?? null,
+      weightSent: row.weight_sent ?? null,
       price: row.price,
       notes: row.notes,
       description: row.description,
@@ -388,14 +399,21 @@ export class Works {
 
   save(imageId, patch) {
     const img = this._image(imageId);
-    this._ensure(img);
+    const foer = this._ensure(img);
+    const nyKategori = patch && 'category' in patch ? FELTER.category(patch.category) : foer.category;
     const sets = [];
     const params = [];
     for (const [key, value] of Object.entries(patch || {})) {
       const rens = FELTER[key];
       if (!rens) throw new Error(`Unknown work field: ${key}`);
+      let ren = rens(value);
+      // Skulpturers maal har en fast form, for sitet regner paa dem.
+      if (key === 'dimensions' && ren && nyKategori === 'Sculptures') {
+        ren = rensMaal(ren);
+        if (!ren) throw new Error(`The dimensions of a sculpture must be written as ${MAAL_HJAELP}`);
+      }
       sets.push(`${key}=?`);
-      params.push(rens(value));
+      params.push(ren);
     }
     if (sets.length) {
       sets.push('updated_at=?');
@@ -630,6 +648,12 @@ export class Works {
   // flytter vaerket til fase 6.
   setWooStatus(imageId, status) {
     this.db.run('UPDATE works SET woo_status=? WHERE image_id=?', status ?? null, imageId);
+  }
+
+  // Om produktet i shoppen har en vaegt fra appen, saa den kun fjernes dér,
+  // naar det er appen, der har sat den.
+  setVaegtSendt(imageId, sendt) {
+    this.db.run('UPDATE works SET weight_sent=? WHERE image_id=?', sendt ? 1 : null, imageId);
   }
 
   setWooAftryk(imageId, aftryk) {

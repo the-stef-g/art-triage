@@ -1192,3 +1192,23 @@ textarea.vaerk-alttekst { field-sizing: content; min-height: 2lh; resize: none; 
   border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: drej 0.8s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) { .print-liste .arbejder { animation: none; } }
+
+/* ---------- Skulpturer ---------- */
+/* En rolig, lys flade bag en gennemsigtig skulptur (samme farve som FLADE
+   i electron/lib/skulptur.mjs). */
+.stor-preview.skulptur-flade { background: #dcd9d3; position: relative; }
+.skulptur-felt { position: relative; width: 100%; height: 100%; }
+.skulptur-drej { position: absolute; inset: 12px; }
+.produkt-hoejre .skulptur-drej img, .skulptur-drej canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.skulptur-drej canvas { opacity: 0; }
+.skulptur-drej.vises { cursor: grab; touch-action: none; user-select: none; }
+.skulptur-drej.vises canvas { opacity: 1; }
+.skulptur-drej.vises img { opacity: 0; }
+.skulptur-drej.holder { cursor: grabbing; }
+.skulptur-drej video { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.skulptur-knap { position: absolute; right: 8px; bottom: 8px; cursor: pointer; }
+.skulptur-note { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: 8px 10px; font-size: 11px; background: rgba(20, 20, 22, 0.85); color: #fff; }
+.skulptur-maal { margin: 6px 0; }
+.skulptur-maal-navn { font-size: 11px; color: var(--tekst-svag); }
+.skulptur-maal .vaerk-raekke { align-items: flex-end; }
+.skulptur-maal .vaerk-raekke .vaerk-check { flex: 0 0 auto; padding-bottom: 5px; }

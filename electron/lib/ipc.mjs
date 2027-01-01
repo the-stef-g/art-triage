@@ -23,6 +23,7 @@ import { UndoManager } from './undo.mjs';
 import { Works } from './works.mjs';
 import { CanvasKanter, GAMMEL_MAPPE } from './canvasKanter.mjs';
 import { ClaudeWorkTexts, TEXT_IMAGE_SIZE } from './workTexts.mjs';
+import { SKULPTUR, erGennemsigtigt, medGraaKopi, videoTilMaster, videoVed } from './skulptur.mjs';
 import {
   ShopClient, ShopSync, DEFAULT_SHOP_URL, vaerkAftryk, opgraderAftryk, opgraderAftrykV3, MAX_TAGS,
 } from './shop.mjs';
@@ -791,6 +792,9 @@ export class AppSession {
       try {
         const work = this.requireWorks().get(imageId);
         if (!work.eligible || work.description || work.altText) return;
+        // En skulpturs tekster skrives ud fra Stefs noter, saa de venter,
+        // til der er nogen og Stef trykker Write texts.
+        if (work.category === SKULPTUR && !work.notes) return;
         await this._arbejde('writing texts with Claude', () => this.writeWorkTexts({ imageId }));
         this.log(`texts written for new work: ${work.effective.title}`);
         this.broadcast('besked', { tekst: `Texts written for ${work.effective.title}` });
@@ -956,6 +960,27 @@ export class AppSession {
     }
   }
 
+  // Videoen ved siden af en fil, ellers ved siden af vaerkets original
+  // (billedet kan vaere en redigering i Edits). null uden en.
+  _skulpturVideo(versionId) {
+    const catalog = this.requireCatalog();
+    const v = catalog.getVersion(versionId);
+    if (!v) return null;
+    for (const id of [v.effective_file_id, v.master_file_id]) {
+      const f = id ? catalog.getFile(id) : null;
+      const video = f?.present ? videoVed(catalog.abs(f.rel_path)) : null;
+      if (video) return video;
+    }
+    return null;
+  }
+
+  // Videofilen til et vaerk, til visningen i Product. Kun den fil der staar
+  // i kataloget kan hentes, aldrig en sti udefra.
+  videoFor(imageId) {
+    const v = this.catalog?.db.get('SELECT video FROM works WHERE image_id=?', imageId)?.video;
+    return v && existsSync(v) ? v : null;
+  }
+
   // Bredformat bliver til skabelonen spread, hoejformat og kvadratisk til
   // poster. Formatet er masterens, som den vises (EXIF-retning og egen
   // drejning med).
@@ -995,13 +1020,20 @@ export class AppSession {
     this._tekstService(apiKey);
     this.broadcast('wt', { phase: 'koerer', cost: null });
     try {
-      const res = await this.textService.write(thumbPath, work);
+      const abs = this.catalog.abs(file.rel_path);
+      const skriv = (sti) => this.textService.write(sti, work);
+      // En skulptur sendes paa neutral graa. Kun kopien; filen roeres ikke.
+      const res = work.category === SKULPTUR && await erGennemsigtigt(abs)
+        ? await medGraaKopi(abs, TEXT_IMAGE_SIZE, file.rotation, skriv)
+        : await skriv(thumbPath);
       let saved = works.saveGeneratedTexts(imageId, res.texts);
       // Sektionsfarven fra Claude, kun hvis Stef ikke selv har valgt en.
       if (res.texts.section_colour && !saved.sectionColour) {
         saved = works.save(imageId, { section_colour: res.texts.section_colour });
       }
       this.broadcast('wt', { phase: 'faerdig', cost: res.cost });
+      // Skulpturens soegeord har ventet paa noterne; nu kan de laves.
+      if (work.category === SKULPTUR && work.notes) this._keywordRunner().start();
       return { work: saved, warnings: res.warnings, cost: res.cost };
     } catch (err) {
       this.broadcast('wt', { phase: 'fejl', cost: null });
@@ -1110,7 +1142,7 @@ export class AppSession {
       this.koeRydTimer = setTimeout(() => {
         if (this.koeKoerer) return;
         const foer = this.koe.length;
-        this.koe = this.koe.filter((k) => k.status !== 'sendt');
+        this.koe = this.koe.filter((k) => k.status !== 'sendt' || k.advarsel);
         if (this.koe.length !== foer) this._koeMeld();
       }, KOE_RYD_MS);
       this.koeRydTimer.unref?.();
@@ -1149,6 +1181,7 @@ export class AppSession {
       } else {
         k.status = 'sendt';
         k.besked = res.created ? `Created draft product ${res.productId}` : `Updated product ${res.productId}`;
+        if (res.advarsel) { k.advarsel = res.advarsel; this.log(`shop: ${k.titel}: ${res.advarsel}`); }
         k.productId = res.productId;
         this.log(`shop: ${k.titel} sent (product ${res.productId})`);
       }
@@ -1461,13 +1494,29 @@ export class AppSession {
     });
 
     // Fase 2, sidste skridt: den faerdige redigering bliver master.
-    handle('edit:makeMaster', async ({ versionId }) => {
+    // skulptur: vaerket er en skulptur. Det faar kategorien Sculptures, og
+    // videoen ved siden af billedet kommer med i Masters. Kategorien
+    // saettes foer skanningen, saa vaerket gaar direkte til Product.
+    handle('edit:skulpturVideo', ({ versionId }) => {
+      const video = this._skulpturVideo(versionId);
+      return video ? basename(video) : null;
+    });
+    handle('edit:makeMaster', async ({ versionId, skulptur = false }) => {
       const catalog = this.requireCatalog();
+      const video = skulptur ? this._skulpturVideo(versionId) : null;
       const res = await lavMaster(catalog.masterMaal(versionId));
+      if (skulptur) {
+        const patch = { category: SKULPTUR };
+        if (video) {
+          patch.video = videoTilMaster(video, res.path);
+          this.log(`master: ${patch.video.slice(catalog.root.length + 1)}`);
+        }
+        this.requireWorks().save(catalog.getVersion(versionId).image_id, patch);
+      }
       this.log(`master: ${res.path.slice(catalog.root.length + 1)}${res.konverteret ? ' (converted to TIFF)' : ''}`);
       this.undoMgr?.afterNyFil(res.path.slice(catalog.root.length + 1), 'master');
       await this.runSync('master');
-      return { rel: res.path.slice(catalog.root.length + 1), konverteret: res.konverteret };
+      return { rel: res.path.slice(catalog.root.length + 1), konverteret: res.konverteret, skulptur };
     });
 
     // Fase 4: printfiler til Prodigi, én pr. markeret forstoerrelse i Edits.
@@ -1887,6 +1936,8 @@ export class AppSession {
     handle('kw:analyseWork', ({ imageId }) => {
       const antal = this.requireCatalog().clearKeywordRunsForImage(imageId);
       if (!antal) throw new Error('The work has no files in Masters yet');
+      const w = this.requireWorks().get(imageId);
+      if (w.category === SKULPTUR && !w.notes) throw new Error('Write your notes about the sculpture first: the keywords are made from them');
       this._keywordRunner().start();
       this.log(`keywords: analysing ${antal} file(s) of image ${imageId} again`);
       return { antal };

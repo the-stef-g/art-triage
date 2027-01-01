@@ -10,6 +10,7 @@ import Filmstrip from './components/Filmstrip';
 import EditStrip from './components/EditStrip';
 import KasserDialog from './components/KasserDialog';
 import MasterDialog from './components/MasterDialog';
+import ProduktVisning from './components/SkulpturVisning';
 import SletEditDialog from './components/SletEditDialog';
 import CropStrip from './components/CropStrip';
 import PrintList from './components/PrintList';
@@ -1278,9 +1279,7 @@ export default function App() {
         {produktLayout && (
           <aside className="inspector produkt-hoejre">
             {focusedRow && (
-              <div className="stor-preview lille-preview">
-                <img src={thumbUrl(focusedRow.file_id, focusedRow.mtime, 512, focusedRow.rotation)} alt="" />
-              </div>
+              <ProduktVisning row={focusedRow} dataRev={dataRev} />
             )}
             <div ref={setShopNode} />
           </aside>
@@ -1329,13 +1328,14 @@ export default function App() {
       {masterSpoerg && (
         <MasterDialog
           imageId={masterSpoerg.imageId}
+          versionId={masterSpoerg.versionId}
           onCancel={() => setMasterSpoerg(null)}
-          onOk={async () => {
+          onOk={async (_titel, { skulptur = false } = {}) => {
             const { versionId } = masterSpoerg;
             setMasterSpoerg(null);
             try {
-              const res = await invoke('edit:makeMaster', { versionId });
-              visBesked(`Master saved as ${res.rel}${res.konverteret ? ' (converted to TIFF)' : ''}. The work is now in Crop.`, 7000);
+              const res = await invoke('edit:makeMaster', { versionId, skulptur });
+              visBesked(`Master saved as ${res.rel}${res.konverteret ? ' (converted to TIFF)' : ''}. The work is now in ${skulptur ? 'Product' : 'Crop'}.`, 7000);
             } catch (err) { visFejl(err); }
           }}
         />

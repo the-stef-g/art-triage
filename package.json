@@ -1,7 +1,7 @@
 {
   "name": "art-triage",
   "productName": "Stef G Art",
-  "version": "0.96.0",
+  "version": "0.97.0",
   "description": "Sort and organise image files on macOS",
   "author": "Steffen Graumann",
   "license": "UNLICENSED",
@@ -17,6 +17,7 @@
     "dist:mac": "npm run build && electron-builder --mac zip --arm64 --publish never",
     "smoke:previews": "node test/smoke-koer.mjs test/smoke-previews.mjs",
     "smoke:crop": "node test/smoke-koer.mjs test/smoke-crop.mjs",
+    "smoke:skulptur": "node test/smoke-koer.mjs test/smoke-skulptur.mjs",
     "bench": "node scripts/bench.mjs"
   },
   "dependencies": {
