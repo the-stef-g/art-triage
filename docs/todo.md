@@ -4,7 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-Intet lige nu.
+- **Shop: farve på knapperne, når der er noget at sende.** *Update shop texts* (venstre kolonne) får fasens farve, når appens faste tekster er andre end dem, der sidst blev sendt, og er ellers almindelig. Appen husker et aftryk af teksterne, når de er sendt uden advarsler. Første gang findes intet aftryk, og så regnes teksterne fra 30. oktober 2026 som sendt. *Update all changed (n)* får samme farve, når den kan trykkes på; den vises kun, når der er ændrede værker. Begge knapper kan stadig trykkes på som nu.
 
 ## Venter på en afklaring
 
