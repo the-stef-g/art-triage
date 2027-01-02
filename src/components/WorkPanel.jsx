@@ -20,12 +20,29 @@ const TEXT_LABELS = {
 // Vaerk-panelet (docs/plan-shop.md). Teksterne rettes kun her; Woo er en
 // kopi. Felterne gemmes naar man forlader dem, ikke for hver tast, saa
 // en igangvaerende rettelse aldrig bliver skrevet over af en genindlaesning.
+// De felter, der kan skrives i, som tekst.
+const felterFra = (w) => ({
+  title: w.title ?? '',
+  year: w.year ?? '',
+  technique: w.technique ?? '',
+  sectionColour: w.sectionColour ?? '',
+  catalogueNumber: w.catalogueNumber ?? '',
+  dimensions: w.dimensions ?? '',
+  price: w.price ?? '',
+  weight: w.weight ?? '',
+  notes: w.notes ?? '',
+  description: w.description ?? '',
+  shortText: w.shortText ?? '',
+  altText: w.altText ?? '',
+});
+
 export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, onShop, onError, children = null, shopNode = null, valgteVaerker = [] }) {
   const imageId = row.image_id;
   const [work, setWork] = useState(null);
   const [draft, setDraft] = useState({});
   const [busy, setBusy] = useState(false);
   // Farvevaelgeren melder hver bevaegelse; der gemmes, naar den staar stille.
+  const [farveKontrast, setFarveKontrast] = useState(null);
   const farveTimer = useRef(null);
   // Den gemning der er i gang (true, naar den lykkes), ellers null.
   const gemmer = useRef(null);
@@ -56,21 +73,20 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
     invoke('work:get', { imageId }).then(adopt).catch(() => {});
   }, [iKoe?.status, iKoe?.tid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const adopt = (w) => {
+  // patch er det, der lige er gemt. Det Stef har skrevet i de andre felter,
+  // mens der blev gemt, bliver staaende og gemmes, naar feltet forlades.
+  const adopt = (w, patch = null) => {
+    const foer = patch && work ? felterFra(work) : null;
     setWork(w);
-    setDraft({
-      title: w.title ?? '',
-      year: w.year ?? '',
-      technique: w.technique ?? '',
-      sectionColour: w.sectionColour ?? '',
-      catalogueNumber: w.catalogueNumber ?? '',
-      dimensions: w.dimensions ?? '',
-      price: w.price ?? '',
-      weight: w.weight ?? '',
-      notes: w.notes ?? '',
-      description: w.description ?? '',
-      shortText: w.shortText ?? '',
-      altText: w.altText ?? '',
+    setDraft((d) => {
+      const ny = felterFra(w);
+      if (!foer) return ny;
+      for (const key of Object.keys(ny)) {
+        const kolonne = key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+        const gemt = kolonne in patch ? patch[kolonne] : foer[key];
+        if (String(d[key]) !== String(foer[key]) && String(d[key]) !== String(gemt ?? '')) ny[key] = d[key];
+      }
+      return ny;
     });
   };
 
@@ -109,6 +125,17 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
     return () => { live = false; };
   }, [row]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Skulpturens kontrast mod sektionsfarven, den gemte.
+  const farve = work?.sectionColour;
+  const erSkulptur = work?.category === 'Sculptures';
+  useEffect(() => {
+    setFarveKontrast(null);
+    if (!farve || !erSkulptur) return undefined;
+    let live = true;
+    invoke('work:kontrast', { imageId }).then((k) => { if (live) setFarveKontrast(k); }).catch(() => {});
+    return () => { live = false; };
+  }, [imageId, farve, erSkulptur]);
+
   if (!work) return null;
 
   // patch bruger databasens feltnavne. Ved en fejl rulles feltet tilbage
@@ -116,7 +143,7 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
   const commit = (patch) => {
     const gemning = (async () => {
       try {
-        adopt(await invoke('work:save', { imageId, patch }));
+        adopt(await invoke('work:save', { imageId, patch }), patch);
         return true;
       } catch (err) {
         onError(err);
@@ -372,6 +399,17 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
           </span>
         </label>
       </div>
+      {farveKontrast && !farveKontrast.ok && (
+        <div className="kant-advarsel farve-kontrast">
+          <span>
+            ⚠︎ Low contrast with the sculpture: {farveKontrast.kontrast.toFixed(1).replace('.', ',')}:1 (at least 3:1)
+          </span>
+          <button className="lille" title={`Same hue, ${farveKontrast.forslag}`} onClick={() => commit({ section_colour: farveKontrast.forslag })}>
+            <span className="farve-plet" style={{ background: farveKontrast.forslag }} />
+            Fix colour
+          </button>
+        </div>
+      )}
       <label>Video
         <span className="vaerk-video">
           <span className="vaerk-sti" title={work.video || ''}>
@@ -522,7 +560,7 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
           ⚠︎ No price. It can be sent, and the site shows it as Not for sale. Write a price if it is for sale.
         </p>
       )}
-      <div className="knapraekke">
+      <div className="knapraekke shop-knapper">
         <button
           className={!work.wooProductId || work.shopAendret ? 'primaer' : ''}
           disabled={busy || (!flere && sendes) || (!flere && !work.eligible) || !shop?.harWoo || !shop?.harWp || shop?.formatOk === false
@@ -541,9 +579,6 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
         {work.wooProductId && work.wooStatus === 'publish' && (
           <button disabled={busy || sendes} onClick={remove} title="Take the product off the site. It becomes a draft again.">Remove from shop</button>
         )}
-      </div>
-      <ShopKoe />
-      <div className="knapraekke finder-knap">
         <button
           onClick={() => invoke('img:openWorkFolder', { versionId: row.version_id }).catch(onError)}
           title="Open the work's folder with Original, Edits, Master and Print files"
@@ -551,6 +586,7 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
           Show in Finder
         </button>
       </div>
+      <ShopKoe />
       {shop?.formatOk === false && (
         <ul className="vaerk-advarsler">
           {shop.formatProblems.slice(0, 4).map((p) => <li key={p}>{p}</li>)}

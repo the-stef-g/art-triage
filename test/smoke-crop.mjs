@@ -740,7 +740,7 @@ try {
     const d = document.querySelector('.shop-del');
     const f = d.querySelector('.canvas-fil');
     const foer = (el) => Boolean(el && el.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING);
-    return foer(d.querySelector('.finder-knap')) && foer([...d.querySelectorAll('button')].find((b) => /to shop|Update shop/.test(b.textContent))) && d.lastElementChild.contains(f);
+    return foer([...d.querySelectorAll('.shop-knapper button')].find((b) => b.textContent === 'Show in Finder')) && foer([...d.querySelectorAll('button')].find((b) => /to shop|Update shop/.test(b.textContent))) && d.lastElementChild.contains(f);
   })) throw new Error('Canvas file staar ikke sidst i kolonnen');
   // Open in Canvas aabner fanen paa netop den beskaering.
   await page.locator('.canvas-fil-linje', { hasText: '2:3' }).locator('button', { hasText: 'Open in Canvas' }).click();

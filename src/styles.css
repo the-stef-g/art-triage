@@ -787,7 +787,7 @@ button.stor {
   padding: 16px 28px;
 }
 .hoved.produkt > .produkt-hoejre { grid-column: 3; grid-row: 1 / span 2; width: auto; min-width: 0; }
-.tjekliste { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 2px; font-size: 12px; }
+.tjekliste { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; font-size: 12px; }
 .tjekliste li::before { content: '✓ '; color: var(--godkendt); }
 .tjekliste li.mangler { color: var(--tekst-svag); }
 .tjekliste li.mangler::before { content: '○ '; color: var(--kandidat); }
@@ -840,8 +840,13 @@ button.stor {
 .shop-fremdrift.fejl { color: var(--kasseret); }
 @keyframes drej { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .shop-fremdrift.igang::before { animation: none; } }
-/* Show in Finder staar for sig, et godt stykke under shopknapperne. */
-.finder-knap { margin-top: 24px; }
+/* Shopknapperne og Show in Finder paa én linje, saa koeen kommer hoejere op. */
+.shop-knapper { gap: 5px; }
+.shop-knapper button { padding-left: 7px; padding-right: 7px; font-size: 12.5px; white-space: nowrap; }
+/* Sektionsfarven ligner skulpturen for meget. */
+.farve-kontrast { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.farve-kontrast button { flex: none; display: inline-flex; gap: 6px; align-items: center; }
+.farve-plet { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--kant); }
 
 .kw-forklaring { font-size: 11px; margin: 4px 0; }
 .chip-farve.manuel { color: var(--accent); }

@@ -2,6 +2,7 @@
 // shoppen er en attrap. Testene holder oeje med det der koster noget hvis
 // det gaar galt: dubletter i Woo, genupload af store filer, noegler der
 // ender i en fejlbesked, og at en opdatering ikke roerer lager eller status.
+import { TEKST_AFTRYK_FOERSTE, TEKST_DATO, tekstAftryk } from '../electron/lib/shoptekster.mjs';
 import { createServer } from 'node:http';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync, utimesSync, readFileSync } from 'node:fs';
@@ -250,6 +251,13 @@ describe('noegler', () => {
     expect(kald[0].headers.Authorization).toBe(`Basic ${Buffer.from('stef:abcd efgh').toString('base64')}`);
     expect(kald[1].headers.Authorization).toBe(`Basic ${Buffer.from('stef:abcd efgh').toString('base64')}`);
     expect(kald[1].url).toBe('https://shop.stefg.art/wp-json/wp/v2/media');
+  });
+
+  it('teksternes aftryk skifter ikke af sig selv', () => {
+    expect(tekstAftryk()).toMatch(/^[0-9a-f]{16}$/);
+    expect(tekstAftryk()).toBe(tekstAftryk());
+    // Teksterne fra 30. oktober 2026 regnes som sendt.
+    if (TEKST_DATO === '30 October 2026') expect(tekstAftryk()).toBe(TEKST_AFTRYK_FOERSTE);
   });
 
   it('bruger WooCommerce-noeglen, naar WordPress-koden mangler eller afvises', async () => {

@@ -23,6 +23,8 @@ import { UndoManager } from './undo.mjs';
 import { Works } from './works.mjs';
 import { CanvasKanter, GAMMEL_MAPPE } from './canvasKanter.mjs';
 import { ClaudeWorkTexts, TEXT_IMAGE_SIZE } from './workTexts.mjs';
+import { MIN_KONTRAST, kantLysstyrke, kontrast, lysstyrke, retKontrast } from './kontrast.mjs';
+import { TEKST_AFTRYK_FOERSTE, tekstAftryk } from './shoptekster.mjs';
 import { SKULPTUR, erGennemsigtigt, medGraaKopi, videoTilMaster, videoVed } from './skulptur.mjs';
 import {
   ShopClient, ShopSync, DEFAULT_SHOP_URL, vaerkAftryk, opgraderAftryk, opgraderAftrykV3, MAX_TAGS,
@@ -997,6 +999,34 @@ export class AppSession {
     this.requireWorks().save(imageId, { template: b > h ? 'spread' : 'poster' });
   }
 
+  // Lysstyrken langs en skulpturs kant, maalt én gang pr. udgave af filen.
+  // null for alt uden gennemsigtig baggrund, og hvis filen ikke kan laeses.
+  async _kantLys(file) {
+    this.kantLys = this.kantLys || new Map();
+    const key = `${file.id}:${file.mtime}`;
+    if (!this.kantLys.has(key)) {
+      try {
+        this.kantLys.set(key, await kantLysstyrke(this.catalog.abs(file.rel_path)));
+      } catch (err) {
+        this.log(`contrast not measured: ${String(err?.message || err).slice(0, 160)}`);
+        return null;
+      }
+    }
+    return this.kantLys.get(key);
+  }
+
+  // Kontrasten mellem en skulptur og dens sektionsfarve, og farven i samme
+  // tone med nok kontrast. null, naar der ikke er noget at sige.
+  async workKontrast(imageId) {
+    const work = this.requireWorks().get(imageId);
+    if (work.category !== SKULPTUR || !work.sectionColour) return null;
+    const file = this.requireWorks().imageFile(imageId);
+    const kant = file ? await this._kantLys(file) : null;
+    if (kant === null) return null;
+    const k = kontrast(lysstyrke(work.sectionColour), kant);
+    return { kontrast: k, ok: k >= MIN_KONTRAST, forslag: retKontrast(work.sectionColour, kant) };
+  }
+
   async writeWorkTexts({ imageId, overwrite = false }) {
     const works = this.requireWorks();
     const work = works.get(imageId);
@@ -1029,7 +1059,10 @@ export class AppSession {
       let saved = works.saveGeneratedTexts(imageId, res.texts);
       // Sektionsfarven fra Claude, kun hvis Stef ikke selv har valgt en.
       if (res.texts.section_colour && !saved.sectionColour) {
-        saved = works.save(imageId, { section_colour: res.texts.section_colour });
+        // For en skulptur rettes den, hvis den ligner skulpturen for meget.
+        const kant = work.category === SKULPTUR ? await this._kantLys(file) : null;
+        const farve = kant === null ? res.texts.section_colour : retKontrast(res.texts.section_colour, kant);
+        saved = works.save(imageId, { section_colour: farve });
       }
       this.broadcast('wt', { phase: 'faerdig', cost: res.cost });
       // Skulpturens soegeord har ventet paa noterne; nu kan de laves.
@@ -1049,6 +1082,8 @@ export class AppSession {
       harWoo: Boolean(d.wooKey && d.wooSecret),
       harWp: Boolean(d.wpUser && d.wpPassword),
       url: d.shopUrl || DEFAULT_SHOP_URL,
+      // Shoppens faste tekster er andre i appen end dem, der sidst blev sendt.
+      teksterAendret: (d.shopTeksterSendt || TEKST_AFTRYK_FOERSTE) !== tekstAftryk(),
       // Resultatet af seneste formattjek: true, false eller null (aldrig
       // tjekket). Kun et tjek der fandt en forskel spaerrer for afsendelse.
       formatOk: d.shopFormatOk ?? null,
@@ -2075,7 +2110,16 @@ export class AppSession {
       this.broadcast('changed');
       return res;
     });
-    handle('shop:updateTexts', () => this._shopCall((shop) => shop.opdaterTekster()));
+    handle('shop:updateTexts', async () => {
+      const res = await this._shopCall((shop) => shop.opdaterTekster());
+      // Kun naar alt kom med; ellers bliver knappen ved med at have farve.
+      if (!res.advarsler.length) {
+        this.settings.data.shopTeksterSendt = tekstAftryk();
+        this.settings.save();
+        this.broadcast('shopStatus', this.shopStatus());
+      }
+      return res;
+    });
     // Lowercase all tags: shoppens tags med store bogstaver bliver smaa.
     handle('shop:smaaTags', async () => {
       const res = await this._shopCall((shop) => shop.smaaTags());
@@ -2097,6 +2141,7 @@ export class AppSession {
     // Tjekker at ACPT-felterne paa produkt 20 stadig ser ud som dem vi
     // skriver, og husker resultatet.
     handle('shop:checkFormat', () => this.tjekShopFormat());
+    handle('work:kontrast', ({ imageId }) => this.workKontrast(imageId));
     handle('work:writeTexts', (payload) => this.writeWorkTexts(payload));
     // Et vaerk der aabnes i Product uden tekster (fx en master fra foer
     // teksterne blev skrevet af sig selv) faar det samme som et nyt vaerk.

@@ -4,9 +4,7 @@ Det der venter. Stef siger "byg", før noget herfra bliver lavet.
 
 ## Venter på "byg"
 
-- **Shop: farve på knapperne, når der er noget at sende.** *Update shop texts* (venstre kolonne) får fasens farve, når appens faste tekster er andre end dem, der sidst blev sendt, og er ellers almindelig. Appen husker et aftryk af teksterne, når de er sendt uden advarsler. Første gang findes intet aftryk, og så regnes teksterne fra 30. oktober 2026 som sendt. *Update all changed (n)* får samme farve, når den kan trykkes på; den vises kun, når der er ændrede værker. Begge knapper kan stadig trykkes på som nu.
-- **Product/Shop, højre kolonne: plads til upload-status.** Tjeklisten under *Ready for the shop* skal stå i 2 kolonner, så 8 punkter fylder 4 linjer. *Show in Finder* flyttes op på samme linje som shopknapperne (*Update shop* og *Remove from shop*, eller *Send to shop*), efter dem. De tre er lige for brede til kolonnen, så afstanden inde i knapperne gøres lidt mindre, så de ikke knækker til to linjer. Shopkøen rykker op under dem. Test i appen: køens fremdrift kan ses uden at scrolle i et vindue på størrelse med Stefs.
-- **Skulpturer: kontrast mellem baggrund og skulptur.** Claude vælger i dag *Section colour* ud fra billedet, uden nogen regel om kontrast, så en mørk skulptur kan få en næsten lige så mørk baggrund. Ny regel for skulpturer med gennemsigtig baggrund: appen måler lysheden langs skulpturens kant (medianen af de synlige pixels tættest på det gennemsigtige) og kræver mindst 3:1 mod farven (WCAG's formel). Er der mindre, beholder appen farvens tone og gør den lysere eller mørkere, til den passer; den vælger den retning, der kræver mindst. Claude får også reglen at vide. En farve, Stef selv har valgt, ændres aldrig; der vises en linje med kontrasten og en knap, der retter farven. Det samme gælder skulpturer, der allerede har en farve. En rettet farve kommer først på sitet med *Update shop*. Tests med opdigtede klodser: mørk, lys og mellemtone.
+Intet lige nu.
 
 ## Venter på en afklaring
 

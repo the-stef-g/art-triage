@@ -9,7 +9,21 @@
 // Aendres en tekst, saettes TEKST_DATO til dagen; den staar under
 // privatlivspolitikken som Last updated.
 
+import { createHash } from 'node:crypto';
+
 export const TEKST_DATO = '30 October 2026';
+
+// Et aftryk af alt det, Update shop texts sender, saa knappen kan vise, at
+// teksterne er aendret, siden de sidst blev sendt.
+export function tekstAftryk() {
+  return createHash('sha256')
+    .update(JSON.stringify([betingelser(''), privatlivspolitik(), KASSE_TEKST, MAIL_TEKST]))
+    .digest('hex').slice(0, 16);
+}
+
+// Teksterne fra 30. oktober 2026. De regnes som sendt, naar appen endnu ikke
+// selv har gemt et aftryk (foer 0.98.0 huskede den det ikke). Aendres aldrig.
+export const TEKST_AFTRYK_FOERSTE = '71ff872964cde18c';
 
 export const SAELGER = {
   navn: "Stef's",

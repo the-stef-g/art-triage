@@ -242,7 +242,7 @@ export default function Sidebar({
             {filter.kunAendrede ? 'Show all' : 'Show only changed'}
           </button>
           <button
-            className="lille update-alle"
+            className="lille update-alle primaer"
             disabled={Boolean(sendAlleHvorfor) || sendAlle?.busy}
             title={sendAlleHvorfor || 'The changed works go into the shop queue and are sent one at a time'}
             onClick={sendAendrede}
@@ -254,7 +254,7 @@ export default function Sidebar({
         </section>
       )}
       <PrisSektion />
-      <TekstSektion />
+      <TekstSektion aendret={Boolean(shop?.teksterAendret)} />
       <section>
         <h3>Series</h3>
         {series.length === 0 && <p className="tom">No series yet</p>}
@@ -501,7 +501,7 @@ function PrisSektion() {
 
 // Shoppens faste tekster: betingelser, privatlivspolitik, teksten i kassen
 // og i ordremailen. De staar i appen og sendes herfra.
-function TekstSektion() {
+function TekstSektion({ aendret }) {
   const [status, setStatus] = useState(null);
   useEffect(() => onEvent((evt) => {
     if (evt.type === 'shopFremdrift') setStatus((s) => (s?.igang ? { igang: true, tekst: evt.tekst } : s));
@@ -524,7 +524,15 @@ function TekstSektion() {
         are kept in the app. Update shop texts puts them in the shop and publishes the two pages.
       </p>
       <div className="knapraekke">
-        <button disabled={status?.igang} onClick={opdater}>Update shop texts</button>
+        {/* Fasens farve, naar teksterne er aendret, siden de sidst blev sendt. */}
+        <button
+          className={aendret ? 'primaer' : ''}
+          disabled={status?.igang}
+          onClick={opdater}
+          title={aendret ? 'The texts have changed in the app since they were last sent' : 'The shop has the texts that are in the app'}
+        >
+          Update shop texts
+        </button>
       </div>
       {status && (
         <p className={`shop-fremdrift ${status.igang ? 'igang' : status.ok ? 'ok' : 'fejl'}`} role="status">

@@ -70,6 +70,10 @@ try {
     const hent = ipcMain._invokeHandlers.get('work:get');
     ipcMain.removeHandler('kw:status');
     ipcMain.handle('kw:status', async (...a) => ({ ...await status(...a), harKey: true }));
+    // Shoppens faste tekster er aendret, siden de sidst blev sendt.
+    const shop = ipcMain._invokeHandlers.get('shop:status');
+    ipcMain.removeHandler('shop:status');
+    ipcMain.handle('shop:status', async (...x) => ({ ...await shop(...x), teksterAendret: true }));
     ipcMain.removeHandler('work:writeTexts');
     ipcMain.handle('work:writeTexts', async (e, p) => {
       const work = await hent(e, { imageId: p.imageId });
@@ -114,9 +118,23 @@ try {
   await page.waitForFunction((t) => Math.abs(document.querySelector('.skulptur-drej video').currentTime - t) > 0.1, foer, { timeout: 5000 });
   await page.mouse.up();
 
-  // Maal og vaegt.
+  // Maal og vaegt. Gemningen af maalene goeres langsom: vaegten, der skrives
+  // imens, maa ikke forsvinde, naar den er faerdig.
+  await app.evaluate(({ ipcMain }) => {
+    const gem = ipcMain._invokeHandlers.get('work:save');
+    ipcMain.removeHandler('work:save');
+    ipcMain.handle('work:save', async (e, p) => {
+      const w = await gem(e, p);
+      if (p.patch.dimensions && !globalThis.smokeLangsom) {
+        globalThis.smokeLangsom = true;
+        await new Promise((r) => { setTimeout(r, 400); });
+      }
+      return w;
+    });
+  });
   for (const [navn, v] of [['Height in cm', '30'], ['Width in cm', '8'], ['Depth in cm', '4,5']]) await page.getByLabel(navn).fill(v);
   await page.getByLabel('Weight (g)').fill('250');
+  await page.waitForTimeout(700);
   await page.keyboard.press('Tab');
   await page.waitForFunction(() => /H 30 × W 8 × D 4,5 cm/.test(document.querySelector('.skulptur-maal')?.textContent || ''), null, { timeout: 10000 });
   await page.waitForFunction(() => {
@@ -153,6 +171,53 @@ try {
     return globalThis.smokeNoter;
   });
   if (noter?.join('|') !== 'En opdigtet note') throw new Error(`Write texts ved foerste klik gav ${JSON.stringify(noter)}`);
+
+  // Vinduet som paa en almindelig baerbar.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 830));
+  await page.waitForFunction(() => window.innerWidth <= 1440, null, { timeout: 5000 });
+
+  // For lidt kontrast mellem klodsen og farven bag den: appen siger det, og
+  // knappen retter farven.
+  const farvefelt = page.getByPlaceholder('Series colour');
+  await farvefelt.fill('#b06030');
+  await page.keyboard.press('Tab');
+  const ret = page.locator('.farve-kontrast button');
+  await ret.waitFor({ timeout: 10000 });
+  if (process.env.SKAERM) {
+    await page.screenshot({ path: join(process.env.SKAERM, 'kontrast.png') });
+  }
+  await ret.click();
+  await page.waitForFunction(() => !document.querySelector('.farve-kontrast')
+    && document.querySelector('[placeholder="Series colour"]').value !== '#b06030', null, { timeout: 10000 });
+  // Tjeklisten staar i to kolonner, og Show in Finder paa shopknappernes linje.
+  const opstilling = await page.evaluate(() => {
+    const top = (e) => Math.round(e.getBoundingClientRect().top);
+    return {
+      linjer: new Set([...document.querySelectorAll('.tjekliste li')].map(top)).size,
+      punkter: document.querySelectorAll('.tjekliste li').length,
+      knapper: [...document.querySelectorAll('.shop-knapper button')].map((k) => [k.textContent, top(k)]),
+      // De tre knapper i Shop skal ogsaa kunne vaere der: de samme knapper
+      // med de laengste tekster, maalt og fjernet igen.
+      iShop: (() => {
+        const raekke = document.querySelector('.shop-knapper');
+        const proeve = raekke.cloneNode(false);
+        for (const t of ['Update shop', 'Remove from shop', 'Show in Finder']) proeve.append(Object.assign(document.createElement('button'), { textContent: t }));
+        raekke.after(proeve);
+        const toppe = new Set([...proeve.children].map(top)).size;
+        const sidste = proeve.lastChild.getBoundingClientRect();
+        const luft = Math.round(proeve.getBoundingClientRect().right - sidste.right);
+        proeve.remove();
+        return { toppe, luft };
+      })(),
+    };
+  });
+  console.log(`opstilling: ${JSON.stringify(opstilling.iShop)}`);
+  if (opstilling.iShop.toppe !== 1) throw new Error('De tre knapper i Shop kan ikke vaere paa én linje');
+  if (opstilling.linjer !== Math.ceil(opstilling.punkter / 2) || opstilling.knapper.length < 2
+    || opstilling.knapper.some((k) => k[1] !== opstilling.knapper[0][1])) throw new Error(`Opstillingen passer ikke: ${JSON.stringify(opstilling)}`);
+
+  // Update shop texts har fasens farve, naar der er noget at sende.
+  await page.locator('button.primaer', { hasText: 'Update shop texts' }).waitFor({ timeout: 5000 });
 
   // Uden pris siger appen det tydeligt, ved feltet og ved Send to shop.
   const pris = await page.locator('.pris-mangler').allInnerTexts();

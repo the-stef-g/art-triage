@@ -93,6 +93,9 @@ export const SKULPTUR_TEXT_PROMPT = [
   '- A title that is a person\'s name is only a name. Do not call the object a portrait or a figure.',
   '- ALT TEXT: what the object looks like to someone who cannot see it: that it is a sculpture, its',
   '  shape, its material as far as the notes or the technique say, and its colour.',
+  '- SECTION COLOUR: the object stands cut out directly on this colour, so its outline must be clear',
+  '  all the way round. A dark object needs a light or medium colour, a light object a dark one',
+  '  (a contrast of at least 3:1 between the colour and the edge of the object).',
 ].join('\n');
 
 export const TEXT_SCHEMA = {
