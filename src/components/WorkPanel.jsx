@@ -36,6 +36,12 @@ const felterFra = (w) => ({
   altText: w.altText ?? '',
 });
 
+// Afrundet, men et tal under graensen maa ikke staa som graensen (4,49).
+const forhold = (k, min) => {
+  const r = Math.round(k * 10) / 10;
+  return `${(r >= min ? Math.floor(k * 10) / 10 : r).toFixed(1).replace('.', ',')}:1`;
+};
+
 export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, onShop, onError, children = null, shopNode = null, valgteVaerker = [] }) {
   const imageId = row.image_id;
   const [work, setWork] = useState(null);
@@ -89,6 +95,22 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
       return ny;
     });
   };
+
+  // Fix all colours har rettet farven: kun farvefeltet skiftes ud.
+  useEffect(() => {
+    let live = true;
+    const af = onEvent((evt) => {
+      if (evt.type !== 'farver' || !evt.rettede?.includes(imageId)) return;
+      invoke('work:get', { imageId })
+        .then((w) => {
+          if (!live) return;
+          setWork(w);
+          setDraft((d) => ({ ...d, sectionColour: w.sectionColour ?? '' }));
+        })
+        .catch(() => {});
+    });
+    return () => { live = false; af?.(); };
+  }, [imageId]);
 
   // Genindlaeses kun naar billedet skifter, eller naar det bliver godkendt
   // eller faerdigt: ellers ville katalogets haendelser, fx noegleord der
@@ -402,7 +424,10 @@ export default function WorkPanel({ row, versions, tekstRev = 0, hasKey, shop, o
       {farveKontrast && !farveKontrast.ok && (
         <div className="kant-advarsel farve-kontrast">
           <span>
-            ⚠︎ Low contrast with the sculpture: {farveKontrast.kontrast.toFixed(1).replace('.', ',')}:1 (at least 3:1)
+            ⚠︎ Low contrast with {[
+              !farveKontrast.skulpturOk && `the sculpture: ${forhold(farveKontrast.skulptur, 3)} (at least 3:1)`,
+              !farveKontrast.tekstOk && `the text: ${forhold(farveKontrast.tekst, 4.5)} (at least 4,5:1)`,
+            ].filter(Boolean).join(' and ')}
           </span>
           <button className="lille" title={`Same hue, ${farveKontrast.forslag}`} onClick={() => commit({ section_colour: farveKontrast.forslag })}>
             <span className="farve-plet" style={{ background: farveKontrast.forslag }} />

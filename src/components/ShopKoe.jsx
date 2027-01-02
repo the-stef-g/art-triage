@@ -37,7 +37,7 @@ export function KoeFremdrift({ t, nu }) {
   const k = koersel(t);
   const f = t.fremdrift;
   const sender = t.vaerker.find((v) => v.status === 'sender');
-  if (!t.koerer || !k.ialt) return null;
+  if (!t.koerer || !k.ialt || t.vaerker.every((v) => v.status !== 'sender' && (v.status !== 'venter' || v.venterOrd))) return null;
   return (
     <div className="koe-fremdrift">
       <div className="koe-linje">
@@ -63,7 +63,7 @@ export function KoeFremdrift({ t, nu }) {
 }
 
 const STATUS = {
-  venter: () => 'Waiting',
+  venter: (k) => (k.venterOrd ? 'Waiting for keywords' : 'Waiting'),
   sender: () => 'Sending now',
   sendt: (k) => `Sent at ${klokken(k.tid)}`,
   sprunget: () => 'Skipped',

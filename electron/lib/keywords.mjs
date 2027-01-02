@@ -275,6 +275,14 @@ export function costOf(usage, model) {
   return (ind + cacheRead + cacheWrite + ud) / 1_000_000;
 }
 
+// Cirka hvad et antal billeder koster, i dollar. Et billede er omkring 2.200
+// tokens ind (instruktion, ordliste og thumbnail) og 120 ud. Rundet op til
+// hele cent, saa tallet ikke er for lavt.
+export function cirkaPris(antal, model) {
+  const pris = antal * costOf({ input_tokens: 2200, output_tokens: 120 }, model);
+  return antal ? Math.max(0.01, Math.ceil(pris * 100) / 100) : 0;
+}
+
 // Tynd indpakning om SDK'et, saa runneren nedenfor kan testes med en
 // attrap i stedet for et netvaerkskald.
 export class ClaudeKeywords {
@@ -359,8 +367,15 @@ export class KeywordRunner extends EventEmitter {
     this.stopped = true;
   }
 
-  start() {
-    if (this.running) return this.progress;
+  // kun: et udvalg af filer. Uden det tages hele koeen. Startes der igen,
+  // mens den koerer, kommer de nye filer med i samme koersel.
+  start({ kun = null } = {}) {
+    if (this.running) {
+      if (!kun) this.kun = null;
+      else if (this.kun) for (const id of kun) this.kun.add(id);
+      return this.progress;
+    }
+    this.kun = kun ? new Set(kun) : null;
     this.stopped = false;
     this.running = true;
     this.setProgress({ ...this._tomFremdrift(), phase: 'koerer' });
@@ -372,8 +387,17 @@ export class KeywordRunner extends EventEmitter {
     return this.progress;
   }
 
+  _koe() {
+    return this.catalog.filesNeedingKeywords().filter((f) => !this.kun || this.kun.has(f.id));
+  }
+
+  // Er filens ord ved at blive lavet i den her koersel?
+  skalLave(fileId) {
+    return this.running && !this.stopped && this._koe().some((f) => f.id === fileId);
+  }
+
   async _loop() {
-    const koe = this.catalog.filesNeedingKeywords();
+    let koe = this._koe();
     if (!koe.length) {
       this.setProgress({ phase: 'faerdig', done: 0, total: 0 });
       return;
@@ -381,15 +405,21 @@ export class KeywordRunner extends EventEmitter {
     // Katalogets egne ord hentes én gang og staar fast koerslen igennem,
     // saa den samme ting faar det samme ord og cachen holder.
     this.service.setVocabulary?.(this.catalog.keywordVocabulary());
-    this.setProgress({ total: koe.length });
-    for (const file of koe) {
-      if (this.stopped) {
-        this.setProgress({ phase: 'stoppet' });
-        return;
+    const taget = new Set();
+    while (koe.length) {
+      this.setProgress({ total: taget.size + koe.length });
+      for (const file of koe) {
+        if (this.stopped) {
+          this.setProgress({ phase: 'stoppet' });
+          return;
+        }
+        taget.add(file.id);
+        const fortsaet = await this._analyseFile(file);
+        if (!fortsaet) return;
+        this.setProgress({ done: this.progress.done + 1 });
       }
-      const fortsaet = await this._analyseFile(file);
-      if (!fortsaet) return;
-      this.setProgress({ done: this.progress.done + 1 });
+      // Filer der er kommet til undervejs.
+      koe = this._koe().filter((f) => !taget.has(f.id));
     }
     this.setProgress({ phase: 'faerdig' });
   }

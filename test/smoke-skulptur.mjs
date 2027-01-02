@@ -69,7 +69,14 @@ try {
     const status = ipcMain._invokeHandlers.get('kw:status');
     const hent = ipcMain._invokeHandlers.get('work:get');
     ipcMain.removeHandler('kw:status');
-    ipcMain.handle('kw:status', async (...a) => ({ ...await status(...a), harKey: true }));
+    ipcMain.handle('kw:status', async (...a) => ({
+      ...await status(...a), harKey: true, mangler: globalThis.smokeLavet ? 0 : 3, manglerPris: 0.01,
+    }));
+    ipcMain.removeHandler('kw:lavManglende');
+    ipcMain.handle('kw:lavManglende', async (...a) => {
+      globalThis.smokeLavet = true;
+      return { ...await status(...a), harKey: true, mangler: 0 };
+    });
     // Shoppens faste tekster er aendret, siden de sidst blev sendt.
     const shop = ipcMain._invokeHandlers.get('shop:status');
     ipcMain.removeHandler('shop:status');
@@ -189,6 +196,32 @@ try {
   await ret.click();
   await page.waitForFunction(() => !document.querySelector('.farve-kontrast')
     && document.querySelector('[placeholder="Series colour"]').value !== '#b06030', null, { timeout: 10000 });
+  // Fix all colours: den gamle og den nye farve vises foerst, og intet
+  // aendres, foer der er trykket ja.
+  await farvefelt.fill('#8b7355');
+  await page.keyboard.press('Tab');
+  await ret.waitFor({ timeout: 10000 });
+  const advarsel = await page.locator('.farve-kontrast').innerText();
+  if (!/the sculpture: \d,\d:1 .* and the text: 3,9:1/.test(advarsel)) throw new Error(`Advarslen siger: ${advarsel}`);
+  const alle = page.locator('.sidebar button', { hasText: 'Fix all colours (1)' });
+  await alle.click({ timeout: 10000 });
+  await page.locator('.farve-liste li', { hasText: '#8b7355' }).waitFor({ timeout: 5000 });
+  if (process.env.SKAERM) {
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(process.env.SKAERM, 'fix-alle.png') });
+  }
+  await page.locator('.farve-dialog button', { hasText: 'Cancel' }).click();
+  if (await farvefelt.inputValue() !== '#8b7355') throw new Error('Cancel aendrede farven');
+  await alle.click();
+  await page.locator('.farve-dialog button.primaer').click();
+  await alle.waitFor({ state: 'detached', timeout: 10000 });
+  await page.waitForFunction(() => !document.querySelector('.farve-kontrast')
+    && document.querySelector('[placeholder="Series colour"]').value !== '#8b7355', null, { timeout: 10000 });
+  // Tabte soegeord: antal, pris og én knap.
+  const mangler = page.locator('.mangler-ord');
+  if (!/3 pictures .*\$0\.01/s.test(await mangler.innerText())) throw new Error('Missing keywords mangler antal eller pris');
+  await mangler.locator('button').click();
+  await mangler.waitFor({ state: 'detached', timeout: 5000 });
   // Tjeklisten staar i to kolonner, og Show in Finder paa shopknappernes linje.
   const opstilling = await page.evaluate(() => {
     const top = (e) => Math.round(e.getBoundingClientRect().top);

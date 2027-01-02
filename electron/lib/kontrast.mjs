@@ -5,6 +5,10 @@
 
 // WCAG's graense for grafik. Hoejere tal giver tydeligere form.
 export const MIN_KONTRAST = 3;
+// Graensen for tekst. Sitets tekst staar direkte paa farven.
+export const MIN_TEKST = 4.5;
+// Sitets to tekstfarver (LYS_HEX og BLAEK_HEX i src/lib/site.ts i sitets repo).
+export const TEKST_FARVER = ['#F6EEE2', '#221F1B'];
 
 const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const lysRgb = (r, g, b) => 0.2126 * lin(r / 255) + 0.7152 * lin(g / 255) + 0.0722 * lin(b / 255);
@@ -13,6 +17,10 @@ const ER_HEX = /^#[0-9a-f]{6}$/i;
 
 // Relativ lysstyrke (0 er sort, 1 er hvid).
 export const lysstyrke = (hex) => lysRgb(...tilRgb(hex));
+
+const TEKST_LYS = TEKST_FARVER.map(lysstyrke);
+// Saa fint soeges der i lyshed.
+const TRIN = 500;
 
 // Kontrasten mellem to lysstyrker, 1 til 21.
 export const kontrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
@@ -34,19 +42,37 @@ function fraHsl(h, s, l) {
   return `#${rgb.map((v) => Math.round(Math.min(1, Math.max(0, v + l - c / 2)) * 255).toString(16).padStart(2, '0')).join('')}`;
 }
 
-// Farven med nok kontrast mod lysstyrken: uaendret, hvis den har det, ellers
-// samme tone gjort saa lidt lysere eller moerkere som muligt.
-export function retKontrast(hex, mod, min = MIN_KONTRAST) {
-  if (!ER_HEX.test(hex) || kontrast(lysstyrke(hex), mod) >= min) return hex;
+// Kravene til en sektionsfarve. kant er skulpturens lysstyrke langs kanten,
+// eller null, naar der ingen er at maale; saa gaelder kun teksten.
+// Sitet saetter den af de to tekstfarver, der giver mest kontrast.
+export function farveTjek(hex, kant = null) {
+  const lys = lysstyrke(hex);
+  const skulptur = kant === null ? null : kontrast(lys, kant);
+  const tekst = Math.max(...TEKST_LYS.map((t) => kontrast(lys, t)));
+  const skulpturOk = skulptur === null || skulptur >= MIN_KONTRAST;
+  const tekstOk = tekst >= MIN_TEKST;
+  return { skulptur, tekst, skulpturOk, tekstOk, ok: skulpturOk && tekstOk };
+}
+
+// Den naermeste farve i samme tone, der opfylder begge krav paa én gang;
+// uaendret, hvis den allerede goer det. Findes den ikke, faas den farve, der
+// kommer taettest paa: hvor det krav, der halter mest, er bedst opfyldt.
+export function retKontrast(hex, kant = null) {
+  if (!ER_HEX.test(hex) || farveTjek(hex, kant).ok) return hex;
   const [h, s, l] = tilHsl(tilRgb(hex));
-  for (let trin = 1; trin <= 200; trin += 1) {
-    for (const ny of [l + trin / 200, l - trin / 200]) {
+  const opfyldt = (t) => Math.min(t.skulptur === null ? 1 : t.skulptur / MIN_KONTRAST, t.tekst / MIN_TEKST);
+  let bedst = { farve: hex, grad: opfyldt(farveTjek(hex, kant)) };
+  for (let trin = 1; trin <= TRIN; trin += 1) {
+    for (const ny of [l + trin / TRIN, l - trin / TRIN]) {
       if (ny < 0 || ny > 1) continue;
       const farve = fraHsl(h, s, ny);
-      if (kontrast(lysstyrke(farve), mod) >= min) return farve;
+      const t = farveTjek(farve, kant);
+      if (t.ok) return farve;
+      const grad = opfyldt(t);
+      if (grad > bedst.grad) bedst = { farve, grad };
     }
   }
-  return hex;
+  return bedst.farve;
 }
 
 // Lysstyrken langs kanten: medianen af de synlige pixels taet paa det
@@ -70,4 +96,11 @@ export async function kantLysstyrke(billedsti) {
   if (!kant.length) return null;
   kant.sort((a, b) => a - b);
   return kant[Math.floor(kant.length / 2)];
+}
+
+// Et lille billede med gennemsigtig baggrund, som en data-adresse.
+export async function lilleFritlagt(billedsti) {
+  const sharp = (await import('sharp')).default;
+  const png = await sharp(billedsti).resize(200, 160, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+  return `data:image/png;base64,${png.toString('base64')}`;
 }

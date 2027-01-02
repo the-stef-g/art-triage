@@ -18,12 +18,12 @@ import { EDITOR_SUFFIKS, beskaeringFraSti } from './util.mjs';
 import { SearchIndex, normalize } from './searchIndex.mjs';
 import { Indexer, MODEL_ID } from './indexer.mjs';
 import {
-  ClaudeKeywords, KeywordRunner, KEYWORD_MODELS, DEFAULT_KEYWORD_MODEL, THUMB_SIZE } from './keywords.mjs';
+  ClaudeKeywords, KeywordRunner, KEYWORD_MODELS, DEFAULT_KEYWORD_MODEL, THUMB_SIZE, cirkaPris } from './keywords.mjs';
 import { UndoManager } from './undo.mjs';
 import { Works } from './works.mjs';
 import { CanvasKanter, GAMMEL_MAPPE } from './canvasKanter.mjs';
 import { ClaudeWorkTexts, TEXT_IMAGE_SIZE } from './workTexts.mjs';
-import { MIN_KONTRAST, kantLysstyrke, kontrast, lysstyrke, retKontrast } from './kontrast.mjs';
+import { farveTjek, kantLysstyrke, lilleFritlagt, retKontrast } from './kontrast.mjs';
 import { TEKST_AFTRYK_FOERSTE, tekstAftryk } from './shoptekster.mjs';
 import { SKULPTUR, erGennemsigtigt, medGraaKopi, videoTilMaster, videoVed } from './skulptur.mjs';
 import {
@@ -888,7 +888,7 @@ export class AppSession {
           const nu = this.requireCatalog().listSeries().find((x) => x.id === serie.id);
           if (!nu || nu.intro) continue;
           const patch = { intro: res.serie.intro };
-          if (res.serie.colour && !nu.colour) patch.colour = res.serie.colour;
+          if (res.serie.colour && !nu.colour) patch.colour = retKontrast(res.serie.colour);
           this.requireCatalog().setSeriesShop(serie.id, patch);
           this._husIntro(serie.id, res.serie.intro);
           this.log(`series intro written for ${serie.navn} ($${res.cost.toFixed(4)})`);
@@ -1015,16 +1015,59 @@ export class AppSession {
     return this.kantLys.get(key);
   }
 
-  // Kontrasten mellem en skulptur og dens sektionsfarve, og farven i samme
-  // tone med nok kontrast. null, naar der ikke er noget at sige.
+  // Sektionsfarven mod skulpturen og mod teksten, og den naermeste farve i
+  // samme tone, der er god til begge. null, naar der ikke er noget at sige.
   async workKontrast(imageId) {
     const work = this.requireWorks().get(imageId);
     if (work.category !== SKULPTUR || !work.sectionColour) return null;
     const file = this.requireWorks().imageFile(imageId);
     const kant = file ? await this._kantLys(file) : null;
     if (kant === null) return null;
-    const k = kontrast(lysstyrke(work.sectionColour), kant);
-    return { kontrast: k, ok: k >= MIN_KONTRAST, forslag: retKontrast(work.sectionColour, kant) };
+    return { ...farveTjek(work.sectionColour, kant), forslag: retKontrast(work.sectionColour, kant) };
+  }
+
+  // Alle skulpturer, hvis farve ikke opfylder reglen, med den gamle og den
+  // nye farve. Kun en oversigt: intet aendres her. medBillede: et lille
+  // fritlagt billede til dialogen, saa skulpturen ses direkte paa farven.
+  async farverAtRette({ medBillede = false } = {}) {
+    const works = this.requireWorks();
+    const ud = [];
+    for (const { image_id: imageId } of this.catalog.db.all(
+      'SELECT image_id FROM works WHERE category=? AND section_colour IS NOT NULL ORDER BY image_id', SKULPTUR
+    )) {
+      try {
+        const work = works.get(imageId);
+        if (!work.eligible) continue;
+        const t = await this.workKontrast(imageId);
+        if (!t || t.ok || t.forslag === work.sectionColour) continue;
+        const fil = works.imageFile(imageId);
+        ud.push({
+          imageId, titel: work.effective.title, foer: work.sectionColour, efter: t.forslag,
+          skulpturOk: t.skulpturOk, tekstOk: t.tekstOk,
+          billede: medBillede ? await lilleFritlagt(this.catalog.abs(fil.rel_path)).catch(() => null) : null,
+        });
+      } catch (err) {
+        this.log(`section colour not checked: ${String(err?.message || err).slice(0, 160)}`);
+      }
+    }
+    return ud;
+  }
+
+  // Gemmer de farver, Stef har set og sagt ja til. Er en farve aendret
+  // imens, roeres den ikke.
+  retFarver(valg) {
+    const works = this.requireWorks();
+    let rettet = 0;
+    for (const { imageId, foer, efter } of valg) {
+      if (works.get(imageId).sectionColour !== foer) continue;
+      works.save(imageId, { section_colour: efter });
+      rettet += 1;
+    }
+    if (rettet) {
+      this.broadcast('farver', { rettede: valg.map((v) => v.imageId) });
+      this.broadcast('changed');
+    }
+    return { rettet };
   }
 
   async writeWorkTexts({ imageId, overwrite = false }) {
@@ -1059,10 +1102,9 @@ export class AppSession {
       let saved = works.saveGeneratedTexts(imageId, res.texts);
       // Sektionsfarven fra Claude, kun hvis Stef ikke selv har valgt en.
       if (res.texts.section_colour && !saved.sectionColour) {
-        // For en skulptur rettes den, hvis den ligner skulpturen for meget.
+        // Den rettes, saa teksten kan laeses, og en skulptur staar tydeligt.
         const kant = work.category === SKULPTUR ? await this._kantLys(file) : null;
-        const farve = kant === null ? res.texts.section_colour : retKontrast(res.texts.section_colour, kant);
-        saved = works.save(imageId, { section_colour: farve });
+        saved = works.save(imageId, { section_colour: retKontrast(res.texts.section_colour, kant) });
       }
       this.broadcast('wt', { phase: 'faerdig', cost: res.cost });
       // Skulpturens soegeord har ventet paa noterne; nu kan de laves.
@@ -1155,6 +1197,22 @@ export class AppSession {
     return this.koeTilstand();
   }
 
+  _ordFil(imageId) {
+    try { return this.requireWorks().imageFile(imageId)?.id ?? null; } catch { return null; }
+  }
+
+  // Er vaerkets soegeord ved at blive lavet lige nu?
+  _ordPaaVej(imageId) {
+    if (!this.kwRunner?.running) return false;
+    const id = this._ordFil(imageId);
+    return id !== null && this.kwRunner.skalLave(id);
+  }
+
+  _ordMangler(imageId) {
+    const id = this._ordFil(imageId);
+    return id !== null && this.catalog.filesNeedingKeywords().some((f) => f.id === id);
+  }
+
   async _koeKoer() {
     if (this.koeKoerer) return;
     this.koeKoerer = true;
@@ -1163,8 +1221,24 @@ export class AppSession {
     this.koeStart = Date.now();
     try {
       for (;;) {
-        const k = this.koe.find((x) => x.status === 'venter');
-        if (!k) break;
+        const venter = this.koe.filter((x) => x.status === 'venter');
+        if (!venter.length) break;
+        // Et vaerk, hvis soegeord er ved at blive lavet, venter paa dem; de
+        // andre gaar foran.
+        for (const x of venter) {
+          const paaVej = this._ordPaaVej(x.imageId);
+          if (x.venterOrd && !paaVej && this._ordMangler(x.imageId)) {
+            x.status = 'fejl';
+            x.besked = 'Nothing was sent: the keywords were not finished. Analyse the work again, or press Try again to send it as it is.';
+            x.tid = Date.now();
+          }
+          if (Boolean(x.venterOrd) !== paaVej) { x.venterOrd = paaVej; this._koeMeld(); }
+        }
+        const k = venter.find((x) => x.status === 'venter' && !x.venterOrd);
+        if (!k) {
+          await new Promise((r) => { setTimeout(r, 300); });
+          continue;
+        }
         await this._koeSend(k);
       }
     } finally {
@@ -1300,7 +1374,11 @@ export class AppSession {
   }
 
   keywordStatus() {
+    const mangler = this.catalog ? this.catalog.filerUdenClaudesOrd().length : 0;
     return {
+      // Billeder uden Claudes ord, som burde have dem, og hvad de cirka koster.
+      mangler,
+      manglerPris: cirkaPris(mangler, this.keywordModel()),
       harKey: Boolean(this.settings.data.claudeKey),
       model: this.keywordModel(),
       modeller: KEYWORD_MODELS.map((m) => ({ id: m.id, navn: m.navn })),
@@ -1869,7 +1947,7 @@ export class AppSession {
       const res = await this._arbejde('writing texts with Claude', () => this._tekstService().writeSeries(serie.navn, serie.vaerker));
       const nu = this.requireCatalog().listSeries().find((x) => x.id === serie.id);
       const patch = { intro: res.serie.intro };
-      if (res.serie.colour && !nu?.colour) patch.colour = res.serie.colour;
+      if (res.serie.colour && !nu?.colour) patch.colour = retKontrast(res.serie.colour);
       this.requireCatalog().setSeriesShop(serie.id, patch);
       this._husIntro(serie.id, res.serie.intro);
       this.log(`series intro written again for ${serie.navn} ($${res.cost.toFixed(4)})`);
@@ -1979,6 +2057,18 @@ export class AppSession {
       this.log(`keywords: analysing ${antal} file(s) of image ${imageId} again`);
       return { antal };
     });
+    // De billeder, der har mistet Claudes ord, og kun dem.
+    handle('kw:lavManglende', () => {
+      const catalog = this.requireCatalog();
+      const runner = this._keywordRunner();
+      const ids = catalog.filerUdenClaudesOrd();
+      if (ids.length) {
+        catalog.sletKvitteringer(ids);
+        runner.start({ kun: ids });
+        this.log(`keywords: writing missing words for ${ids.length} file(s)`);
+      }
+      return this.keywordStatus();
+    });
     handle('kw:reanalyse', () => {
       const antal = this.requireCatalog().clearKeywordRuns();
       return { antal, ...this.keywordStatus() };
@@ -1998,6 +2088,7 @@ export class AppSession {
     handle('work:get', ({ imageId }) => this._medShop(this.requireWorks().get(imageId)));
     handle('work:save', ({ imageId, patch }) => {
       const ud = this._medShop(this.requireWorks().save(imageId, patch));
+      if (patch && ('section_colour' in patch || 'category' in patch)) this.broadcast('farver');
       // Kategorien afgoer, om vaerket faar canvas-kanter (kun fotografier).
       if (patch && 'category' in patch) {
         this.broadcast('kanter');
@@ -2053,6 +2144,7 @@ export class AppSession {
     // listerne hentes igen bagefter.
     handle('shop:send', async ({ imageId, kobl = null }) => {
       this._requireFormat();
+      if (this._ordPaaVej(imageId)) throw new Error('The keywords are being written. Send the work when they are done.');
       const titel = this.requireWorks().get(imageId).effective.title;
       this.log(`shop: sending ${titel}`);
       try {
@@ -2142,6 +2234,8 @@ export class AppSession {
     // skriver, og husker resultatet.
     handle('shop:checkFormat', () => this.tjekShopFormat());
     handle('work:kontrast', ({ imageId }) => this.workKontrast(imageId));
+    handle('work:farverAtRette', (valg) => this.farverAtRette(valg));
+    handle('work:retFarver', ({ valg }) => this.retFarver(valg));
     handle('work:writeTexts', (payload) => this.writeWorkTexts(payload));
     // Et vaerk der aabnes i Product uden tekster (fx en master fra foer
     // teksterne blev skrevet af sig selv) faar det samme som et nyt vaerk.

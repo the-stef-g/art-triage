@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { openDatabase } from '../electron/lib/db.mjs';
 import { Catalog } from '../electron/lib/catalog.mjs';
 import {
-  buildRequest, parseKeywords, costOf, mediaTypeFor, KeywordRunner, vocabularyBlock,
+  buildRequest, parseKeywords, costOf, mediaTypeFor, KeywordRunner, vocabularyBlock, cirkaPris,
   SYSTEM_PROMPT, KEYWORD_MODELS, DEFAULT_KEYWORD_MODEL, MAX_KEYWORDS,
 } from '../electron/lib/keywords.mjs';
 
@@ -401,5 +401,70 @@ describe('soegeord til kunderne', () => {
     catalog.db.run("INSERT OR REPLACE INTO keywords(file_id, word, score, manual) VALUES(?, 'vertical', 100, 1)", fil.file_id);
     catalog._migrate();
     expect(catalog.keywordsForFile(fil.file_id).map((k) => k.word).sort()).toEqual(['desert', 'vertical']);
+  });
+});
+
+describe('ord der er gaaet tabt', () => {
+  const koer = async (service, valg) => {
+    const runner = new KeywordRunner({ catalog, thumbs, service });
+    runner.start(valg);
+    await faerdig(runner);
+    return runner;
+  };
+  const fil = (rel = 'godkendt.png') => versionFor(rel).file_id;
+  const tab = (id) => db.run('DELETE FROM keywords WHERE file_id=? AND manual=0', id);
+
+  it('findes ud fra kvitteringen, og laves igen uden at roere Stefs egne', async () => {
+    await koer(attrap());
+    catalog.addKeyword(fil(), 'mit');
+    expect(catalog.filerUdenClaudesOrd()).toEqual([]);
+    tab(fil());
+    expect(catalog.filerUdenClaudesOrd()).toEqual([fil()]);
+    const ids = catalog.filerUdenClaudesOrd();
+    catalog.sletKvitteringer(ids);
+    // Gaar det galt, er den stadig med.
+    await koer(attrap({ kaster: Object.assign(new Error('nej'), { status: 401 }) }), { kun: ids });
+    expect(catalog.filerUdenClaudesOrd()).toEqual(ids);
+    await koer(attrap(), { kun: ids });
+    expect(catalog.filerUdenClaudesOrd()).toEqual([]);
+    expect(catalog.keywordsForFile(fil()).map((k) => k.word).sort()).toEqual(['flower', 'meadow', 'mit']);
+  });
+
+  it('seriens ord og appens nature taeller ikke som Claudes', async () => {
+    await koer(attrap());
+    tab(fil());
+    db.run("INSERT INTO keywords(file_id, word, score, manual) VALUES(?,'sea',500,0)", fil());
+    expect(catalog.filerUdenClaudesOrd()).toEqual([fil()]);
+  });
+
+  it('ord Stef selv har fjernet, er ikke gaaet tabt', async () => {
+    await koer(attrap());
+    catalog.removeKeyword(fil(), 'flower');
+    catalog.removeKeywordFromFiles([fil()], 'meadow');
+    expect(catalog.filerUdenClaudesOrd()).toEqual([]);
+  });
+
+  it('koerer kun udvalget, og tager filer med, der kommer til undervejs', async () => {
+    bedoem('ubedomt.png', 'godkendt');
+    const en = attrap();
+    await koer(en, { kun: [fil()] });
+    expect(en.kald).toHaveLength(1);
+    bedoem('kandidat.png', 'godkendt');
+    const service = attrap();
+    const runner = new KeywordRunner({ catalog, thumbs, service });
+    runner.start({ kun: [fil('ubedomt.png')] });
+    expect(runner.skalLave(fil('ubedomt.png'))).toBe(true);
+    expect(runner.skalLave(fil('kandidat.png'))).toBe(false);
+    runner.start({ kun: [fil('kandidat.png')] });
+    expect(runner.skalLave(fil('kandidat.png'))).toBe(true);
+    await faerdig(runner);
+    expect(service.kald).toHaveLength(2);
+    expect(runner.skalLave(fil('kandidat.png'))).toBe(false);
+  });
+
+  it('prisen er et rundet overslag', () => {
+    expect(cirkaPris(0, 'claude-haiku-4-5')).toBe(0);
+    expect(cirkaPris(1, 'claude-haiku-4-5')).toBe(0.01);
+    expect(cirkaPris(100, 'claude-haiku-4-5')).toBeCloseTo(0.28, 2);
   });
 });

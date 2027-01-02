@@ -86,8 +86,10 @@ describe('manuelle noegleord', () => {
     const a = nytBillede('a.png');
     catalog.saveEmbedding(a, MODEL, normalize(Float32Array.from([1, 0, 0, 0])));
     catalog.addKeyword(a, 'seagully');
+    catalog.saveKeywords(a, [{ word: 'strand', score: 900 }]);
     catalog.clearEmbedding(a);
-    expect(ordFor(a)).toContain('seagully');
+    expect(ordFor(a)).toEqual(['seagully', 'strand']);
+    expect(catalog.filesNeedingEmbedding(MODEL).map((f) => f.id)).toContain(a);
   });
 });
 

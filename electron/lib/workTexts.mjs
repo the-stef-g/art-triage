@@ -64,6 +64,9 @@ export const TEXT_SYSTEM_PROMPT = [
   'Also return SECTION COLOUR: one colour as a hex code (#rrggbb) for the background of the',
   'section the work is shown in on the website. It must make the subject stand out. Do not',
   'simply repeat the strongest colour in the picture; choose a colour that sets the subject off.',
+  'The text of the page stands directly on this colour, in either light #F6EEE2 or dark #221F1B,',
+  'so one of the two must have a contrast of at least 4.5:1 with it. Colours halfway between',
+  'light and dark fail with both: go clearly lighter or clearly darker.',
   '',
   'Rules for both:',
   '- No superlatives and no clichés: never "stunning", "unique", "one-of-a-kind" or "perfect',
@@ -94,8 +97,9 @@ export const SKULPTUR_TEXT_PROMPT = [
   '- ALT TEXT: what the object looks like to someone who cannot see it: that it is a sculpture, its',
   '  shape, its material as far as the notes or the technique say, and its colour.',
   '- SECTION COLOUR: the object stands cut out directly on this colour, so its outline must be clear',
-  '  all the way round. A dark object needs a light or medium colour, a light object a dark one',
-  '  (a contrast of at least 3:1 between the colour and the edge of the object).',
+  '  all the way round: a contrast of at least 3:1 between the colour and the edge of the object.',
+  '  The text needs its 4.5:1 on the same colour, so a dark object usually needs a clearly light',
+  '  colour and a light object a dark one.',
 ].join('\n');
 
 export const TEXT_SCHEMA = {
@@ -340,6 +344,8 @@ export const SERIE_SYSTEM_PROMPT = [
   '',
   'COLOUR: one colour as a hex code (#rrggbb) for the series on the website. It must sit well',
   'with the section colours of the works and set the series off; do not simply repeat one of them.',
+  'The text stands directly on it, in either light #F6EEE2 or dark #221F1B, and one of the two must',
+  'have a contrast of at least 4.5:1 with it, so avoid colours halfway between light and dark.',
   '',
   'Rules:',
   '- No superlatives and no clichés: never "stunning", "unique", "one-of-a-kind" or "perfect',

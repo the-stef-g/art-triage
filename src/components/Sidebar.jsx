@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke, onEvent } from '../api';
 import { koeTilfoej } from '../koe';
+import FarveDialog from './FarveDialog';
 
 // Sidepanelet er navigation: en visning ad gangen. Uden det her skulle
 // man klikke sig ud af fx kandidatlisten, foer man kunne gaa til en
@@ -92,6 +93,80 @@ function FolderNode({ node, depth, filter, setFilter, onMoveTo, rodNavn = 'All i
 
 // Kontrolpanelet for cloud-noegleordene. Det staar oven over ordene, saa
 // det er tydeligt hvor de kommer fra, og hvad en koersel koster.
+// Billeder der har mistet Claudes ord: hvor mange, hvad det cirka koster,
+// og én knap, der laver dem igen.
+function ManglerOrd({ status, act }) {
+  if (!status?.mangler || status.koerer) return null;
+  const n = status.mangler;
+  return (
+    <section className="mangler-ord">
+      <h3>Missing keywords</h3>
+      <p className="tom">
+        {n} picture{n === 1 ? ' has' : 's have'} lost the keywords from Claude. Writing them again costs
+        about ${status.manglerPris.toFixed(2)}. Your own words are not touched. Do this before you update the shop.
+      </p>
+      <button
+        className="lille primaer"
+        disabled={!status.harKey}
+        title={status.harKey ? '' : 'Add your Claude API key under Help first'}
+        onClick={act.kwLavManglende}
+      >
+        Write missing keywords ({n})
+      </button>
+    </section>
+  );
+}
+
+// Skulpturer, hvor skulpturen eller teksten ikke staar tydeligt paa farven.
+function FarveSektion() {
+  const [farver, setFarver] = useState([]);
+  const [aaben, setAaben] = useState(null);
+  const [fejl, setFejl] = useState(null);
+  useEffect(() => {
+    let live = true;
+    let ur = null;
+    const hent = () => invoke('work:farverAtRette').then((f) => { if (live) setFarver(f); }).catch(() => {});
+    hent();
+    const af = onEvent((evt) => {
+      if (evt.type !== 'changed' && evt.type !== 'farver') return;
+      clearTimeout(ur);
+      ur = setTimeout(hent, 300);
+    });
+    return () => { live = false; clearTimeout(ur); af?.(); };
+  }, []);
+  // Listen hentes igen, saa den viser farverne, som de er nu.
+  const aabn = async () => {
+    try {
+      const nu = await invoke('work:farverAtRette', { medBillede: true });
+      setFarver(nu);
+      if (nu.length) setAaben(nu);
+    } catch (err) { setFejl(String(err?.message || err)); }
+  };
+  const ret = async () => {
+    const valg = aaben.map(({ imageId, foer, efter }) => ({ imageId, foer, efter }));
+    setAaben(null);
+    setFejl(null);
+    try {
+      await invoke('work:retFarver', { valg });
+      setFarver(await invoke('work:farverAtRette'));
+    } catch (err) { setFejl(String(err?.message || err)); }
+  };
+  if (!farver.length && !aaben && !fejl) return null;
+  return (
+    <section>
+      <h3>Section colours</h3>
+      <p className="tom">
+        {farver.length} sculpture{farver.length === 1 ? '' : 's'} where the sculpture or the text is hard to see on the colour.
+      </p>
+      <button className="lille primaer" disabled={!farver.length} title="See the old and the new colours first" onClick={aabn}>
+        Fix all colours ({farver.length})
+      </button>
+      {fejl && <p className="shop-fremdrift fejl" role="status">✕ {fejl}</p>}
+      {aaben && <FarveDialog farver={aaben} onCancel={() => setAaben(null)} onOk={ret} />}
+    </section>
+  );
+}
+
 function Noegleordskoe({ status, act }) {
   if (!status) return null;
   const { harKey, koe, koerer, model, modeller, progress } = status;
@@ -173,6 +248,7 @@ export default function Sidebar({
     ? 'Add the WooCommerce key and the WordPress application password under Help'
     : shop?.formatOk === false
       ? 'The shop\'s product format has changed since the app was made for it. Sending is locked so no product is damaged.'
+      : kwStatus?.koerer ? 'Keywords are being written. Wait until they are done, so the works are only sent once.'
       : aendrede === 0 ? 'Nothing has changed since the works were last sent' : '';
   const visSerie = (id) => setFilter((f) => ({ ...f, ...KUN_EN_VISNING, serieId: id }));
   const visNoegleord = (word) => setFilter((f) => ({ ...f, ...KUN_EN_VISNING, keyword: word }));
@@ -228,6 +304,9 @@ export default function Sidebar({
           to veje til den samme visning er én for meget. */}
       {(fase === 5 || fase === 6) && (
       <>
+      {/* Det der skal ordnes, foer der sendes: derfor oeverst. */}
+      <ManglerOrd status={kwStatus} act={act} />
+      <FarveSektion />
       {/* Vaerker i shoppen, der er aendret i appen siden de sidst blev sendt. */}
       {(aendrede > 0 || filter.kunAendrede) && (
         <section>
@@ -249,6 +328,7 @@ export default function Sidebar({
           >
             Update all changed ({aendrede})
           </button>
+          {kwStatus?.koerer && <p className="tom">Waiting for the keywords to be written.</p>}
           {sendAlle?.besked && <p className="shop-fremdrift ok" role="status">✓ {sendAlle.besked}</p>}
           {sendAlle?.fejl && <p className="shop-fremdrift fejl" role="status">✕ {sendAlle.fejl}</p>}
         </section>

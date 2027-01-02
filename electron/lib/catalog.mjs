@@ -2941,10 +2941,10 @@ export class Catalog extends EventEmitter {
     );
   }
 
+  // Kun indekset til soegningen. Noegleordene roeres ikke: kvitteringen i
+  // keyword_runs bliver staaende, saa slettede ord kom aldrig igen.
   clearEmbedding(fileId) {
     this.db.run('DELETE FROM embeddings WHERE file_id=?', fileId);
-    // Kun automatiske noegleord ryddes; manuelle ord og feedback bevares.
-    this.db.run('DELETE FROM keywords WHERE file_id=? AND manual=0', fileId);
   }
 
   allEmbeddings(model) {
@@ -3001,6 +3001,33 @@ export class Catalog extends EventEmitter {
        WHERE f.present=1 ${this._kunMastre()} ${this._udenNoter()}
          AND NOT EXISTS (SELECT 1 FROM keyword_runs r WHERE r.file_id = f.id)`
     ).c;
+  }
+
+  // Filer der har mistet Claudes ord (foer 0.99.0 slettede en skiftet fil
+  // dem): kvitteringen siger, at der blev lavet ord, men der er ingen af dem
+  // tilbage. Ogsaa dem, hvor et nyt forsoeg ikke blev faerdigt. Seriens ord
+  // (500) og appens egen nature (400) taeller ikke som Claudes.
+  filerUdenClaudesOrd() {
+    return this.db.all(
+      `WITH godkendte AS MATERIALIZED (${effektiveFiler("v.rating = 'godkendt'")})
+       SELECT f.id FROM files f
+       JOIN godkendte g ON g.fid = f.id
+       LEFT JOIN keyword_runs r ON r.file_id = f.id
+       WHERE f.present=1 ${this._kunMastre()} ${this._udenNoter()}
+         AND (r.file_id IS NULL OR r.words > 0)
+         AND NOT EXISTS (SELECT 1 FROM keywords k WHERE k.file_id = f.id AND k.manual=0 AND k.score > 500)
+       ORDER BY f.id`
+    ).map((r) => r.id);
+  }
+
+  sletKvitteringer(fileIds) {
+    for (const id of fileIds) this.db.run('DELETE FROM keyword_runs WHERE file_id=?', id);
+  }
+
+  // Har Stef selv fjernet det sidste af Claudes ord, er de ikke gaaet tabt.
+  _husTomt(fileId) {
+    if (this.db.get('SELECT 1 AS x FROM keywords WHERE file_id=? AND manual=0 AND score > 500', fileId)) return;
+    this.db.run('UPDATE keyword_runs SET words=0 WHERE file_id=?', fileId);
   }
 
   // Ordforraadet der sendes med til Claude, saa den samme ting faar det
@@ -3222,7 +3249,9 @@ export class Catalog extends EventEmitter {
   }
 
   removeKeyword(fileId, word) {
+    const claudes = this.db.run('DELETE FROM keywords WHERE file_id=? AND word=? AND manual=0 AND score > 500', fileId, word).changes;
     this.db.run('DELETE FROM keywords WHERE file_id=? AND word=?', fileId, word);
+    if (claudes) this._husTomt(fileId);
     this._husNatureFravalg([fileId], word);
     this._husFarveFravalg([fileId], word);
     this.emit('changed');
@@ -3256,7 +3285,9 @@ export class Catalog extends EventEmitter {
     let n = 0;
     this.db.transaction(() => {
       for (const id of fileIds) {
-        n += this.db.run('DELETE FROM keywords WHERE file_id=? AND word=?', id, trimmed).changes;
+        const claudes = this.db.run('DELETE FROM keywords WHERE file_id=? AND word=? AND manual=0 AND score > 500', id, trimmed).changes;
+        n += claudes + this.db.run('DELETE FROM keywords WHERE file_id=? AND word=?', id, trimmed).changes;
+        if (claudes) this._husTomt(id);
       }
     });
     this._husNatureFravalg(fileIds, trimmed);

@@ -930,6 +930,38 @@ describe('send til shop', () => {
     expect(works.get(id).wooAftryk).not.toBe(aftryk());
   });
 
+  it('en skiftet billedfil i Masters beholder soegeordene, og vaerket staar som aendret', async () => {
+    skriv('Import/a.png');
+    catalog.brugMappestruktur();
+    catalog.sync();
+    catalog.setRating([catalog.listVersions({}).find((r) => r.rel_path === 'Import/a.png').version_id], 'godkendt');
+    skriv('Approved/a/Masters/a.png');
+    catalog.sync();
+    const id = imageIdFor('Approved/a/Original/a.png');
+    works.save(id, { category: 'Photography', technique: 'Digital art', year: 2021, description: 'D', alt_text: 'A' });
+    const fil = works.imageFile(id);
+    catalog.saveKeywords(fil.id, [{ word: 'winter', score: 900 }]);
+    catalog.markKeywordRun(fil.id, 'm', 1);
+    const shop = await sync(attrapShop().fetchImpl);
+    await shop.send(id);
+    const aftryk = () => vaerkAftryk(works.get(id), { works, catalog, ord: shop.ordFor(id) });
+    expect(works.get(id).wooAftryk).toBe(aftryk());
+    // Som i appen: en aendret fil faar sit indeks lavet om.
+    const { Indexer } = await import('../electron/lib/indexer.mjs');
+    const fjernet = [];
+    catalog.on('files-edited', (ids) => Indexer.prototype.invalidateFiles.call(
+      { catalog, searchIndex: { remove: (x) => fjernet.push(x) }, kick() {} }, ids
+    ));
+    writeFileSync(catalog.abs(fil.rel_path), 'en helt ny og laengere udgave af billedet');
+    catalog.sync();
+    expect(fjernet).toEqual([fil.id]);
+    expect(works.imageFile(id).id).toBe(fil.id);
+    expect(works.get(id).eligible).toBe(true);
+    expect(catalog.keywordsForFile(fil.id).map((k) => k.word)).toEqual(['winter']);
+    expect(catalog.keywordQueueSize()).toBe(0);
+    expect(works.get(id).wooAftryk).not.toBe(aftryk());
+  });
+
   it('soegeordenes raekkefoelge taeller ikke, og aftryk fra foer 0.73.0 opgraderes én gang', async () => {
     const { id } = klartVaerk('a.png');
     const { fetchImpl } = attrapShop();

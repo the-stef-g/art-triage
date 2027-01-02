@@ -518,7 +518,7 @@ export default function App() {
     } else if (evt.type === 'kw') {
       setKwStatus((s) => (s ? { ...s, progress: evt.progress, koerer: evt.progress.phase === 'koerer' } : s));
       if (evt.progress?.phase === 'fejl' && evt.progress.fejl) visFejl(evt.progress.fejl);
-      if (evt.progress?.phase === 'faerdig') invoke('kw:status').then(setKwStatus).catch(() => {});
+      if (['faerdig', 'fejl', 'stoppet'].includes(evt.progress?.phase)) invoke('kw:status').then(setKwStatus).catch(() => {});
     } else if (evt.type === 'wt') {
       setTextStatus((s) => ({ koerer: evt.phase === 'koerer', cost: evt.cost ?? s?.cost ?? null }));
       if (evt.phase === 'faerdig') setTekstRev((n) => n + 1);
@@ -859,6 +859,11 @@ export default function App() {
     kwSetModel: async (model) => {
       try {
         setKwStatus(await invoke('kw:setModel', { model }));
+      } catch (err) { visFejl(err); }
+    },
+    kwLavManglende: async () => {
+      try {
+        setKwStatus(await invoke('kw:lavManglende'));
       } catch (err) { visFejl(err); }
     },
     kwReanalyse: async () => {
